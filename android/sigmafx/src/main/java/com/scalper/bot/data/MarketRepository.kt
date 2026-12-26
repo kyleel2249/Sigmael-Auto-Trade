@@ -94,7 +94,7 @@ object MarketRepository {
     /** The only strategy candle source: GBPUSDUSDT Bitget USDT perpetuals. No spot or CFD fallback exists. */
     suspend fun forexKlines(pair: String, interval: String, limit: Int = 400): List<Kline> {
         val symbol = pair.trim().uppercase()
-        if (symbol != TradingUniverse.ONLY_SYMBOL || interval !in setOf("5m", "1h")) return emptyList()
+        if (symbol != TradingUniverse.ONLY_SYMBOL || interval !in setOf("5m", "15m", "1h")) return emptyList()
         if (symbol !in listedPerpetuals()) return emptyList()
         return klines(symbol, "bitget", interval, limit)
     }
