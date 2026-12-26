@@ -40,8 +40,11 @@ object ForexDayTradingCouncil {
         } else Double.NaN
         val h1Last = h1.size - 1
         val breakoutFrom = max(0, h1Last - 7)
+        // The same candle choice as the evaluator: the latest decisive close beyond the level.
+        val h1Atrs = if (h1.size >= 15) Indicators.atr(h1.h, h1.l, h1.c, 14) else DoubleArray(h1.size) { Double.NaN }
+        fun closesBeyond(i: Int) = if (dir > 0) h1.c[i] > zone && h1.c[i] > h1.o[i] else h1.c[i] < zone && h1.c[i] < h1.o[i]
         val breakoutIndex = if (dir != 0 && h1Last >= 0) (breakoutFrom..h1Last).lastOrNull { i ->
-            if (dir > 0) h1.c[i] > zone && h1.c[i] > h1.o[i] else h1.c[i] < zone && h1.c[i] < h1.o[i]
+            closesBeyond(i) && h1Atrs[i] > 0.0 && (h1.c[i] - zone) * dir >= ForexMultiTimeframeBreakRetest.MIN_CLEAR_ATR * h1Atrs[i]
         } else null
         val breakout = breakoutIndex != null && (h1.c[h1Last] - zone) * dir > 0.0
         val m5Last = m5.size - 1

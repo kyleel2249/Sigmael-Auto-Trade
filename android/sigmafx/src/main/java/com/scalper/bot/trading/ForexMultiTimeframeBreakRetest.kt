@@ -20,6 +20,7 @@ object ForexMultiTimeframeBreakRetest {
     private const val BREAK_LOOKBACK = 8
     private const val ATR_PERIOD = 14
     private const val RETEST_TOL_ATR = 0.35
+    const val MIN_CLEAR_ATR = 0.05
     private const val MIN_WICK_SHARE = 0.30
     private const val MIN_CLOSE_LOCATION = 0.65
     private const val RR = 2.0
@@ -53,9 +54,12 @@ object ForexMultiTimeframeBreakRetest {
         if (dir == 0) return no(MtfStage.H4_NEUTRAL, "H4 trend is neutral or unavailable")
         val zone = if (dir > 0) resistance else support
         val fromBreak = max(0, h1Last - BREAK_LOOKBACK + 1)
-        val breakout = (fromBreak..h1Last).lastOrNull { i ->
-            if (dir > 0) h1.c[i] > zone && h1.c[i] > h1.o[i] else h1.c[i] < zone && h1.c[i] < h1.o[i]
-        }
+        val h1Atrs = Indicators.atr(h1.h, h1.l, h1.c, ATR_PERIOD)
+        fun closesBeyond(i: Int) = if (dir > 0) h1.c[i] > zone && h1.c[i] > h1.o[i] else h1.c[i] < zone && h1.c[i] < h1.o[i]
+        fun decisive(i: Int) = h1Atrs[i] > 0.0 && (h1.c[i] - zone) * dir >= MIN_CLEAR_ATR * h1Atrs[i]
+        // A later candle that only just closes beyond the level must not replace an earlier decisive breakout.
+        val breakout = (fromBreak..h1Last).lastOrNull { closesBeyond(it) && decisive(it) }
+            ?: (fromBreak..h1Last).lastOrNull { closesBeyond(it) }
         if (breakout == null) {
             seen = seen.copy(wickOnly = (h1.c[h1Last] - zone) * dir <= 0.0 && ((if (dir > 0) h1.h[h1Last] else h1.l[h1Last]) - zone) * dir > 0.0)
             return no(MtfStage.WAITING_BREAKOUT, "waiting for H1 candle close beyond the H4 structural zone")
@@ -63,8 +67,8 @@ object ForexMultiTimeframeBreakRetest {
         seen = seen.copy(breakoutOpenMs = h1.t[breakout], breakoutClose = h1.c[breakout])
         if ((h1.c[h1Last] - zone) * dir <= 0.0) return no(MtfStage.FAILED, "H1 breakout no longer holds beyond the structural zone")
         val breakoutClosedAt = h1.t[breakout] + 60L * 60L * 1000L
-        val h1Atr = Indicators.atr(h1.h, h1.l, h1.c, ATR_PERIOD)[breakout]
-        if (h1Atr.isNaN() || h1Atr <= 0.0 || (h1.c[breakout] - zone) * dir < 0.05 * h1Atr)
+        val h1Atr = h1Atrs[breakout]
+        if (!decisive(breakout))
             return no(MtfStage.WAITING_BREAKOUT, "H1 close did not decisively clear the H4 zone")
         val m5Atr = Indicators.atr(m5.h, m5.l, m5.c, ATR_PERIOD)
         val last = m5.size - 1

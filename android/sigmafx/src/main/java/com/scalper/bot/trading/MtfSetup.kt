@@ -43,7 +43,11 @@ data class MtfEvidence(
     val retestOpenMs: Long? = null,
     val m5OpenMs: Long? = null,
     /** The latest H1 candle traded beyond the zone but did not close beyond it. */
-    val wickOnly: Boolean = false
+    val wickOnly: Boolean = false,
+    /** M15 breakout quality, when a signal reached that check. */
+    val m15: String? = null,
+    /** Shared identifier of a qualified signal across all timeframes. */
+    val signalId: String? = null
 ) {
     /** The level a breakout has to close beyond: resistance for a long bias, support for a short one. */
     val zone: Double? get() = if (h4Direction > 0) h4Resistance else if (h4Direction < 0) h4Support else null
@@ -81,6 +85,8 @@ data class MtfEvidence(
         "Breakout" to (breakoutOpenMs?.let { "H1 candle ${utc(it)} closed ${breakoutClose?.let(::price) ?: "?"}" }
             ?: "none in the last 8 H1 candles"),
         "M5 retest" to (retestOpenMs?.let { "touched at ${utc(it)}" } ?: if (breakoutOpenMs == null) "not started" else "not touched"),
+        "M15 quality" to (m15?.lowercase(Locale.US) ?: "not reached"),
+        "Signal ID" to (signalId ?: "none"),
         "M5 rejection" to when {
             stage == MtfStage.ENTRY_READY -> "confirmed"
             stage == MtfStage.CONFIRMATION_PENDING -> "missing or blocked"
@@ -91,7 +97,7 @@ data class MtfEvidence(
     fun toJson(): JSONObject = JSONObject()
         .put("stage", stage.name).put("why", reason).put("dir", h4Direction).put("res", h4Resistance).put("sup", h4Support)
         .put("h1t", h1OpenMs).put("h1c", h1Close).put("h1atr", h1Atr).put("bt", breakoutOpenMs).put("bc", breakoutClose)
-        .put("rt", retestOpenMs).put("m5t", m5OpenMs).put("wick", wickOnly)
+        .put("rt", retestOpenMs).put("m5t", m5OpenMs).put("wick", wickOnly).put("m15", m15).put("sid", signalId)
 
     companion object {
         /** One pip of GBPUSD. */
@@ -104,7 +110,8 @@ data class MtfEvidence(
             fun d(k: String) = if (o.has(k)) o.getDouble(k) else null
             fun l(k: String) = if (o.has(k)) o.getLong(k) else null
             return MtfEvidence(MtfStage.valueOf(o.getString("stage")), o.getString("why"), o.optInt("dir"), d("res"), d("sup"),
-                l("h1t"), d("h1c"), d("h1atr"), l("bt"), d("bc"), l("rt"), l("m5t"), o.optBoolean("wick"))
+                l("h1t"), d("h1c"), d("h1atr"), l("bt"), d("bc"), l("rt"), l("m5t"), o.optBoolean("wick"),
+                if (o.has("m15")) o.getString("m15") else null, if (o.has("sid")) o.getString("sid") else null)
         }
     }
 }

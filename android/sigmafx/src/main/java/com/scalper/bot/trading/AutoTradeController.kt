@@ -1,5 +1,6 @@
 package com.scalper.bot.trading
 
+import com.scalper.bot.agents.ForexAgentCycleRunner
 import com.scalper.bot.history.DecisionAudit
 import com.scalper.bot.history.AuditClassifier
 import com.scalper.bot.history.AuditCondition
@@ -93,6 +94,7 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
 object AutoTradeController {
     private const val PREFS = "jp_sigma_autotrade"
     private const val KEY_SNAPSHOT = "snapshot"
+    private const val KEY_SETUPS = "forex_setup_ledger"
     private const val TICK_MS = 3000L
     private const val MAX_CONSECUTIVE_ERRORS = 10
     private const val MAX_LOG_LINES = 500
@@ -123,6 +125,7 @@ object AutoTradeController {
     private val usedSignals = HashMap<String, Long>()
     private val deptScanAt = HashMap<TradingDept, Long>()
     private var mtfCache: Evaluated? = null
+    private var lastSubmissionNote = ""
     private var mtfCacheDueMs = 0L
     private val forexCfdScanAt = HashMap<String, Long>()
     private val dayBotActivity = HashMap<String, String>()
@@ -168,6 +171,8 @@ object AutoTradeController {
         val app = context.applicationContext
         appContext = app
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        ForexExecutionController.ledger.restore(prefs?.getString(KEY_SETUPS, null))
+        ForexExecutionController.ledger.onChange = { prefs?.edit()?.putString(KEY_SETUPS, it)?.apply() }
         // Surface actual exchange lifecycle changes; never infer a fill from an order submission.
         OrderLedger.observer = { old, next ->
             val ctx = appContext
@@ -528,7 +533,7 @@ object AutoTradeController {
                 val signal = r.decision.signal!!
                 if (usedSignals["${dept.name}:${r.symbol}"] == signal.barT) continue
                 if (!isRunning || TradingModeStore.current() != mode) return
-                    enterDepartment(cfg, mode, r.symbol, signal, r.ictFib)
+                    enterDepartment(cfg, mode, r.symbol, signal, r.decision.setup, r.ictFib)
             }
         }
     }
@@ -586,28 +591,35 @@ object AutoTradeController {
             return it
         }
         mtfCache = null
-        val h1 = MarketRepository.forexKlines(symbol, "1h", 420)
-        val m5 = MarketRepository.forexKlines(symbol, "5m", 300)
-        if (h1.size < 4 || m5.size < 4) {
-            if (unavailableLogged.add(symbol)) log("[DEPT DATA] $symbol: Bitget returned no H1/M5 candles; it is skipped until data arrives.")
-            ForexScanStatus.record(symbol, "DATA UNAVAILABLE: no H1/M5 candles from Bitget yet")
+        val h1Raw = MarketRepository.forexKlines(symbol, "1h", 420)
+        val m15Raw = MarketRepository.forexKlines(symbol, "15m", 300)
+        val m5Raw = MarketRepository.forexKlines(symbol, "5m", 300)
+        // Only candles whose close time has passed are read, on every timeframe.
+        val readAt = System.currentTimeMillis()
+        val h1 = ForexAgentCycleRunner.closedKlines(h1Raw, 60 * 60_000L, readAt)
+        val m15 = ForexAgentCycleRunner.closedKlines(m15Raw, 15 * 60_000L, readAt)
+        val m5 = ForexAgentCycleRunner.closedKlines(m5Raw, 5 * 60_000L, readAt)
+        if (h1.size < 4 || m15.isEmpty() || m5.size < 4) {
+            if (unavailableLogged.add(symbol)) log("[DEPT DATA] $symbol: Bitget returned no H1/M15/M5 candles; it is skipped until data arrives.")
+            ForexScanStatus.record(symbol, "DATA UNAVAILABLE: no H1/M15/M5 candles from Bitget yet")
             return Evaluated(symbol, unavailable(symbol, "no candles"))
         }
         unavailableLogged.remove(symbol)
-        if (System.currentTimeMillis() - h1.last().t > 3 * 60 * 60_000L || System.currentTimeMillis() - m5.last().t > 12 * 60_000L) {
+        if (ForexAgentCycleRunner.stale(h1.last().t, m15.last().t, m5.last().t, readAt)) {
             ForexScanStatus.record(symbol, "DATA UNAVAILABLE: candles are stale; no entry until they refresh")
             return Evaluated(symbol, unavailable(symbol, "candles are stale"))
         }
-        val closedH1 = Series.from(h1).let { it.slice(0, it.size - 1) }
-        val closedM5 = Series.from(m5).let { it.slice(0, it.size - 1) }
+        val closedH1 = Series.from(h1)
+        val closedM5 = Series.from(m5)
         returns[symbol] = CorrelationGuard.returns(closedH1.c.copyOfRange(maxOf(0, closedH1.size - 120), closedH1.size))
-        val decision = withContext(Dispatchers.Default) {
-            ForexMultiTimeframeBreakRetest.evaluateFromH1(symbol, closedH1, closedM5, paused)
+        val verdict = withContext(Dispatchers.Default) {
+            UnifiedBreakoutRetest.evaluate(symbol, closedH1, Series.from(m15), closedM5, paused)
         }
+        val decision = verdict.decision
         val ictFib = decision.signal?.let { signal ->
             withContext(Dispatchers.Default) { IctFibonacciConfluence.evaluate(closedM5, signal.direction) }
         }
-        runCatching { ForexScanStatus.record(symbol, decision.note) }
+        runCatching { ForexScanStatus.record(symbol, "${verdict.outcome.name.replace('_', ' ')}: ${verdict.reason}") }
         decision.setup?.let { setup ->
             val now = System.currentTimeMillis()
             runCatching { MtfSetupStore.evaluated(symbol, TradingModeStore.current(), setup, now) }
@@ -622,7 +634,7 @@ object AutoTradeController {
     }
 
     private suspend fun enterDepartment(
-        cfg: AutoConfig, mode: String, symbol: String, signal: DeptSignal, ictFib: IctFibEvidence? = null
+        cfg: AutoConfig, mode: String, symbol: String, signal: DeptSignal, setup: MtfEvidence?, ictFib: IctFibEvidence? = null
     ) {
         val dept = signal.dept
         val key = "${dept.name}:$symbol"
@@ -649,39 +661,31 @@ object AutoTradeController {
             "TP ${String.format(Locale.US, "%.3f", signal.tpPercent)}% SL ${String.format(Locale.US, "%.3f", signal.slPercent)}%")
 
         // No position-size scaling: every order uses the configured capital as it is.
-        val capital = cfg.capitalUsd
-        // No per-bot position limit or per-bot daily loss cap: neither is evaluated before an order.
-        val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
-        // Session scheduling controls when the strategy is scanned; it does not reinterpret the strategy signal.
+        if (setup == null) return
+        // An order and its bookkeeping must not be torn apart by a stop request.
         withContext(NonCancellable) {
-            usedSignals[key] = signal.barT
-            val strategySession = SessionRuntime.current()?.name.orEmpty()
-            val strategyEvidence = JSONObject().apply {
-                put("setupType", ForexMultiTimeframeBreakRetest.TAG)
-                put("botId", signal.botId)
-                put("observedAtMs", System.currentTimeMillis())
-                put("h4Bias", side.lowercase())
-                put("h1Bias", side.lowercase())
-                put("h1CloseBreakout", "h1_close_breakout" in signal.tags)
-                put("m5Retest", "m5_retest" in signal.tags)
-                put("m5Rejection", "m5_rejection" in signal.tags)
-                put("m5RejectionDirection", side.lowercase())
-            }
-            val exec = ExecutionRepository.placeOrder(
-                intent, requestedMode = mode, botName = signal.botName, strategyId = ForexMultiTimeframeBreakRetest.STRATEGY_ID,
-                session = strategySession, sessionEvidence = strategyEvidence, agent = signal.botId
+            val session = SessionRuntime.current()?.name.orEmpty()
+            val sent = ForexExecutionController.submit(
+                symbol, signal, setup, mode, cfg.capitalUsd, cfg.leverage, session, ictFib, stillWanted = { isRunning }
             )
-            runCatching { OrderBallots.put(symbol, EvidenceFamilies.fromTags("${signal.botName} [${signal.botId}]", signal.tags, true, true)) }
-            if (!exec.accepted) {
-                runCatching { AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED) }
-                log("[ORDER REJECTED] $symbol ${dept.label}: ${exec.message}")
-                persist()
+            // A deferred setup stays unused so it is tried again while its rejection candle is still valid.
+            if (sent.status != SubmissionStatus.DEFERRED && sent.status != SubmissionStatus.CANCELLED) usedSignals[key] = signal.barT
+            val note = "${sent.status}: ${sent.message}"
+            if (sent.status != SubmissionStatus.ACCEPTED) {
+                runCatching { ForexScanStatus.record(symbol, note) }
+                if (lastSubmissionNote != note) {
+                    lastSubmissionNote = note
+                    runCatching { AgentActivityBus.operation(symbol, "ORDER ${sent.status}", "${dept.label} ${signal.botName}: ${sent.message}", side, CycleDecision.BLOCKED) }
+                    log("[ORDER ${sent.status}] $symbol ${dept.label}: ${sent.message}")
+                }
             } else {
-                persist()
+                lastSubmissionNote = note
                 if (price > 0.0) runCatching { journalEntry(symbol, side, price, "${dept.label} department, Live", null, details) }
-                runCatching { AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE) }
-                log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
+                runCatching { AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${sent.exchangeOrderId ?: "accepted; ID unavailable"}; ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE) }
+                log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${sent.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
             }
+            persist()
+        
         }
     }
 
