@@ -1,14 +1,14 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { buildDailyReport, tradingDayInfo, actionable, type AssetResult, type CollectedData, type ReadinessLite, type SetupLite } from "./daily/report.ts";
-import { collectDailyData, parseStocks, pickStock, setupFromPrecision, setupFromSignal, budgetOf } from "./daily/collect.ts";
+import { collectDailyData, setupFromPrecision, setupFromSignal, budgetOf } from "./daily/collect.ts";
 import { handleDailyReport, runDailyReportCycle, resetDailyMemo, keyFor } from "./daily/api.ts";
 import { withDailyReport } from "./daily/route.ts";
 import { signalFromCandles } from "./signals.ts";
 import { series } from "./algo/fixtures.ts";
 
 const NOW = Date.parse("2026-11-11T09:00:00Z"); // a Wednesday
-const TITLES = ["Global market conditions", "Major economic developments", "Important upcoming announcements", "Forex market outlook", "Gold and commodities outlook", "Cryptocurrency outlook", "Stock market outlook", "Best researched opportunities", "Assets to avoid", "Expected volatility", "Market liquidity", "Trading-session recommendations", "High-risk periods", "Strongest validated strategy candidates", "Portfolio risk assessment", "Final market-readiness verdict"];
+const TITLES = ["Global market conditions", "Major economic developments", "Important upcoming announcements", "Forex market outlook", "Gold and commodities outlook", "GBP/USD outlook", "Focus pair coverage", "Best researched opportunities", "Assets to avoid", "Expected volatility", "Market liquidity", "Trading-session recommendations", "High-risk periods", "Strongest validated strategy candidates", "Portfolio risk assessment", "Final market-readiness verdict"];
 
 const readiness = (status: string, over: Partial<ReadinessLite> = {}): ReadinessLite => ({
   status, statusLabel: status.split("_").join(" "), recommendation: "", reasons: [], blockers: [], caps: [], evaluated: 9, notEvaluated: [], schedule: [], eventHits: [], closures: [], liveConditionsApplied: true, label: "next 2 hours",
@@ -25,7 +25,7 @@ const data = (over: Partial<CollectedData> = {}): CollectedData => ({
   now: NOW, calendar: { status: "loaded", error: null, sources: ["test"], events: [{ title: "US CPI", impact: "high", category: "economic", time: "2026-11-11T13:30:00.000Z", currencies: ["USD"], markets: [], symbols: [] }, { title: "ECB speech", impact: "medium", category: "central_bank", time: "2026-11-11T05:00:00.000Z", currencies: ["EUR"], markets: [], symbols: [] }] },
   exchanges: [{ exchange: "NYSE", name: "NYSE/Nasdaq", open: false, reason: "before the open", next: { at: "2026-11-11T14:30:00.000Z", event: "opens" }, closureToday: null }],
   sessions: { crypto: [{ session: "london", label: "London", activeNow: true, status: "SELECTIVELY_FAVOURABLE", statusLabel: "SELECTIVELY FAVOURABLE", reason: "calendar clear" }], forex: [{ session: "london", label: "London", activeNow: true, status: "UNCERTAIN", statusLabel: "UNCERTAIN", reason: "CPI later today" }, { session: "sydney", label: "Sydney", activeNow: false, status: "HIGH_RISK", statusLabel: "HIGH RISK", reason: "thin" }] },
-  assets: [asset("EURUSD", "EUR/USD"), asset("XAUUSD", "XAU/USD"), asset("BTCUSD", "BTC/USD"), asset("STOCK", "AAPL")], budget: { limit: 44, used: 42, deferred: [] }, riskPerTradePct: 0.5, ...over,
+  assets: [asset("EURUSD", "EUR/USD"), asset("XAUUSD", "XAU/USD"), asset("GBPUSD", "GBP/USD")], budget: { limit: 44, used: 42, deferred: [] }, riskPerTradePct: 0.5, ...over,
 });
 
 test("report has the 16 sections in the specified order and the opportunity table", () => {
@@ -33,7 +33,7 @@ test("report has the 16 sections in the specified order and the opportunity tabl
   assert.equal(r.title, "ETI GLOBAL MARKET INTELLIGENCE");
   assert.deepEqual(r.sections.map(s => s.title), TITLES);
   assert.deepEqual(r.sections.map(s => s.number), TITLES.map((_, i) => i + 1));
-  assert.deepEqual(r.opportunities.map(o => o.asset), ["EUR/USD", "XAU/USD", "BTC/USD", "AAPL"]);
+  assert.deepEqual(r.opportunities.map(o => o.asset), ["EUR/USD", "XAU/USD", "GBP/USD"]);
   assert.ok(r.dateTimeUtc.startsWith("2026-11-11 09:00 UTC (Wednesday)"));
   for (const s of r.sections) assert.ok(s.lines.length > 0);
 });
@@ -42,27 +42,27 @@ test("only a validated setup carries BUY or SELL; everything else is NO TRADE or
   const r = buildDailyReport(data({ assets: [
     asset("EURUSD", "EUR/USD", { setup: setup(false, "SELL") }),
     asset("XAUUSD", "XAU/USD", { status: "unavailable", readiness: null, setup: null, note: "No forex price feed is connected" }),
-    asset("BTCUSD", "BTC/USD", { setup: setup(true, "BUY") }),
-    asset("STOCK", "Selected stock", { status: "deferred", readiness: null, setup: null, note: "Skipped to stay inside the subrequest budget" }),
+    asset("GBPUSD", "GBP/USD", { setup: setup(true, "BUY") }),
+    asset("XAUUSD", "Deferred asset", { status: "deferred", readiness: null, setup: null, note: "Skipped to stay inside the subrequest budget" }),
   ] }));
   const by = Object.fromEntries(r.opportunities.map(o => [o.asset, o]));
   assert.equal(by["EUR/USD"].direction, "NO TRADE");
   assert.equal(by["XAU/USD"].direction, "N/A");
-  assert.equal(by["BTC/USD"].direction, "BUY");
-  assert.equal(by["BTC/USD"].validated, true);
-  assert.equal(by["Selected stock"].direction, "N/A");
+  assert.equal(by["GBP/USD"].direction, "BUY");
+  assert.equal(by["GBP/USD"].validated, true);
+  assert.equal(by["Deferred asset"].direction, "N/A");
   assert.match(by["XAU/USD"].verdict, /NOT ASSESSED/);
-  assert.match(by["BTC/USD"].setup, /entry 100\.00000|entry 100\.000/);
+  assert.match(by["GBP/USD"].setup, /entry 100\.00000|entry 100\.000/);
   assert.match(by["EUR/USD"].setup, /unvalidated SELL lean/);
 });
 
 test("a HIGH RISK readiness verdict overrides a validated setup", () => {
-  const a = asset("BTCUSD", "BTC/USD", { readiness: readiness("HIGH_RISK", { blockers: ["Unusually high volatility"] }), setup: setup(true) });
+  const a = asset("GBPUSD", "GBP/USD", { readiness: readiness("HIGH_RISK", { blockers: ["Unusually high volatility"] }), setup: setup(true) });
   assert.equal(actionable(a), false);
-  const r = buildDailyReport(data({ assets: [asset("EURUSD", "EUR/USD"), asset("XAUUSD", "XAU/USD"), a, asset("STOCK", "AAPL")] }));
+  const r = buildDailyReport(data({ assets: [asset("EURUSD", "EUR/USD"), asset("XAUUSD", "XAU/USD"), a] }));
   assert.equal(r.opportunities[2].direction, "NO TRADE");
   assert.match(r.opportunities[2].verdict, /do not open new positions/);
-  assert.ok(r.sections[8].lines.some(l => l.startsWith("BTC/USD: HIGH RISK")));
+  assert.ok(r.sections[8].lines.some(l => l.startsWith("GBP/USD: HIGH RISK")));
   assert.equal(r.finalVerdict.status, "HIGH_RISK");
 });
 
@@ -73,7 +73,7 @@ test("final verdict is capped when data is incomplete and never positive without
   assert.equal(noCal.finalVerdict.status, "UNCERTAIN");
   assert.match(noCal.finalVerdict.summary, /calendar unverified/);
   assert.match(noCal.sections[1].lines[0], /UNVERIFIED/);
-  const partial = buildDailyReport(data({ assets: [asset("EURUSD", "EUR/USD", { status: "unavailable", readiness: null, setup: null }), asset("XAUUSD", "XAU/USD"), asset("BTCUSD", "BTC/USD"), asset("STOCK", "AAPL")] }));
+  const partial = buildDailyReport(data({ assets: [asset("EURUSD", "EUR/USD", { status: "unavailable", readiness: null, setup: null }), asset("XAUUSD", "XAU/USD"), asset("GBPUSD", "GBP/USD")] }));
   assert.equal(partial.finalVerdict.status, "UNCERTAIN");
   const none = buildDailyReport(data({ assets: data().assets.map(a => ({ ...a, status: "unavailable" as const, readiness: null, setup: null })) }));
   assert.equal(none.finalVerdict.status, "NOT_ASSESSED");
@@ -82,7 +82,7 @@ test("final verdict is capped when data is incomplete and never positive without
 });
 
 test("same-direction USD candidates are flagged as one exposure and risk is summed", () => {
-  const r = buildDailyReport(data({ assets: [asset("EURUSD", "EUR/USD", { setup: setup(true, "BUY") }), asset("XAUUSD", "XAU/USD", { setup: setup(true, "BUY") }), asset("BTCUSD", "BTC/USD"), asset("STOCK", "AAPL")] }));
+  const r = buildDailyReport(data({ assets: [asset("EURUSD", "EUR/USD", { setup: setup(true, "BUY") }), asset("XAUUSD", "XAU/USD", { setup: setup(true, "BUY") }), asset("GBPUSD", "GBP/USD")] }));
   const risk = r.sections[14].lines.join("\n");
   assert.match(risk, /Concentrated USD exposure: EUR\/USD and XAU\/USD/);
   assert.match(risk, /1\.00% of equity/);
@@ -96,11 +96,11 @@ test("high-risk periods use the readiness engine's blackout windows around high-
 
 test("markdown follows the requested layout and escapes table pipes", () => {
   const a = asset("EURUSD", "EUR/USD", { note: "a|b" });
-  const r = buildDailyReport(data({ assets: [a, asset("XAUUSD", "XAU/USD"), asset("BTCUSD", "BTC/USD"), asset("STOCK", "AAPL")] }));
+  const r = buildDailyReport(data({ assets: [a, asset("XAUUSD", "XAU/USD"), asset("GBPUSD", "GBP/USD")] }));
   assert.ok(r.markdown.startsWith("# ETI GLOBAL MARKET INTELLIGENCE\n\n**Date and time:** 2026-11-11 09:00 UTC"));
   assert.ok(r.markdown.includes("## 16. Final market-readiness verdict"));
   assert.ok(r.markdown.includes("| Asset | Direction | Setup | Risk | ETI verdict |\n|---|---|---|---|---|"));
-  for (const line of r.markdown.split("\n").filter(l => l.startsWith("| EUR/USD") || l.startsWith("| AAPL"))) assert.equal(line.split(" | ").length, 5);
+  for (const line of r.markdown.split("\n").filter(l => l.startsWith("| EUR/USD") || l.startsWith("| XAU/USD"))) assert.equal(line.split(" | ").length, 5);
 });
 
 test("trading-day note distinguishes weekdays from weekends", () => {
@@ -134,26 +134,20 @@ test("setupFromSignal never validates stale candles and stays internally consist
   assert.ok(stale.blockers.some(b => /stale|old/.test(b)));
 });
 
-test("watchlist, budget and stock selection helpers", () => {
-  assert.deepEqual(parseStocks(undefined), ["AAPL", "MSFT", "NVDA"]);
-  assert.deepEqual(parseStocks("tsla, bad symbol!, amzn, TSLA"), ["TSLA", "AMZN"]);
+test("subrequest budget is bounded", () => {
   assert.equal(budgetOf({}), 44); assert.equal(budgetOf({ ETI_DAILY_SUBREQUEST_BUDGET: "400" }), 400); assert.equal(budgetOf({ ETI_DAILY_SUBREQUEST_BUDGET: "3" }), 44);
-  const a = asset("STOCK", "AAA", { readiness: readiness("UNCERTAIN"), setup: setup(false) }), b = asset("STOCK", "BBB", { readiness: readiness("SELECTIVELY_FAVOURABLE"), setup: setup(false) }), c = asset("STOCK", "CCC", { readiness: readiness("HIGH_RISK"), setup: setup(true) });
-  assert.equal(pickStock([a, b])!.label, "BBB");
-  assert.equal(pickStock([a, b, c])!.label, "CCC", "a validated setup is preferred over a better readiness verdict");
-  assert.equal(pickStock([]), null);
 });
 
 test("collection degrades to explicit unavailable/partial results when no data source answers", { timeout: 60_000 }, async () => {
   const f = mock.method(globalThis, "fetch", async () => { throw new Error("offline"); });
   try {
     const d = await collectDailyData({} as any, NOW);
-    assert.equal(d.assets.length, 4);
-    assert.deepEqual(d.assets.map(a => a.key), ["EURUSD", "XAUUSD", "BTCUSD", "STOCK"]);
+    assert.equal(d.assets.length, 3);
+    assert.deepEqual(d.assets.map(a => a.key), ["EURUSD", "XAUUSD", "GBPUSD"]);
     assert.ok(d.assets.every(a => a.status !== "evaluated"), "nothing may be called evaluated without live data");
     assert.ok(d.assets.every(a => !a.setup || !a.setup.validated), "no setup may validate without data");
     assert.equal(d.calendar.status, "not_configured");
-    assert.equal(d.budget.used, 42); assert.deepEqual(d.budget.deferred, ["MSFT", "NVDA"]);
+    assert.equal(d.budget.used, 23); assert.deepEqual(d.budget.deferred, []);
     const r = buildDailyReport(d);
     assert.equal(r.sections.length, 16);
     assert.ok(r.opportunities.every(o => o.direction === "N/A" || o.direction === "NO TRADE"));
@@ -215,7 +209,7 @@ test("status endpoint reports which inputs are connected without needing live da
   const res = await handleDailyReport(req("/api/daily-report/status"), {} as any, { now: () => NOW }), b: any = await res.json();
   assert.equal(res.status, 200); assert.equal(b.submitsOrders, false);
   assert.match(b.inputs.forex_and_gold, /not connected/); assert.match(b.inputs.equities, /not connected/); assert.match(b.inputs.storage, /D1 portfolio database unavailable/);
-  assert.equal(b.limits.subrequestBudget, 44); assert.deepEqual(b.limits.watchlist, ["AAPL", "MSFT", "NVDA"]);
+  assert.equal(b.limits.subrequestBudget, 44); assert.deepEqual(b.limits.watchlist, ["XAUUSD", "GBPUSD", "EURUSD"]);
 });
 
 test("route wrapper serves /daily and the API and delegates everything else untouched", async () => {

@@ -4,7 +4,7 @@ export const LIQUIDITY_JS = String.raw`(function(){
 "use strict";
 if(window.__ETI_LIQUIDITY_BOOTED)return;window.__ETI_LIQUIDITY_BOOTED=true;
 const $=id=>document.getElementById(id),fmt=(n,d=2)=>Number.isFinite(Number(n))?Number(n).toLocaleString(undefined,{maximumFractionDigits:d}):"—";
-const state={venue:"bitget",market:"futures",category:"linear",symbol:"BTCUSDT",interval:"1h",depth:null,previous:null,trades:[],candles:[],candlesByTimeframe:{},signalAt:0,derivatives:null,marketMetrics:null,analysis:null,orderFlow:null,history:[],ws:null,timer:null,candleAt:0,lastOrderFlowAt:0,busy:false,overlay:true,scenarios:true,root:false,lastError:"",sequence:0,equity:74,ledger:[],structure:null,layers:{fvg:true,orderBlocks:true,structure:true,liquidity:true,sr:true}};
+const state={venue:"bitget",market:"futures",category:"linear",symbol:"XAUUSDT",interval:"1h",depth:null,previous:null,trades:[],candles:[],candlesByTimeframe:{},signalAt:0,derivatives:null,marketMetrics:null,analysis:null,orderFlow:null,history:[],ws:null,timer:null,candleAt:0,lastOrderFlowAt:0,busy:false,overlay:true,scenarios:true,root:false,lastError:"",sequence:0,equity:74,ledger:[],structure:null,layers:{fvg:true,orderBlocks:true,structure:true,liquidity:true,sr:true}};
 const maxHistory=90;
 function isRoot(){return !!$("symVenue")&&!$("tt-venue");}
 function readContext(){
@@ -13,7 +13,7 @@ function readContext(){
  try{const saved=Number(localStorage.getItem("eti-risk-equity-v1"));if(Number.isFinite(saved)&&saved>0)state.equity=saved;const ledger=JSON.parse(localStorage.getItem("eti-risk-ledger-v1")||"[]");state.ledger=Array.isArray(ledger)?ledger.slice(-100):[];}catch(e){state.ledger=[];}
  state.venue=$(state.root?"symVenue":"tt-venue")?.value||"bitget";
  state.market=$(state.root?"symMarket":"tt-market")?.value||"futures";
- state.symbol=($(state.root?"symbol":"tt-symbol")?.value||"BTCUSDT").trim().toUpperCase();
+ state.symbol=($(state.root?"symbol":"tt-symbol")?.value||"XAUUSDT").trim().toUpperCase();
  state.interval=$(state.root?"interval":"tt-interval")?.value||"1h";
  const cat=state.root&&state.venue==="bitget"?$("orderBitgetMarket")?.value||"":$(state.root?"symCat":"tt-category")?.value||"";
  const normalizedCategory=String(cat).toUpperCase();

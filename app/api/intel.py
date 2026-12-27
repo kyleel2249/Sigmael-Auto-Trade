@@ -118,7 +118,7 @@ async def earnings_calendar(days: int = Query(7, ge=1, le=90), symbols: Optional
 
 
 @router.get("/event-risk")
-async def event_risk(symbol: str = "BTCUSDT", horizon_hours: float = Query(48, ge=1, le=168), reg: Registry = Depends(get_registry)):
+async def event_risk(symbol: str = "XAUUSDT", horizon_hours: float = Query(48, ge=1, le=168), reg: Registry = Depends(get_registry)):
     """Event-aware volatility warning for a symbol, based on the economic calendar for its currencies."""
     now = datetime.now(timezone.utc)
     try:

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from app.market.history_extra import fetch_bitget
+from app.trading_scope import is_enabled_trading_symbol
 from app.config import Settings, get_settings
 from app.integrations.alpaca import AlpacaClient
 from app.integrations.binance import BinanceClient
@@ -22,6 +24,9 @@ class MarketService:
 
     async def get_snapshot(self, provider: str, symbol: str) -> dict[str, Any]:
         provider = provider.lower()
+        if is_enabled_trading_symbol(symbol) and get_settings().focus_pairs_only:
+            raw = await fetch_bitget(symbol, interval, limit, futures=True)
+            return [assess_kline(normalize_binance_kline(row, symbol.upper(), interval) | {"provider": "bitget"}) for row in raw]
         if provider in ("bybit", "binance"):
             client = self.bybit if provider == "bybit" else self.binance
             q = await client.get_quote(symbol)

@@ -19,7 +19,7 @@ function text(id,v){const e=$(id);if(e)e.textContent=v==null?"—":String(v);}
 function cls(d){return d==="bullish"?"eti-smci-bull":d==="bearish"?"eti-smci-bear":"eti-smci-neutral";}
 function item(a,b){const d=document.createElement("div");d.className="eti-smci-item";const x=document.createElement("b"),y=document.createElement("span");x.textContent=a;y.textContent=b;d.append(x,y);return d;}
 function list(id,rows,empty){const e=$(id);if(!e)return;e.replaceChildren();if(!rows||!rows.length){e.textContent=empty;return;}rows.forEach(r=>e.append(item(r[0],r[1])));}
-function currentSymbol(){return (($("symbol")&&$("symbol").value)||($("tt-symbol")&&$("tt-symbol").value)||($("sym")&&$("sym").value)||"BTCUSDT").trim().toUpperCase();}
+function currentSymbol(){return (($("symbol")&&$("symbol").value)||($("tt-symbol")&&$("tt-symbol").value)||($("sym")&&$("sym").value)||"XAUUSDT").trim().toUpperCase();}
 function timeframe(){const e=$("interval")||$("tt-interval");return e&&e.value||"15m";}
 function provider(){const e=$("symVenue")||$("tt-venue")||$("venue")||$("ven");return e?(/bitget/i.test(e.value)?"bitget":"bybit"):$("tt-chart")?"bitget":"bybit";}
 function market(){const e=$("symMarket")||$("tt-market")||$("mkt");return e?(/future|contract/i.test(e.value)?"futures":"spot"):$("tt-chart")?"futures":"spot";}

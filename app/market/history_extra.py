@@ -11,6 +11,8 @@ from typing import Any, Optional
 
 import httpx
 
+from app.trading_scope import is_enabled_trading_symbol
+
 BITGET_BASE = "https://api.bitget.com"
 TD_BASE = "https://api.twelvedata.com"
 INTERVAL_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000, "1h": 3_600_000, "4h": 14_400_000,
@@ -31,12 +33,16 @@ def _step(interval: str, table: dict[str, str]) -> tuple[str, int]:
     return table[interval], INTERVAL_MS[interval]
 
 
-async def fetch_bitget(symbol: str, interval: str, limit: int, transport: Optional[httpx.AsyncBaseTransport] = None) -> list[dict[str, Any]]:
+async def fetch_bitget(symbol: str, interval: str, limit: int, transport: Optional[httpx.AsyncBaseTransport] = None,
+                       futures: bool = False) -> list[dict[str, Any]]:
     gran, step = _step(interval, BITGET_GRAN)
+    path, params = "/api/v2/spot/market/candles", {"symbol": symbol.upper(), "granularity": gran, "limit": min(limit, 1000)}
+    if futures or is_enabled_trading_symbol(symbol):  # Gold, GBP and EUR only exist as USDT futures on Bitget
+        mix = {"1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H", "6h": "6H", "12h": "12H", "1d": "1D", "1w": "1W", "1M": "1M"}
+        path, params = "/api/v2/mix/market/candles", {"symbol": symbol.upper(), "productType": "USDT-FUTURES", "granularity": mix.get(interval, gran), "limit": min(limit, 1000)}
     try:
         async with httpx.AsyncClient(timeout=15.0, transport=transport) as c:
-            r = await c.get(f"{BITGET_BASE}/api/v2/spot/market/candles",
-                            params={"symbol": symbol.upper(), "granularity": gran, "limit": min(limit, 1000)})
+            r = await c.get(f"{BITGET_BASE}{path}", params=params)
     except httpx.HTTPError:
         raise HistoryError(502, "Bitget is unreachable from this server")
     if r.status_code in (400, 404):

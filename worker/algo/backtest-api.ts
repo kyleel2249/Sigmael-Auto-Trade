@@ -10,7 +10,7 @@ const SYMBOL = /^[A-Z0-9]{5,20}$/;
 export async function handleAlgoBacktest(req: Request, env: MarketEnv): Promise<Response> {
   const url = new URL(req.url);
   if (url.pathname !== "/api/algo/backtest" || req.method !== "GET") return reply({ error: "not_found" }, 404);
-  const symbol = (url.searchParams.get("symbol") || "BTCUSDT").toUpperCase(), interval = url.searchParams.get("interval") || "1h";
+  const symbol = (url.searchParams.get("symbol") || "XAUUSDT").toUpperCase(), interval = url.searchParams.get("interval") || "1h";
   const extra = (url.searchParams.get("markets") || "").split(",").map(s => s.trim().toUpperCase()).filter(Boolean).slice(0, 2);
   const fee = Number(url.searchParams.get("feeBps") ?? DEFAULT_COSTS.feeBps), slip = Number(url.searchParams.get("slippageBps") ?? DEFAULT_COSTS.slippageBps);
   if (![symbol, ...extra].every(s => SYMBOL.test(s)) || !INTERVALS.includes(interval) || !(fee >= 0 && fee <= 100) || !(slip >= 0 && slip <= 100))

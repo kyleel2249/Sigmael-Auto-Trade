@@ -85,6 +85,7 @@ class Settings(BaseSettings):
     paper_tick_interval_seconds: int = 5
     # Simulated autonomous trading from Trading Council signals. Off by default; paper money only.
     paper_autopilot_enabled: bool = False
+    focus_pairs_only: bool = True  # scan and chart only Gold, GBP/USD and EUR/USD
     paper_autopilot_symbols: str = "XAUUSDT,GBPUSDUSDT,EURUSDUSDT"
     paper_autopilot_interval_seconds: int = 120
     paper_autopilot_min_confidence: float = 0.6

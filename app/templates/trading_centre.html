@@ -55,13 +55,9 @@
 <script>
 (function () {
   const { $, el, fmt, api, toast, busy, modal, confirmTyped, prompt, kv, table, autoTable, unavailable, gauge, area, enc } = ETI;
-  const S = { range: '1M', cat: 'crypto', symbol: 'BTCUSDT', tf: '1h', d: null, sig: null, flags: {}, live: null, chartCandleWidth: 8, chartCandleHeight: 260, chartVolumeHeight: 90, ov: { sma20: true, sma50: true, bb: false, vwap: false } };
+  const S = { range: '1M', cat: 'crypto', symbol: 'XAUUSDT', tf: '1h', d: null, sig: null, flags: {}, live: null, chartCandleWidth: 8, chartCandleHeight: 260, chartVolumeHeight: 90, ov: { sma20: true, sma50: true, bb: false, vwap: false } };
   const CATS = {
-    crypto: { label: 'Crypto', provider: 'binance', symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT'] },
-    stocks: { label: 'Stocks', provider: 'alpaca', symbols: ['AAPL', 'MSFT', 'NVDA', 'TSLA', 'SPY'], needs: 'alpaca_configured', why: 'Alpaca market data is not configured (ALPACA_API_KEY / ALPACA_SECRET_KEY).' },
-    forex: { label: 'Forex', why: 'No forex market-data adapter is configured. Trading hours and liquidity assessment are available on the Markets & Readiness page.' },
-    indices: { label: 'Indices', why: 'No index market-data adapter is configured. Index ETFs can be charted under Stocks when Alpaca is configured.' },
-    commodities: { label: 'Commodities', why: 'No commodity market-data adapter is configured.' },
+    crypto: { label: 'Focus pairs', provider: 'bitget', symbols: ['XAUUSDT', 'GBPUSDUSDT', 'EURUSDUSDT'] },
   };
   const TFS = ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M'];
   const TFL = { '1d': '1D', '1w': '1W' };

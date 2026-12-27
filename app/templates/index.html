@@ -109,13 +109,13 @@
       <div class="grid">
         <div class="card"><h2>Mark-to-Market</h2><div class="row"><button class="action" id="mtm-run">Run MTM</button><button class="action" id="mtm-refresh">Status</button></div><pre id="mtm-out">—</pre></div>
         <div class="card"><h2>Reconcile</h2><div class="row"><button class="action" id="rec-run">Run</button><button class="action" id="rec-refresh">Status</button></div><pre id="rec-out">—</pre></div>
-        <div class="card"><h2>Forecast Accuracy</h2><div class="row"><input id="acc-symbol" value="BTCUSDT" /><button class="action" id="acc-score">Score</button><button class="action" id="acc-refresh">Summary</button></div><pre id="acc-out">—</pre></div>
+        <div class="card"><h2>Forecast Accuracy</h2><div class="row"><input id="acc-symbol" value="XAUUSDT" /><button class="action" id="acc-score">Score</button><button class="action" id="acc-refresh">Summary</button></div><pre id="acc-out">—</pre></div>
       </div>
       <div class="card" style="margin-top:.85rem"><h2>Journal Filters</h2><div class="row"><input id="j-symbol" placeholder="symbol" /><select id="j-event"><option value="">any</option><option>filled</option><option>submitted</option><option>rejected</option><option>closed</option></select><select id="j-env"><option value="">any</option><option>paper</option><option>testnet</option><option>live</option></select><button class="action" id="j-load">Load</button></div><pre id="j-out">—</pre></div>
     </section>
     <section id="market" class="panel"><div class="card">
       <div class="row">
-        <input id="m-symbol" value="BTCUSDT" />
+        <input id="m-symbol" value="XAUUSDT" />
         <select id="m-provider"><option value="binance">Binance</option><option value="alpaca">Alpaca</option></select>
         <button class="action" id="m-load">Load REST</button>
         <button class="action" id="m-live">Live tick</button>
@@ -128,8 +128,8 @@
         <div class="card"><h2>Book</h2><pre id="m-book">—</pre></div>
       </div>
     </div></section>
-    <section id="council" class="panel"><div class="card"><div class="row"><input id="c-symbol" value="BTCUSDT" /><button class="action" id="c-run">Run Council</button></div><pre id="c-out">—</pre></div></section>
-    <section id="forecast" class="panel"><div class="card"><div class="row"><input id="f-symbol" value="BTCUSDT" /><select id="f-horizon"><option>scalp</option><option selected>intraday</option><option>swing</option><option>position</option></select><button class="action" id="f-run">Forecast</button></div><pre id="f-out">—</pre></div></section>
+    <section id="council" class="panel"><div class="card"><div class="row"><input id="c-symbol" value="XAUUSDT" /><button class="action" id="c-run">Run Council</button></div><pre id="c-out">—</pre></div></section>
+    <section id="forecast" class="panel"><div class="card"><div class="row"><input id="f-symbol" value="XAUUSDT" /><select id="f-horizon"><option>scalp</option><option selected>intraday</option><option>swing</option><option>position</option></select><button class="action" id="f-run">Forecast</button></div><pre id="f-out">—</pre></div></section>
     <section id="knowledge" class="panel"><div class="card"><h2>Historical Knowledge</h2><div class="row"><input id="k-q" placeholder="search" style="min-width:200px" /><input id="k-tag" placeholder="tag" /><button class="action" id="k-search">Search</button><button class="action" id="k-strategies">Strategies</button></div><pre id="k-out">—</pre></div></section>
     <section id="dataintel" class="panel">
       <div class="card">
@@ -155,7 +155,7 @@
         <option value="oneil_canslim">oneil_canslim</option>
         <option value="ptj_structure_preservation">ptj_structure_preservation</option>
       </select>
-      <input id="bt-symbol" value="BTCUSDT" />
+      <input id="bt-symbol" value="XAUUSDT" />
       <button class="action" id="bt-run">Backtest</button>
       <button class="action" id="bt-wf">Walk-Forward</button>
       <button class="action" id="bt-signal">Signal</button>
@@ -166,7 +166,7 @@
       <div class="card" style="margin-top:.85rem">
         <h2>Order ticket <span class="pp-chip internal" id="pp-ticket-mode">INTERNAL PAPER</span></h2>
         <div class="row">
-          <input id="pp-symbol" value="BTCUSDT" aria-label="Symbol" style="width:8rem" />
+          <input id="pp-symbol" value="XAUUSDT" aria-label="Symbol" style="width:8rem" />
           <select id="pp-side" aria-label="Side"><option value="buy">BUY</option><option value="sell">SELL</option></select>
           <select id="pp-type" aria-label="Order type">
             <option value="market">Market</option><option value="limit">Limit</option>
@@ -195,7 +195,7 @@
       <div class="card" style="margin-top:.85rem"><h2>Account controls</h2><div class="row"><button class="action" id="pp-flatten">Emergency flatten</button><button class="action" id="pp-reset">Reset paper account (operator)</button></div><p class="muted">Paper money only. Flatten cancels every open order and sells every holding at the simulated market. Reset wipes history, so it needs the operator key and is done through the API.</p></div>
     </section>
     <section id="traders" class="panel"><div class="card"><h2>Elite Desk</h2><div id="traders-list" class="muted">Loading…</div></div></section>
-    <section id="risk" class="panel"><div class="card"><div class="row"><input id="r-symbol" value="BTCUSDT" /><select id="r-env"><option>paper</option><option>testnet</option><option>live</option></select><input id="r-qty" type="number" value="0.01" /><input id="r-equity" type="number" value="10000" /><button class="action" id="r-eval">Evaluate</button></div><pre id="r-out">—</pre></div></section>
+    <section id="risk" class="panel"><div class="card"><div class="row"><input id="r-symbol" value="XAUUSDT" /><select id="r-env"><option>paper</option><option>testnet</option><option>live</option></select><input id="r-qty" type="number" value="0.01" /><input id="r-equity" type="number" value="10000" /><button class="action" id="r-eval">Evaluate</button></div><pre id="r-out">—</pre></div></section>
     <section id="providers" class="panel"><div class="card"><h2>Diagnostics</h2><pre id="prov-out">—</pre></div></section>
   </main>
   <footer>Every order, including live, passes the in-process risk engine. Streams are display-only. <a href="/data-intel" style="color:#22d3ee">Command Centre</a> · <a href="/alerts" style="color:#fbbf24">Alerts</a> · <a href="/predictions" style="color:#a78bfa">Predictions</a></footer>

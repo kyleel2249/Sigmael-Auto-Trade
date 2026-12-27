@@ -24,7 +24,7 @@ router = APIRouter(prefix="/api/backtest", tags=["backtest"])
 
 class RunRequest(BaseModel):
     module_id: str = Field(..., examples=["turtle_trend"])
-    symbol: str = "BTCUSDT"
+    symbol: str = "XAUUSDT"
     provider: str = "binance"
     lookback: int = 20
     limit: int = 200
@@ -37,7 +37,7 @@ class RunRequest(BaseModel):
 
 class ExecuteRequest(BaseModel):
     module_id: str
-    symbol: str = "BTCUSDT"
+    symbol: str = "XAUUSDT"
     provider: str = "binance"
     environment: str = Field("paper", examples=["paper", "testnet", "live"])
     qty: float = Field(0.01, gt=0, allow_inf_nan=False)

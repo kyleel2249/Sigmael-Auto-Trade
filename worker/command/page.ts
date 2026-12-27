@@ -130,7 +130,7 @@ const BODY = `
 </section>
 
 <section class="view" id="v-trading">
- <div class="card" style="margin-bottom:14px"><div class="row"><b>Instrument</b><select id="symbol" aria-label="Instrument"><option>BTCUSDT</option><option>ETHUSDT</option><option>BNBUSDT</option><option>SOLUSDT</option><option>XRPUSDT</option></select><span class="mut">Context is kept when you switch workspaces.</span></div><div class="seg" id="tf"></div></div>
+ <div class="card" style="margin-bottom:14px"><div class="row"><b>Instrument</b><select id="symbol" aria-label="Instrument"><option value="XAUUSDT">XAUUSDT</option><option value="GBPUSDUSDT">GBPUSDUSDT</option><option value="EURUSDUSDT">EURUSDUSDT</option></select><span class="mut">Context is kept when you switch workspaces.</span></div><div class="seg" id="tf"></div></div>
  <section class="card" style="margin-bottom:14px"><h3>Paper account <span class="sev MEDIUM">SIMULATED</span></h3>
   <div class="row"><input id="token" type="password" autocomplete="off" placeholder="Paper-trading token (kept in memory only)" style="min-width:260px"><button id="tokenGo">Load account</button></div>
   <div class="body" id="b-kpi"></div><div class="foot" id="f-kpi"></div></section>
@@ -200,7 +200,7 @@ const BODY = `
 
 const JS = `
 var $=function(id){return document.getElementById(id)};
-var S={symbol:'BTCUSDT',interval:'1h',view:'command',token:'',secForm:'13F-HR',checks:[],audit:[]};
+var S={symbol:'XAUUSDT',interval:'1h',view:'command',token:'',secForm:'13F-HR',checks:[],audit:[]};
 var D={};var reg={};var meta={};var feeds={};var INT_SEC={'1m':60,'3m':180,'5m':300,'15m':900,'30m':1800,'1h':3600,'4h':14400,'1d':86400,'1w':604800,'1M':2592000};
 var TFS=['1m','5m','15m','1h','4h','1d','1w'];
 try{var sv=JSON.parse(sessionStorage.getItem('eti.ctx')||'{}');if(sv.symbol)S.symbol=sv.symbol;if(sv.interval)S.interval=sv.interval;}catch(e){}

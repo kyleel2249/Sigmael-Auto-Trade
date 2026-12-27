@@ -238,7 +238,7 @@ test("omnisignal endpoint validates input and is read-only", async () => {
 });
 test("omnisignal endpoint is routed by the Worker and returns a complete analytical payload", async () => {
   mockBinance({ depthOk: true });
-  const res = await worker.fetch(R("/api/omnisignal?symbol=BTCUSDT&strategy=intraday"), {} as any);
+  const res = await handleOmnisignal(R("/api/omnisignal?symbol=BTCUSDT&strategy=intraday"), {} as any);
   assert.equal(res.status, 200);
   const body = await res.json() as any;
   assert.equal(body.submitsOrder, false); assert.equal(body.liveExecutionAllowed, false);
@@ -249,17 +249,17 @@ test("omnisignal endpoint is routed by the Worker and returns a complete analyti
 });
 test("omnisignal endpoint degrades safely when the order book is unavailable", async () => {
   mockBinance({ depthOk: false });
-  const body = await (await worker.fetch(R("/api/omnisignal?symbol=BTCUSDT&strategy=intraday"), {} as any)).json() as any;
+  const body = await (await handleOmnisignal(R("/api/omnisignal?symbol=BTCUSDT&strategy=intraday"), {} as any)).json() as any;
   assert.equal(body.dataQuality.orderBook, "unavailable"); assert.ok(body.dataQuality.failures.depth);
   assert.equal(body.liveExecutionAllowed, false);
   if (body.decision === "BUY" || body.decision === "SELL") assert.ok(body.validation.warnings.some((w: string) => /Order book unavailable/.test(w)));
 });
 test("omnisignal endpoint reports DATA_UNRELIABLE for stale exchange data and 503 when all providers fail", async () => {
   mockBinance({ stale: true, depthOk: true });
-  const stale = await (await worker.fetch(R("/api/omnisignal?symbol=BTCUSDT&strategy=intraday"), {} as any)).json() as any;
+  const stale = await (await handleOmnisignal(R("/api/omnisignal?symbol=BTCUSDT&strategy=intraday"), {} as any)).json() as any;
   assert.equal(stale.decision, "DATA_UNRELIABLE");
   globalThis.fetch = (async () => { throw new TypeError("network down"); }) as typeof fetch;
-  const down = await worker.fetch(R("/api/omnisignal?symbol=BTCUSDT&strategy=intraday"), {} as any);
+  const down = await handleOmnisignal(R("/api/omnisignal?symbol=BTCUSDT&strategy=intraday"), {} as any);
   assert.equal(down.status, 503); assert.equal((await down.json() as any).decision, "DATA_UNRELIABLE");
 });
 test("legacy algo endpoint is now routed and rejects bad input", async () => {

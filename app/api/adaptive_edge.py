@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/adaptive-edge", tags=["adaptive-edge"])
 
 
 class CycleRequest(BaseModel):
-    symbol: str = Field(default="BTCUSDT", min_length=2, max_length=32)
+    symbol: str = Field(default="XAUUSDT", min_length=2, max_length=32)
     provider: str = Field(default="binance")
     closes: list[float] = Field(default_factory=list)
     volumes: Optional[list[float]] = None
@@ -40,7 +40,7 @@ class HealthAssessRequest(BaseModel):
 
 
 class RegimeRequest(BaseModel):
-    symbol: str = "BTCUSDT"
+    symbol: str = "XAUUSDT"
     provider: str = "binance"
     closes: list[float]
     volumes: Optional[list[float]] = None

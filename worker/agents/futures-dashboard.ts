@@ -20,7 +20,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px
 <h2>Open positions &amp; liquidation risk</h2><div id='pos' class='card mut'>Not loaded.</div>
 <h2>Protective-stop monitor</h2><div class='row'><button id='run'>Run monitor now</button><span class='mut'>A Cron Trigger also runs it every minute when futures are enabled.</span></div><div id='mon' class='card mut'>Not loaded.</div>
 <h2>Reconciliation</h2><div id='rec' class='card mut'>Not loaded.</div>
-<h2>Agent plan preview</h2><div class='row'><label>Symbol<input id='sym' value='BTCUSDT' size='10'></label><label>Interval<input id='iv' value='1h' size='5'></label><button id='plan'>Preview plan</button></div><div id='plan_out' class='card mut'>Not loaded.</div>
+<h2>Agent plan preview</h2><div class='row'><label>Symbol<input id='sym' value='XAUUSDT' size='10'></label><label>Interval<input id='iv' value='1h' size='5'></label><button id='plan'>Preview plan</button></div><div id='plan_out' class='card mut'>Not loaded.</div>
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};

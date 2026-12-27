@@ -169,6 +169,8 @@ app = FastAPI(
 
 from app.governance.transport import SecurityHeadersMiddleware  # noqa: E402
 app.add_middleware(SecurityHeadersMiddleware)
+from app.governance.focus import FocusPairsMiddleware  # noqa: E402
+app.add_middleware(FocusPairsMiddleware)
 
 app.include_router(knowledge_router)
 app.include_router(backtest_router)

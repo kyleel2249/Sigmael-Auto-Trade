@@ -12,6 +12,7 @@ import { activeOptions } from "./params.ts";
 import { MAX_SCAN_SYMBOLS, parseSymbols, scan } from "./scan.ts";
 import { authorized } from "../execution.ts";
 import { leaderboardOf, loadUniverse, runUniverseBatch } from "./universe.ts";
+import { TRADING_SYMBOLS } from "../trade-desk/instruments.ts";
 import { recordV3AlphaSignal } from "./v3-alpha-ledger.ts";
 
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" };
@@ -78,11 +79,11 @@ export async function handleOmnisignal(req: Request, env: MarketEnv): Promise<Re
       if (req.method !== "POST") return reply({ error: "method_not_allowed", allowed: "POST" }, 405);
       if (!(await authorized(req, env as any))) return reply({ error: "unauthorized", message: "Refreshing spends market-data requests and needs the execution token." }, 401);
       const strategy = (url.searchParams.get("strategy") || "intraday") as Strategy; if (!STRATEGIES.includes(strategy)) return reply({ error: "invalid_strategy", strategies: STRATEGIES }, 400);
-      try { return reply({ ...(await runUniverseBatch(env as any, kv, now, strategy)), submitsOrder: false }); } catch (e) { return reply({ error: "universe_refresh_failed", message: e instanceof Error ? e.message : "error", submitsOrder: false }, 502); }
+      try { return reply({ ...(await runUniverseBatch(env as any, kv, now, strategy, { symbols: TRADING_SYMBOLS })), submitsOrder: false }); } catch (e) { return reply({ error: "universe_refresh_failed", message: e instanceof Error ? e.message : "error", submitsOrder: false }, 502); }
     }
     if (req.method !== "GET") return reply({ error: "method_not_allowed", allowed: "GET" }, 405);
     const limit = Math.min(100, Math.max(1, Math.floor(Number(url.searchParams.get("limit") ?? 25)) || 25));
-    const state = await loadUniverse(kv).catch(() => null), r = leaderboardOf(state, now, limit);
+    const stored = await loadUniverse(kv).catch(() => null), state = stored && { ...stored, symbols: stored.symbols.filter(s => TRADING_SYMBOLS.includes(s.symbol)) }, r = leaderboardOf(state, now, limit);
     return reply({ ...r, submitsOrder: false, liveExecutionAllowed: false, note: state ? "Ranked by evidence quality, not predicted profit. Only rows analysed within the staleness window are ranked; coverage shows how much of the universe is fresh. Scores are uncalibrated unless the calibration status says otherwise." : "No universe scan has run yet. Enable ETI_UNIVERSE_ENABLED=true for the scheduled scan, or POST /api/omnisignal/universe/refresh." });
   }
   if (url.pathname === "/api/omnisignal/scan") {
@@ -97,7 +98,7 @@ export async function handleOmnisignal(req: Request, env: MarketEnv): Promise<Re
   if (req.method !== "GET" && req.method !== "POST") return reply({ error: "method_not_allowed", note: "This endpoint is analytical and read-only; it cannot place orders." }, 405);
   const body: any = req.method === "POST" ? await req.json().catch(() => null) : {};
   if (!body || typeof body !== "object" || Array.isArray(body)) return reply({ error: "invalid_json_body" }, 400);
-  const symbol = String(body.symbol ?? url.searchParams.get("symbol") ?? "BTCUSDT").toUpperCase();
+  const symbol = String(body.symbol ?? url.searchParams.get("symbol") ?? "XAUUSDT").toUpperCase();
   const strategy = String(body.strategy ?? url.searchParams.get("strategy") ?? "intraday") as Strategy;
   const engines = String(body.engines ?? url.searchParams.get("engines") ?? "swift,gainz").toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
   const venue = String(body.venue ?? url.searchParams.get("venue") ?? url.searchParams.get("provider") ?? "bybit");

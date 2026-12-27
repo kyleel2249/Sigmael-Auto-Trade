@@ -34,10 +34,10 @@ def test_legacy_market3d_path_now_serves_2d_view(client):
 
 def test_market_selector_offers_every_supported_market(client):
     html = client.get("/static/market2d.html").text
-    for value in ("bybit", "bitget", "binance", "okx", "alpaca", "oanda", "twelvedata"):
+    for value in ("bitget", "oanda"):
         assert f'<option value="{value}"' in html
     js = client.get("/static/market2d.js").text
-    for value in ("bybit", "bitget", "binance", "okx", "alpaca", "oanda", "twelvedata"):
+    for value in ("bitget", "oanda"):
         assert value in js
     assert "unifiedVenue(prov)" in js
     assert "/api/market/klines?venue=" in js

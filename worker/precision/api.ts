@@ -68,7 +68,7 @@ export async function handlePrecision(req: Request, env: PrecisionEnv): Promise<
 
   if (path !== "/api/precision/signal") return reply({ error: "not_found" }, 404);
 
-  const symbol = (url.searchParams.get("symbol") || "BTCUSDT").toUpperCase();
+  const symbol = (url.searchParams.get("symbol") || "XAUUSDT").toUpperCase();
   const strategy = url.searchParams.get("strategy") || "intraday";
   if (!SYMBOL_RE.test(symbol) || !isStrategy(strategy)) return reply({ error: "invalid_symbol_or_strategy", strategies: STRATEGIES }, 400);
   const inst = parseInstrument(symbol);
