@@ -40,7 +40,7 @@ def _sym(v: Optional[str]) -> Optional[str]:
 
 
 class StrategyRunRequest(BaseModel):
-    symbol: str = "BTCUSDT"
+    symbol: str = "XAUUSDT"
     provider: Literal["binance"] = "binance"  # historical candles are only implemented for Binance
     interval: Optional[str] = Field(default=None, pattern=INTERVAL_PATTERN)
     limit: int = Field(default=1000, ge=100, le=1000)
@@ -238,7 +238,7 @@ async def strategy_validate(strategy_id: str, body: StrategyRunRequest, settings
 
 @router.get("/{strategy_id}/signal")
 async def strategy_signal(
-    strategy_id: str, symbol: str = "BTCUSDT", interval: Optional[str] = Query(None, pattern=INTERVAL_PATTERN),
+    strategy_id: str, symbol: str = "XAUUSDT", interval: Optional[str] = Query(None, pattern=INTERVAL_PATTERN),
     limit: int = Query(500, ge=100, le=1000), pair_symbol: Optional[str] = None, basket_symbols: Optional[str] = None,
     benchmark_symbol: Optional[str] = None, settings: Settings = Depends(get_settings), db: Session = Depends(get_db),
 ):

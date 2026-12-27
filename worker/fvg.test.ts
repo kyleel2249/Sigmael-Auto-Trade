@@ -1,3 +1,4 @@
+import { handleAnalysis } from "./analysis/api.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Kline } from "./market.ts";
@@ -125,7 +126,7 @@ test("noisy random series never produce malformed zones", () => {
 
 import worker from "./index.ts";
 test("/api/analysis/fvg returns zones for supplied candles, is read-only and validates input", async () => {
-  const post = (body: unknown) => worker.fetch(new Request("https://x.test/api/analysis/fvg", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), {} as any, {} as any);
+  const post = (body: unknown) => handleAnalysis(new Request("https://x.test/api/analysis/fvg", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), {} as any, {} as any);
   const res = await post({ symbol: "BTCUSDT", timeframe: "1h", candles: { "1h": bullish() } });
   assert.equal(res.status, 200);
   const j: any = await res.json();

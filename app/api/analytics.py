@@ -56,25 +56,25 @@ def _value_error(e: ValueError) -> HTTPException:
 
 
 @router.get("/regime")
-async def regime_endpoint(symbol: str = "BTCUSDT", provider: str = "binance", interval: str = Query("1h", pattern=_INTERVAL),
+async def regime_endpoint(symbol: str = "XAUUSDT", provider: str = "binance", interval: str = Query("1h", pattern=_INTERVAL),
                           limit: int = Query(300, ge=60, le=1000), settings: Settings = Depends(get_settings)):
     return {"symbol": symbol.upper(), **regime.detect_regime(await _candles(settings, provider, symbol, interval, limit))}
 
 
 @router.get("/unusual-volume")
-async def unusual_volume_endpoint(symbol: str = "BTCUSDT", provider: str = "binance", interval: str = Query("1h", pattern=_INTERVAL),
+async def unusual_volume_endpoint(symbol: str = "XAUUSDT", provider: str = "binance", interval: str = Query("1h", pattern=_INTERVAL),
                                   limit: int = Query(100, ge=30, le=1000), settings: Settings = Depends(get_settings)):
     return {"symbol": symbol.upper(), **detectors.unusual_volume(await _candles(settings, provider, symbol, interval, limit))}
 
 
 @router.get("/volatility-breakout")
-async def volatility_breakout_endpoint(symbol: str = "BTCUSDT", provider: str = "binance", interval: str = Query("1h", pattern=_INTERVAL),
+async def volatility_breakout_endpoint(symbol: str = "XAUUSDT", provider: str = "binance", interval: str = Query("1h", pattern=_INTERVAL),
                                        limit: int = Query(200, ge=60, le=1000), settings: Settings = Depends(get_settings)):
     return {"symbol": symbol.upper(), **detectors.volatility_breakout(await _candles(settings, provider, symbol, interval, limit))}
 
 
 @router.get("/scan")
-async def scan_endpoint(symbols: str = "BTCUSDT,ETHUSDT,SOLUSDT", provider: str = "binance",
+async def scan_endpoint(symbols: str = "XAUUSDT,GBPUSDUSDT,EURUSDUSDT", provider: str = "binance",
                         interval: str = Query("1h", pattern=_INTERVAL), limit: int = Query(200, ge=60, le=1000),
                         settings: Settings = Depends(get_settings)):
     """Multi-symbol scan -> ranked opportunities -> generated watchlist. Failed symbols are reported, never faked."""
@@ -88,7 +88,7 @@ async def scan_endpoint(symbols: str = "BTCUSDT,ETHUSDT,SOLUSDT", provider: str 
 
 
 @router.get("/correlation")
-async def correlation_endpoint(symbols: str = "BTCUSDT,ETHUSDT,SOLUSDT", provider: str = "binance",
+async def correlation_endpoint(symbols: str = "XAUUSDT,GBPUSDUSDT,EURUSDUSDT", provider: str = "binance",
                                interval: str = Query("1d", pattern=_INTERVAL), limit: int = Query(200, ge=40, le=1000),
                                settings: Settings = Depends(get_settings)):
     syms = _symbols(symbols)
@@ -100,7 +100,7 @@ async def correlation_endpoint(symbols: str = "BTCUSDT,ETHUSDT,SOLUSDT", provide
 
 
 @router.get("/monte-carlo")
-async def monte_carlo_endpoint(symbol: str = "BTCUSDT", provider: str = "binance", interval: str = Query("1d", pattern=_INTERVAL),
+async def monte_carlo_endpoint(symbol: str = "XAUUSDT", provider: str = "binance", interval: str = Query("1d", pattern=_INTERVAL),
                                limit: int = Query(365, ge=60, le=1000), horizon: int = Query(90, ge=1, le=2000),
                                paths: int = Query(2000, ge=100, le=10000), block_size: int = Query(5, ge=1, le=50),
                                seed: Optional[int] = 42, settings: Settings = Depends(get_settings)):
@@ -155,7 +155,7 @@ async def scenario_endpoint(body: ScenarioRequest):
 
 
 class WalkForwardRequest(BaseModel):
-    symbol: str = "BTCUSDT"
+    symbol: str = "XAUUSDT"
     provider: str = "binance"
     interval: str = Field("1h", pattern=_INTERVAL)
     limit: int = Field(1000, ge=200, le=1000)
@@ -167,7 +167,7 @@ class WalkForwardRequest(BaseModel):
 
 
 class CompareRequest(BaseModel):
-    symbol: str = "BTCUSDT"
+    symbol: str = "XAUUSDT"
     provider: str = "binance"
     interval: str = Field("1h", pattern=_INTERVAL)
     limit: int = Field(500, ge=100, le=1000)

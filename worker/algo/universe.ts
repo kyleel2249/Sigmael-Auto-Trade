@@ -77,11 +77,12 @@ export async function loadUniverse(kv: KV): Promise<UniverseState | null> {
 
 export interface BatchResult { refreshedUniverse: boolean; universeError?: string; analysed: string[]; errors: string[]; coverage: Coverage; newRows?: ScanRow[]; previous?: Record<string, { decision: string; direction: string | null }> }
 /** One bounded pass: refresh the universe if it is missing or old, then analyse the next batch and persist. */
-export async function runUniverseBatch(env: MarketEnv & Record<string, any>, kv: KV, now: number, strategy: Strategy = "intraday", deps: { fetchImpl?: typeof fetch; analyse?: typeof scan } = {}): Promise<BatchResult> {
+export async function runUniverseBatch(env: MarketEnv & Record<string, any>, kv: KV, now: number, strategy: Strategy = "intraday", deps: { fetchImpl?: typeof fetch; analyse?: typeof scan; symbols?: readonly string[] } = {}): Promise<BatchResult> {
   const cfg = configFrom(env as any); let state = await loadUniverse(kv), refreshed = false, universeError: string | undefined;
-  if (!state || now - state.builtAt > cfg.refreshMs || state.strategy !== strategy) {
+  const fixed = deps.symbols, changed = fixed && state && state.symbols.map(s => s.symbol).join() !== fixed.join();
+  if (!state || changed || now - state.builtAt > cfg.refreshMs || state.strategy !== strategy) {
     try {
-      const u = buildUniverse(await fetchTickers(deps.fetchImpl), cfg), keep = new Set(u.symbols.map(s => s.symbol)), rows: UniverseState["rows"] = {};
+      const u = fixed ? { symbols: fixed.map(symbol => ({ symbol, quoteVolume: 0, changePct: 0 })), rejected: {} as Record<string, number> } : buildUniverse(await fetchTickers(deps.fetchImpl), cfg), keep = new Set(u.symbols.map(s => s.symbol)), rows: UniverseState["rows"] = {};
       if (state && state.strategy === strategy) for (const [k, v] of Object.entries(state.rows)) if (keep.has(k)) rows[k] = v;
       if (!u.symbols.length) throw new Error("universe_empty_after_filters");
       state = { version: 1, strategy, builtAt: now, config: cfg, symbols: u.symbols, rejected: u.rejected, rows }; refreshed = true;

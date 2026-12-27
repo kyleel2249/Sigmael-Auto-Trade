@@ -100,7 +100,8 @@ class AgentsHub(
     }
 
     suspend fun marketContext(symbol: String, broker: String): MarketContext {
-        val all = MarketRepository.tickers(broker)
+        // Only the focus pairs are scanned: Gold, GBP/USD and EUR/USD.
+        val all = MarketRepository.tickers(broker).filter { it.symbol in setOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT") }
         val t = all.firstOrNull { it.symbol == symbol }
         // Breadth is measured over currency pairs only.
         val forex = all.filter { com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(it.symbol) }

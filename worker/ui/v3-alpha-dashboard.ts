@@ -26,7 +26,7 @@ function esc(v){return String(v===undefined||v===null?"":v).replace(/[&<>"']/g,f
 function fmt(v,d){var n=Number(v);return Number.isFinite(n)?n.toLocaleString(undefined,{maximumFractionDigits:d===undefined?8:d}):"—";}
 function row(k,v){return '<div class="eti-v3a-row"><span>'+esc(k)+'</span><b>'+esc(v)+'</b></div>';}
 function strategy(){var chosen=$("v3aStrategy").value;if(chosen!=="auto")return chosen;var tf=(document.getElementById("interval")||{}).value||"15m";return tf==="1m"||tf==="5m"?"scalp":tf==="15m"?"intraday":tf==="1h"||tf==="4h"?"swing":"position";}
-function sym(){return ((document.getElementById("symbol")||{}).value||"BTCUSDT").toUpperCase();}
+function sym(){return ((document.getElementById("symbol")||{}).value||"XAUUSDT").toUpperCase();}
 function render(d,history,performance){
  current=d;var s=d.snapshot||{},v=s.signal||{},status=v.status||"INSUFFICIENT_DATA",dir=v.action||"NO_TRADE",tone=dir==="BUY"?"buy":dir==="SELL"?"sell":"wait";
  $("v3aStatus").className="eti-v3a-status "+tone;$("v3aStatus").textContent=status==="SIGNAL"?dir+" SIGNAL":status==="NEUTRAL"?"NEUTRAL / WAIT":status.replace(/_/g," ");

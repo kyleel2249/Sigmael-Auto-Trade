@@ -441,7 +441,7 @@ export async function handleSignals(req: Request, env: SignalEnv): Promise<Respo
     try { body = await req.json(); } catch { return jsonError({ error: "invalid_json_body" }, 400); }
     if (!body || typeof body !== "object" || Array.isArray(body)) return jsonError({ error: "invalid_json_body" }, 400);
   }
-  const symbol = String(body.symbol ?? url.searchParams.get("symbol") ?? "BTCUSDT").toUpperCase();
+  const symbol = String(body.symbol ?? url.searchParams.get("symbol") ?? "XAUUSDT").toUpperCase();
   const interval = String(body.interval ?? url.searchParams.get("interval") ?? "1h");
   const requestedProvider = String(body.provider ?? url.searchParams.get("provider") ?? "");
   const market = (body.market ?? url.searchParams.get("market")) === "futures" ? "futures" : "spot";

@@ -90,7 +90,7 @@ class AdaptiveEdgeJob:
         from app.memory.learning import TradeLearningService
 
         settings = get_settings()
-        symbols = ["BTCUSDT", "ETHUSDT"]
+        symbols = ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]
         db = SessionLocal()
         try:
             ms = MarketService(settings)

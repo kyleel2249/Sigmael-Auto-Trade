@@ -62,7 +62,7 @@ async function load(force){
  if(busy||(!force&&k===lastKey&&now-lastAt<300000))return;
  lastKey=k;lastAt=now;busy=true;error='';
  try{
-  var symbol=(document.getElementById('symbol')||{}).value||'BTCUSDT';
+  var symbol=(document.getElementById('symbol')||{}).value||'XAUUSDT';
   var query='/api/analysis/extremes?symbol='+encodeURIComponent(symbol)+(typeof mkt==='function'?mkt():'');
   var response=await getJson(query),next=response&&response.data;
   if(!next||!next.status)throw new Error('The Bybit forecast endpoint returned an invalid response.');

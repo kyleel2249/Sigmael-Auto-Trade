@@ -78,8 +78,8 @@ test("dashboard routes Bybit, Bitget and Binance through the unified Worker mark
   assert.match(html, /venue:'bybit'/);
   assert.match(html, /market=margin/);
   assert.match(html, /usdt-futures/);
-  assert.match(html, /Bitget \(spot, margin &amp; futures\)/);
-  assert.match(html, /Binance \(spot &amp; USDⓈ-M futures\)/);
+  assert.match(html, /Bitget \(USDT futures\)/);
+  assert.doesNotMatch(html, /<option value="binance">Binance \(spot/);
   assert.match(html, /\/api\/market\/klines/);
   assert.match(html, /\/api\/market\/symbols\?venue=/);
   assert.doesNotMatch(html, /window\.ETIBitget\.marketData/);

@@ -43,9 +43,9 @@
 
 <div class="grid">
   <section id="market-overview" class="panel s8"><h2>Market overview <span class="tabs" id="ov-range" role="group" aria-label="Overview period"></span></h2>
-    <div id="ov-chart" class="chart sm" role="img" aria-label="Relative performance of BTC, ETH and SOL"></div>
+    <div id="ov-chart" class="chart sm" role="img" aria-label="Relative performance of Gold, GBP and EUR"></div>
     <div class="legend" id="ov-legend"></div><div id="ov-note"></div>
-    <p class="sub">Percentage change from the start of the period (Binance spot closes). Total-market indicators need a market-cap provider and are not shown.</p></section>
+    <p class="sub">Percentage change from the start of the period (Bitget USDT futures). Total-market indicators need a market-cap provider and are not shown.</p></section>
   <section id="opportunities" class="panel green s4"><h2>Opportunity intelligence</h2><div id="opp-body"></div><div style="margin-top:8px"><button class="btn ok" id="opp-view" type="button">View opportunities</button></div></section>
 </div>
 
@@ -145,13 +145,13 @@
 
   // ------------------------------------------------------------------ market + opportunities
   async function loadScan() {
-    const r = await api('/api/analytics/scan?symbols=BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT&interval=1h', { timeout: 90000 });
+    const r = await api('/api/analytics/scan?symbols=XAUUSDT,GBPUSDUSDT,EURUSDUSDT&interval=1h', { timeout: 90000 });
     scanCache = r; const top = (r.ranked || []).slice(0, 5);
     $('#opp-body').replaceChildren(el('p', { class: 'signal', style: 'font-size:34px', text: String((r.ranked || []).length) }), el('div', { class: 'sub', text: 'ranked candidates (not validated; scores are not probabilities)' }), autoTable(top, 5),
       r.failed && Object.keys(r.failed).length ? el('p', { class: 'warn', text: 'Failed: ' + Object.keys(r.failed).join(', ') }) : null);
   }
   async function loadMarketIntel() {
-    const [news, scan] = await Promise.allSettled([api('/api/feeds/news'), scanCache ? Promise.resolve(scanCache) : api('/api/analytics/scan?symbols=BTCUSDT,ETHUSDT,SOLUSDT&interval=1h', { timeout: 90000 })]);
+    const [news, scan] = await Promise.allSettled([api('/api/feeds/news'), scanCache ? Promise.resolve(scanCache) : api('/api/analytics/scan?symbols=XAUUSDT,GBPUSDUSDT,EURUSDUSDT&interval=1h', { timeout: 90000 })]);
     const body = $('#mi-body'); const kids = [];
     if (scan.status === 'fulfilled') kids.push(el('h3', { class: 'sub', text: 'Strongest ranked movers' }), autoTable((scan.value.ranked || []).slice(0, 3), 4)); else kids.push(unavailable(scan.reason.message, 'Scan'));
     if (news.status === 'fulfilled') {
@@ -163,7 +163,7 @@
     body.replaceChildren(...kids);
   }
   const OVR = { '1D': ['1h', 24], '1W': ['4h', 42], '1M': ['1d', 30], '3M': ['1d', 90], '1Y': ['1d', 365] };
-  const OVS = [['BTCUSDT', '#ffc247'], ['ETHUSDT', '#00e5ff'], ['SOLUSDT', '#a970ff']];
+  const OVS = [['XAUUSDT', '#ffc247'], ['GBPUSDUSDT', '#00e5ff'], ['EURUSDUSDT', '#a970ff']];
   function drawRangeTabs() { $('#ov-range').replaceChildren(...Object.keys(OVR).map((r) => el('button', { class: 'btn sm', type: 'button', 'aria-pressed': String(r === ovRange), onclick: () => { ovRange = r; drawRangeTabs(); loadOverview(); } }, r))); }
   async function loadOverview() {
     const note = $('#ov-note'); note.replaceChildren();
@@ -177,7 +177,7 @@
     const [iv, n] = OVR[ovRange]; const leg = [];
     await Promise.all(OVS.map(async ([s, c]) => {
       try {
-        const rows = (await api(`/api/market/history?provider=binance&symbol=${s}&interval=${iv}&limit=${n}`)).filter((k) => k.data_status !== 'invalid' && Number.isFinite(Number(k.close)));
+        const rows = (await api(`/api/market/history?provider=bitget&symbol=${s}&interval=${iv}&limit=${n}`)).filter((k) => k.data_status !== 'invalid' && Number.isFinite(Number(k.close)));
         const f = Number(rows[0].close);
         const pct = (v) => (Number(v) / f - 1) * 100;
         series[s].setData(rows.map((k) => ({ time: Math.floor(Number(k.open_time) / 1000), open: pct(k.open), high: pct(k.high), low: pct(k.low), close: pct(k.close) })).filter((k) => [k.open, k.high, k.low].every(Number.isFinite)).sort((a, b) => a.time - b.time));
@@ -194,7 +194,7 @@
     $('#sec-gauge').replaceChildren(gauge(null, { label: 'security risk (not evaluated)', color: '#ff304f' }));
     $('#log-q').addEventListener('input', renderLog);
     $('#ag-refresh').addEventListener('click', (e) => busy(e.currentTarget, loadCrawler));
-    $('#opp-view').addEventListener('click', (e) => busy(e.currentTarget, async () => { const r = scanCache || (await api('/api/analytics/scan?symbols=BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT&interval=1h', { timeout: 90000 })); await modal('Opportunity intelligence (ranked, not validated)', el('div', {}, autoTable(r.ranked || [], 10), el('p', { class: 'sub', text: 'Validated / researching / rejected / expired statuses need a persisted opportunity workflow, which is not part of this build. Scores rank where to look first; they are not probabilities.' }), el('p', { class: 'sub', text: (r.notes || []).join(' ') }))); }));
+    $('#opp-view').addEventListener('click', (e) => busy(e.currentTarget, async () => { const r = scanCache || (await api('/api/analytics/scan?symbols=XAUUSDT,GBPUSDUSDT,EURUSDUSDT&interval=1h', { timeout: 90000 })); await modal('Opportunity intelligence (ranked, not validated)', el('div', {}, autoTable(r.ranked || [], 10), el('p', { class: 'sub', text: 'Validated / researching / rejected / expired statuses need a persisted opportunity workflow, which is not part of this build. Scores rank where to look first; they are not probabilities.' }), el('p', { class: 'sub', text: (r.notes || []).join(' ') }))); }));
     drawRangeTabs();
     poll(() => loadCrawler().catch((e) => toast('Crawler: ' + e.message, 'bad')), 15000);
     poll(() => loadIntel().catch((e) => toast('Intelligence: ' + e.message, 'bad')), 60000);

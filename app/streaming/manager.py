@@ -296,8 +296,8 @@ class StreamHub:
             return
         defaults = {
             "spot": [s.upper() for s in (default_symbols or ["BTCUSDT", "ETHUSDT"])],
-            "linear": ["BTCUSDT", "ETHUSDT"],
-            "inverse": ["BTCUSD"],
+            "linear": ["XAUUSDT"],
+            "inverse": [],
         }
         for category, manager in self.bybit_streams.items():
             symbols = defaults[category]

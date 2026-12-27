@@ -106,18 +106,18 @@ async function maybePredict(store: AlphaStore, f: Fused) {
 // --------------------------------------------------------------------- scans
 export interface ScanCtx { env: MarketEnv & Record<string, any>; store: AlphaStore; budget: Budget; now: number; fetch: FetchLike; market: MarketPort }
 export interface ScanReport { kind: string; startedAt: string; interval: string; universe: { size: number; kept: number; dropped: Record<string, number>; venue: string | null }; examined: { symbol: string; classification: string; overall: number }[]; newListings: string[]; predictionsCreated: number; errors: string[]; budget: { used: number; max: number }; partial: boolean; persistence: string }
-export async function scanCrypto(ctx: ScanCtx, opts: { topN?: number; interval?: string; deepN?: number } = {}): Promise<ScanReport> {
+export async function scanCrypto(ctx: ScanCtx, opts: { topN?: number; interval?: string; deepN?: number; symbols?: readonly string[] } = {}): Promise<ScanReport> {
   const { store, budget, now } = ctx, interval = opts.interval ?? "1h", topN = Math.min(opts.topN ?? 10, 30), deepN = Math.min(opts.deepN ?? 4, topN);
   const report: ScanReport = { kind: "crypto", startedAt: new Date(now).toISOString(), interval, universe: { size: 0, kept: 0, dropped: {}, venue: null }, examined: [], newListings: [], predictionsCreated: 0, errors: [], budget: { used: 0, max: budget.max }, partial: false, persistence: store.mode };
-  const uni = await fetchUniverse(budget, ctx.fetch); report.errors.push(...uni.errors); report.universe.venue = uni.venue; report.universe.size = uni.rows.length;
+  const uni = opts.symbols ? { rows: opts.symbols.map(s => ({ symbol: s, base: s.replace(/USDT$/, ""), last: 0, quoteVolume: 0, changePct: 0, venue: "bitget" })), venue: "bitget", errors: [] as string[] } : await fetchUniverse(budget, ctx.fetch); report.errors.push(...uni.errors); report.universe.venue = uni.venue; report.universe.size = uni.rows.length;
   if (!uni.rows.length) { report.partial = true; report.budget.used = budget.used; await store.put("scan:crypto", report); return report; }
-  const { kept, dropped } = filterUniverse(uni.rows); report.universe.kept = kept.length; report.universe.dropped = dropped;
+  const { kept, dropped } = opts.symbols ? { kept: uni.rows, dropped: {} as Record<string, number> } : filterUniverse(uni.rows); report.universe.kept = kept.length; report.universe.dropped = dropped;
   const seen = await store.get<Record<string, number>>("universe:seen", {}), baseline = Object.keys(seen).length === 0, fresh = baseline ? [] : kept.filter(r => !(r.symbol in seen)).map(r => r.symbol);
   const seenNext = { ...seen }; for (const r of uni.rows) if (!(r.symbol in seenNext)) seenNext[r.symbol] = now; await store.put("universe:seen", seenNext); report.newListings = fresh.slice(0, 20);
   const examined = await store.get<Record<string, number>>("examined:crypto", {}), stale = 4 * 3600_000;
   const pool = kept.filter(r => r.symbol !== "BTCUSDT" && now - (examined[r.symbol] ?? 0) > stale && r.changePct > -15).sort((a, b) => (fresh.includes(b.symbol) ? 1e18 : 0) + b.quoteVolume - ((fresh.includes(a.symbol) ? 1e18 : 0) + a.quoteVolume));
   const picks = pool.slice(0, topN);
-  const bench = await ctx.market.klines("BTCUSDT", interval, 500), results: { r: UniverseRow; a: Analysis }[] = [];
+  const bench = opts.symbols ? null : await ctx.market.klines("BTCUSDT", interval, 500), results: { r: UniverseRow; a: Analysis }[] = [];
   for (const r of picks) {
     const k = await ctx.market.klines(r.symbol, interval, 500); if (!k) { report.errors.push(r.symbol + ":no_candles"); if (budget.left <= 0) { report.partial = true; break; } continue; }
     const prev = (await store.get<any>("detail:" + r.symbol + ":" + interval, null))?.fused ?? null;

@@ -5,7 +5,7 @@
 export const REPORT_TITLE = "ETI GLOBAL MARKET INTELLIGENCE" as const;
 export const REPORT_VERSION = "1.0.0";
 
-export type AssetKey = "EURUSD" | "XAUUSD" | "BTCUSD" | "STOCK";
+export type AssetKey = "EURUSD" | "XAUUSD" | "GBPUSD";
 export type AssetStatus = "evaluated" | "partial" | "unavailable" | "deferred";
 export type Dir = "BUY" | "SELL" | "NO TRADE";
 
@@ -182,16 +182,13 @@ export function buildDailyReport(data: CollectedData): DailyReport {
   // 4-7. Market outlooks
   const fx = outlook(A("EURUSD"), "EUR/USD");
   { const l = [...fx.lines]; const fxs = data.sessions.forex.filter(s => s.activeNow); l.push(fxs.length ? `Active forex sessions: ${fxs.map(s => s.label).join(", ")}.` : "No major forex session is active right now.");
-    l.push("Other FX pairs are not part of this report; use /api/readiness?market=forex&symbol=GBPUSD for any of the supported pairs.");
+    l.push("Only the focus pairs are part of this report.");
     S("Forex market outlook", fx.status, l); }
   const au = outlook(A("XAUUSD"), "Gold (XAU/USD)");
   S("Gold and commodities outlook", au.status, [...au.lines, "Silver, crude oil, natural gas, copper and other commodities: NOT ASSESSED. No connected ETI data source covers them."]);
-  const bt = outlook(A("BTCUSD"), "Bitcoin (BTC/USD)");
-  S("Cryptocurrency outlook", bt.status, [...bt.lines, "BTC/USD is analysed through BTCUSDT spot (USDT-quoted); USDT can trade slightly away from USD."]);
-  { const st = A("STOCK"), o = outlook(st, st && st.instrument ? `Selected stock (${st.instrument})` : "Selected stock"); const l = [...o.lines];
-    if (st?.candidates?.length) l.push(`Candidates evaluated from the configured watchlist: ${st.candidates.join("; ")}.`);
-    const ny = data.exchanges.find(e => e.exchange === "NYSE"); if (ny) l.push(`US market: ${ny.open ? "OPEN" : "CLOSED"} (${ny.reason}).`);
-    S("Stock market outlook", o.status, l); }
+  const gb = outlook(A("GBPUSD"), "GBP/USD");
+  S("GBP/USD outlook", gb.status, gb.lines);
+  S("Focus pair coverage", "ok", ["Only Gold, GBP/USD and EUR/USD are scanned. Cryptocurrencies, stocks and other pairs are not assessed."]);
 
   // 8. Best researched opportunities
   const act = data.assets.filter(actionable).sort((x, y) => rank(x.readiness!.status) - rank(y.readiness!.status) || (y.setup!.score ?? 0) - (x.setup!.score ?? 0) || (y.setup!.rewardRisk ?? 0) - (x.setup!.rewardRisk ?? 0));
@@ -217,7 +214,7 @@ export function buildDailyReport(data: CollectedData): DailyReport {
 
   // 12. Trading-session recommendations
   { const l: string[] = []; let have = false;
-    for (const [name, list] of [["Forex", data.sessions.forex], ["Crypto", data.sessions.crypto]] as const) {
+    for (const [name, list] of [["Forex", data.sessions.forex]] as const) {
       if (!list.length) { l.push(`${name}: session analysis unavailable.`); continue; }
       have = true;
       const good = list.filter(s => rank(s.status) <= RANK.SELECTIVELY_FAVOURABLE), bad = list.filter(s => rank(s.status) >= RANK.HIGH_RISK);
@@ -236,7 +233,6 @@ export function buildDailyReport(data: CollectedData): DailyReport {
     const sched = new Set<string>(); for (const a of data.assets) for (const s of a.readiness?.schedule ?? []) if (/FX (opens|closes)|NYSE/.test(s)) sched.add(s);
     l.push(...sched);
     for (const e of data.exchanges) if (!e.open && e.next) l.push(`${e.name} reopens ${e.next.at.slice(0, 16).replace("T", " ")} UTC: expect gaps and thin liquidity around the open.`);
-    l.push("Weekend and holiday sessions typically have thinner crypto liquidity.");
     S("High-risk periods", cav ? "partial" : "ok", l); }
 
   // 14. Strongest validated strategy candidates
@@ -249,9 +245,8 @@ export function buildDailyReport(data: CollectedData): DailyReport {
   // 15. Portfolio risk assessment
   { const l: string[] = [`Open positions and account equity are not read by this public report. Apply your own account limits.`];
     const n = act.length; l.push(`Validated candidates today: ${n}. If all were taken at the planning risk of ${data.riskPerTradePct}% of equity each, combined risk at the stops would be ${(n * data.riskPerTradePct).toFixed(2)}% of equity (assumes independent stops; correlated moves can hit several at once).`);
-    const usd = act.filter(a => a.key === "EURUSD" || a.key === "XAUUSD").map(a => ({ a, short: a.setup!.direction === "BUY" })); const shortUsd = usd.filter(u => u.short), longUsd = usd.filter(u => !u.short);
+    const usd = act.filter(a => a.key === "EURUSD" || a.key === "XAUUSD" || a.key === "GBPUSD").map(a => ({ a, short: a.setup!.direction === "BUY" })); const shortUsd = usd.filter(u => u.short), longUsd = usd.filter(u => !u.short);
     if (shortUsd.length > 1 || longUsd.length > 1) l.push(`Concentrated USD exposure: ${(shortUsd.length > 1 ? shortUsd : longUsd).map(u => u.a.label).join(" and ")} are the same dollar bet (${shortUsd.length > 1 ? "short" : "long"} USD). Treat them as one position for sizing.`);
-    const corr = factor(A("BTCUSD") ?? ({} as AssetResult), 9); if (corr && corr.rating !== "not_evaluated") l.push(`Crypto correlation: ${corr.headline}.`);
     const worst = rated.filter(a => rank(a.readiness!.status) >= RANK.HIGH_RISK).map(a => a.label); if (worst.length) l.push(`Elevated-risk assets (reduce or avoid): ${worst.join(", ")}.`);
     const miss = data.assets.filter(a => !a.readiness).map(a => a.label); if (miss.length) l.push(`Risk not assessed for: ${miss.join(", ")}.`);
     S("Portfolio risk assessment", rated.length ? "ok" : "unavailable", l); }

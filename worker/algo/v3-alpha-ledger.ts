@@ -114,7 +114,7 @@ export async function handleV3AlphaLedger(req:Request,env:Env):Promise<Response>
   try{return reply({...await trackOpen(db,env,nowMs()),submitsOrder:false});}catch(e){return reply({error:"tracking_failed",message:e instanceof Error?e.message:"unknown"},500);}
  }
  if(path==="/api/algo/v3-alpha/mtf-backtest"&&req.method==="GET"){
-  const symbol=(url.searchParams.get("symbol")??"BTCUSDT").toUpperCase(),strategy=(url.searchParams.get("strategy")??"intraday") as Strategy,selected=selectedMarket(url);
+  const symbol=(url.searchParams.get("symbol")??"XAUUSDT").toUpperCase(),strategy=(url.searchParams.get("strategy")??"intraday") as Strategy,selected=selectedMarket(url);
   const feeBps=Number(url.searchParams.get("feeBps")??10),slippageBps=Number(url.searchParams.get("slippageBps")??5),limit=Number(url.searchParams.get("limit")??500);
   if(!selected||!validSymbol(symbol)||!strategies.includes(strategy)||![feeBps,slippageBps,limit].every(Number.isFinite)||feeBps<0||slippageBps<0||feeBps>500||slippageBps>500||!Number.isInteger(limit)||limit<240||limit>1000)return reply({error:"invalid_parameters",limitRange:[240,1000]},400);
   const required=TIMEFRAMES.filter(tf=>DEFAULT_WEIGHTS[strategy][tf]>0||tf===tfFor(strategy)),candles:Partial<Record<Timeframe,Kline[]>>={},failures:Record<string,string>={};
@@ -123,7 +123,7 @@ export async function handleV3AlphaLedger(req:Request,env:Env):Promise<Response>
   return reply({symbol,strategy,venue:selected.venue,market:selected.market,category:selected.category,provider:selected.provider,requestedLimit:limit,failures,report:backtestV3AlphaMtf(candles,{symbol,strategy,feeBps,slippageBps}),submitsOrder:false,liveExecutionAllowed:false});
  }
  if(path==="/api/algo/v3-alpha/intelligence"&&req.method==="GET"){
-  const symbol=(url.searchParams.get("symbol")??"BTCUSDT").toUpperCase(),strategy=(url.searchParams.get("strategy")??"intraday") as Strategy,selected=selectedMarket(url);
+  const symbol=(url.searchParams.get("symbol")??"XAUUSDT").toUpperCase(),strategy=(url.searchParams.get("strategy")??"intraday") as Strategy,selected=selectedMarket(url);
   const simulations=Number(url.searchParams.get("simulations")??3000),riskPct=Number(url.searchParams.get("riskPct")??1);
   if(!selected||!validSymbol(symbol)||!strategies.includes(strategy)||!Number.isFinite(simulations)||simulations<100||simulations>10000||!Number.isFinite(riskPct)||riskPct<0.1||riskPct>2)return reply({error:"invalid_parameters",riskPctRange:[0.1,2],simulationRange:[100,10000]},400);
   const required=TIMEFRAMES.filter(tf=>DEFAULT_WEIGHTS[strategy][tf]>0||tf===tfFor(strategy));
@@ -142,7 +142,7 @@ export async function handleV3AlphaLedger(req:Request,env:Env):Promise<Response>
   return reply({symbol,strategy,snapshot:{...snapshot,fetchFailures},storage:{available:!!db,signalRecorded},marketDataSource:selected.provider+"_public_market_data",venue:selected.venue,market:selected.market,category:selected.category,agentEvaluation:evaluateAgentGates(samples),parameterSensitivity:thresholdSensitivity(strategySamples),monteCarlo:monteCarloRisk({rMultiples:riskSamples.map(x=>Number(x.outcome_r)),simulations,riskPct}),sampleContext:{strategySamples:strategySamples.length,matchingRegimeSamples:regimeSamples.length,riskSimulationSamples:riskSamples.length,minimumSample:30},submitsOrder:false,liveExecutionAllowed:false,note:"Multi-timeframe analysis is synchronized to the last fully closed execution candle. Parameter results are sensitivity research, not auto-deployed settings. AI agent gates authorize paper evaluation only."});
  }
  if(path==="/api/algo/v3-alpha/backtest"&&req.method==="GET"){
-  const symbol=(url.searchParams.get("symbol")??"BTCUSDT").toUpperCase(),strategy=(url.searchParams.get("strategy")??"intraday") as Strategy,interval=url.searchParams.get("interval")??"15m",selected=selectedMarket(url);
+  const symbol=(url.searchParams.get("symbol")??"XAUUSDT").toUpperCase(),strategy=(url.searchParams.get("strategy")??"intraday") as Strategy,interval=url.searchParams.get("interval")??"15m",selected=selectedMarket(url);
   const feeBps=Number(url.searchParams.get("feeBps")??10),slippageBps=Number(url.searchParams.get("slippageBps")??5);
   if(!selected||!validSymbol(symbol)||!strategies.includes(strategy)||interval!==tfFor(strategy)||![feeBps,slippageBps].every(Number.isFinite)||feeBps<0||slippageBps<0||feeBps>500||slippageBps>500)return reply({error:"invalid_parameters",expectedInterval:strategies.includes(strategy)?tfFor(strategy):null},400);
   try{const candles=(await getMarketData("klines",{symbol,interval,limit:1000,market:selected.market,category:selected.category as any},providerOrder(env,selected.provider))).data as Kline[];return reply({symbol,strategy,interval,venue:selected.venue,market:selected.market,category:selected.category,provider:selected.provider,candles:candles.length,report:backtestV3Alpha(candles,{symbol,strategy,interval:interval as Timeframe,feeBps,slippageBps}),submitsOrder:false,liveExecutionAllowed:false});}

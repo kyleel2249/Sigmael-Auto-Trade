@@ -220,7 +220,7 @@ async def strategy_runs(strategy_id: Optional[str] = None, limit: int = Query(50
 
 
 @router.get("/strategies/compatibility")
-async def strategy_compat(symbol: str = Query("BTCUSDT", pattern=r"^[A-Za-z0-9.]{1,20}$"), asset_class: Literal["crypto", "equity", "etf"] = "crypto", timeframe: str = "1d",
+async def strategy_compat(symbol: str = Query("XAUUSDT", pattern=r"^[A-Za-z0-9.]{1,20}$"), asset_class: Literal["crypto", "equity", "etf"] = "crypto", timeframe: str = "1d",
                           db: Session = Depends(get_db), s: Settings = Depends(get_settings)):
     binance, alpaca = _providers(db, s)
     try:
@@ -232,7 +232,7 @@ async def strategy_compat(symbol: str = Query("BTCUSDT", pattern=r"^[A-Za-z0-9.]
 
 
 @router.post("/strategies/competition")
-async def competition(symbols: list[str] = Query(pattern=r"^[A-Za-z0-9]{3,20}$", default=["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "ADAUSDT", "DOGEUSDT", "LINKUSDT"]),
+async def competition(symbols: list[str] = Query(pattern=r"^[A-Za-z0-9]{3,20}$", default=["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]),
                       db: Session = Depends(get_db), s: Settings = Depends(get_settings), who: Access = Depends(require_alpha_role("analyst"))):
     binance, _ = _providers(db, s)
     ds = {}
@@ -252,7 +252,7 @@ async def competition(symbols: list[str] = Query(pattern=r"^[A-Za-z0-9]{3,20}$",
 class ComboRequest(BaseModel):
     a: str
     b: str
-    symbol: str = "BTCUSDT"
+    symbol: str = "XAUUSDT"
 
 
 @router.post("/strategies/combination")

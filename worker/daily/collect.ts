@@ -99,29 +99,15 @@ async function candleSetup(src: PriceSource, symbol: string, now: number): Promi
 }
 const statusOf = (r: ReadinessLite | null, setup: SetupLite | null): AssetResult["status"] => !r && !setup ? "unavailable" : r?.liveConditionsApplied && setup ? "evaluated" : "partial";
 
-async function collectBitcoin(env: DailyEnv): Promise<{ asset: AssetResult; exchanges: ExchangeLite[]; sessions: SessionLite[] }> {
-  const [r, p, t] = await Promise.all([
-    internal(handleReadiness, "/api/readiness?market=crypto&symbol=BTCUSDT&strategy=intraday&scope=now", env),
-    internal(handlePrecision, "/api/precision/signal?symbol=BTCUSDT&strategy=intraday", env),
-    getMarketData("ticker", { symbol: "BTCUSDT", interval: "1m", limit: 1 }, providerOrder(env as any, null)).then(x => ({ ok: true as const, x }), () => ({ ok: false as const, x: null })),
-  ]);
-  const readiness = r.ok ? liteReadiness(r.body) : null, setup = p.ok ? setupFromPrecision(p.body) : null;
-  const tk: any = t.ok ? t.x.data : null, last = num(tk?.lastPrice) ?? num(tk?.price) ?? num(tk?.last) ?? (typeof tk?.lastPrice === "string" ? Number(tk.lastPrice) : null);
-  const notes = [!readiness ? `readiness unavailable (${why(r)})` : "", !setup ? `Precision engine unavailable (${why(p)})` : ""].filter(Boolean);
-  return {
-    asset: { key: "BTCUSD", label: "BTC/USD", instrument: "BTCUSDT spot (USDT proxy for BTC/USD)", market: "crypto", status: statusOf(readiness, setup), note: notes.length ? notes.join("; ") : null, readiness, setup,
-      price: last !== null && Number.isFinite(last) ? { last, asOf: new Date().toISOString(), provider: t.ok ? String(t.x.provider) : null } : null },
-    exchanges: r.ok ? liteExchanges(r.body) : [], sessions: r.ok ? liteSessions(r.body) : [],
-  };
-}
-async function collectForex(env: DailyEnv, now: number): Promise<{ asset: AssetResult; sessions: SessionLite[] }> {
+async function collectForex(env: DailyEnv, now: number, pair: "EURUSD" | "GBPUSD" = "EURUSD"): Promise<{ asset: AssetResult; sessions: SessionLite[] }> {
+  const label = pair.slice(0, 3) + "/" + pair.slice(3);
   const src = sourceFor("forex", env), [r, c] = await Promise.all([
-    internal(handleReadiness, "/api/readiness?market=forex&symbol=EURUSD&strategy=intraday&scope=now", env),
-    src ? candleSetup(src, "EURUSD", now) : Promise.resolve(null),
+    internal(handleReadiness, `/api/readiness?market=forex&symbol=${pair}&strategy=intraday&scope=now`, env),
+    src ? candleSetup(src, pair, now) : Promise.resolve(null),
   ]);
   const readiness = r.ok ? liteReadiness(r.body) : null;
   const note = !src ? "No forex price feed is connected (set ETI_FX_CANDLES_URL): schedule and calendar conditions only, no setup can be computed." : !readiness ? `readiness unavailable (${why(r)})` : c?.error ? `setup unavailable (${c.error})` : null;
-  return { asset: { key: "EURUSD", label: "EUR/USD", instrument: "EURUSD spot", market: "forex", status: statusOf(readiness, c?.setup ?? null), note, readiness, setup: c?.setup ?? null, price: c?.price ?? null }, sessions: r.ok ? liteSessions(r.body) : [] };
+  return { asset: { key: pair, label, instrument: `${pair} spot`, market: "forex", status: statusOf(readiness, c?.setup ?? null), note, readiness, setup: c?.setup ?? null, price: c?.price ?? null }, sessions: r.ok ? liteSessions(r.body) : [] };
 }
 async function collectGold(env: DailyEnv, now: number): Promise<AssetResult> {
   const src = sourceFor("forex", env), [r, c] = await Promise.all([
@@ -132,58 +118,33 @@ async function collectGold(env: DailyEnv, now: number): Promise<AssetResult> {
   const note = !src ? "No forex/metals price feed is connected (set ETI_FX_CANDLES_URL; the adapter is asked for symbol XAUUSD): market-level schedule and calendar conditions only, no setup can be computed." : c?.error ? `setup unavailable (${c.error})` : "Readiness is market-level (forex schedule and USD calendar); gold's own live conditions are limited to the XAUUSD candle analysis.";
   return { key: "XAUUSD", label: "XAU/USD", instrument: "XAUUSD spot gold", market: "commodity", status: statusOf(readiness, c?.setup ?? null) === "evaluated" ? "partial" : statusOf(readiness, c?.setup ?? null), note, readiness, setup: c?.setup ?? null, price: c?.price ?? null };
 }
-async function collectStock(env: DailyEnv, symbol: string, now: number): Promise<AssetResult> {
-  const src = sourceFor("equities", env), [r, c] = await Promise.all([
-    internal(handleReadiness, `/api/readiness?market=equities&symbol=${encodeURIComponent(symbol)}&strategy=intraday&scope=now`, env),
-    src ? candleSetup(src, symbol, now) : Promise.resolve(null),
-  ]);
-  const readiness = r.ok ? liteReadiness(r.body) : null;
-  const note = !src ? "No equities feed is connected (set the ALPACA_API_KEY and ALPACA_SECRET_KEY secrets): no stock can be selected." : !readiness ? `readiness unavailable (${why(r)})` : c?.error ? `setup unavailable (${c.error})` : null;
-  return { key: "STOCK", label: symbol, instrument: `${symbol} (US equity, IEX feed)`, market: "equities", status: statusOf(readiness, c?.setup ?? null), note, readiness, setup: c?.setup ?? null, price: c?.price ?? null };
-}
-
-export function parseStocks(raw: string | undefined): string[] {
-  const list = (raw ?? "").split(",").map(s => s.trim().toUpperCase()).filter(s => US_SYMBOL_RE.test(s));
-  return [...new Set(list.length ? list : DEFAULT_STOCKS)].slice(0, 5);
-}
 export function budgetOf(env: { ETI_DAILY_SUBREQUEST_BUDGET?: string }): number { const n = Number(env.ETI_DAILY_SUBREQUEST_BUDGET); return Number.isFinite(n) && n >= 10 && n <= 900 ? Math.floor(n) : DEFAULT_BUDGET; }
 export function riskPctOf(env: { ETI_DAILY_RISK_PCT?: string }): number { const n = Number(env.ETI_DAILY_RISK_PCT); return Number.isFinite(n) && n > 0 && n <= 5 ? n : DEFAULT_RISK_PCT; }
 
 const rankStatus = (s?: string) => ["FAVOURABLE", "SELECTIVELY_FAVOURABLE", "UNCERTAIN", "HIGH_RISK", "AVOID_TRADING"].indexOf(s ?? "");
-/** Best stock candidate: a validated setup beats none, then the better readiness verdict, then the higher score; unassessed candidates come last. */
-export function pickStock(cands: AssetResult[]): AssetResult | null {
-  if (!cands.length) return null;
-  const key = (a: AssetResult) => [a.setup?.validated ? 0 : 1, a.readiness ? (rankStatus(a.readiness.status) < 0 ? 9 : rankStatus(a.readiness.status)) : 9, -(a.setup?.score ?? -999)];
-  return [...cands].sort((x, y) => { const a = key(x), b = key(y); for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; })[0];
-}
-
 export async function collectDailyData(env: DailyEnv, now = Date.now()): Promise<CollectedData> {
-  const limit = budgetOf(env), stocks = parseStocks(env.ETI_DAILY_STOCKS);
+  const limit = budgetOf(env);
   let used = 0; const deferred: string[] = [], fit = (cost: number, name: string) => { if (used + cost > limit) { deferred.push(name); return false; } used += cost; return true; };
   fit(COST.events, "economic calendar");
-  const doCrypto = fit(COST.crypto, "BTC/USD"), doFx = fit(COST.forex, "EUR/USD"), doGold = fit(COST.gold, "XAU/USD"), stockRun = stocks.filter(s => fit(COST.stock, s));
+  const doFx = fit(COST.forex, "EUR/USD"), doGbp = fit(COST.forex, "GBP/USD"), doGold = fit(COST.gold, "XAU/USD");
   const skipped = (key: AssetResult["key"], label: string, instrument: string, market: AssetResult["market"]): AssetResult => ({ key, label, instrument, market, status: "deferred", note: "Skipped to stay inside the subrequest budget; raise ETI_DAILY_SUBREQUEST_BUDGET on a plan with more subrequests.", readiness: null, setup: null, price: null });
 
-  const [events, btc, fx, gold, stockResults] = await Promise.all([
+  // Only the focus pairs are scanned: EUR/USD, Gold and GBP/USD.
+  const [events, fx, gbp, gold] = await Promise.all([
     eventsFor(env, now).catch(e => ({ status: "error" as const, sources: [] as string[], events: [], invalid: 0, error: e instanceof Error ? e.message : "calendar failed", fetchedAt: now })),
-    doCrypto ? collectBitcoin(env) : Promise.resolve(null),
-    doFx ? collectForex(env, now) : Promise.resolve(null),
+    doFx ? collectForex(env, now, "EURUSD") : Promise.resolve(null),
+    doGbp ? collectForex(env, now, "GBPUSD") : Promise.resolve(null),
     doGold ? collectGold(env, now) : Promise.resolve(null),
-    Promise.all(stockRun.map(s => collectStock(env, s, now))),
   ]);
   const evs: EventLite[] = events.events.filter(e => e.time >= now - 24 * HOUR && e.time <= now + 72 * HOUR).map(e => ({ title: e.title, impact: e.impact, category: e.category, time: new Date(e.time).toISOString(), currencies: e.currencies, markets: e.markets, symbols: e.symbols }));
-  const picked = pickStock(stockResults);
-  const stockAsset: AssetResult = picked ? { ...picked, label: picked.label, candidates: stockResults.map(c => `${c.label}: ${c.readiness ? c.readiness.statusLabel : "not assessed"}${c.setup?.validated ? ", validated setup" : ""}`) }
-    : skipped("STOCK", "Selected stock", "US equity watchlist", "equities");
   const assets: AssetResult[] = [
     fx?.asset ?? skipped("EURUSD", "EUR/USD", "EURUSD spot", "forex"),
     gold ?? skipped("XAUUSD", "XAU/USD", "XAUUSD spot gold", "commodity"),
-    btc?.asset ?? skipped("BTCUSD", "BTC/USD", "BTCUSDT spot (USDT proxy for BTC/USD)", "crypto"),
-    stockAsset,
+    gbp?.asset ?? skipped("GBPUSD", "GBP/USD", "GBPUSD spot", "forex"),
   ];
   return {
     now, assets, riskPerTradePct: riskPctOf(env), budget: { limit, used, deferred },
     calendar: { status: events.status, error: events.error ?? null, sources: events.sources, events: evs },
-    exchanges: btc?.exchanges ?? [], sessions: { crypto: btc?.sessions ?? [], forex: fx?.sessions ?? [] },
+    exchanges: [], sessions: { crypto: [], forex: fx?.sessions ?? gbp?.sessions ?? [] },
   };
 }

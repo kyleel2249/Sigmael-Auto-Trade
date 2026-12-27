@@ -188,7 +188,7 @@
       out.appendChild(card('Live quote',kv(pairs)));
     }).catch(showErr);
   });
-  ['EURUSD','GBPUSD','USDJPY','USDZAR','XAUUSD','XAGUSD','BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','BNBUSDT','DOGEUSDT','1000SATSUSDT','AAPL','SPX','NDX','FTSE100','DAX','N225','WTI','NATGAS','NGX:DANGCEM','JSE:NPN','VOD.L'].forEach(function(s){
+  ['XAUUSD','GBPUSD','EURUSD'].forEach(function(s){
     var c=h('button','chip',s); c.type='button'; c.addEventListener('click',function(){ document.getElementById('f-symbol').value=s; }); document.getElementById('chips').appendChild(c);
   });
   document.getElementById('btn-refresh').addEventListener('click',loadOverview);

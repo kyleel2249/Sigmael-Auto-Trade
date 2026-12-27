@@ -23,7 +23,7 @@ class SubscribeRequest(BaseModel):
 
 @router.get("/api/market/live")
 async def market_live(
-    symbol: str = Query("BTCUSDT"),
+    symbol: str = Query("XAUUSDT"),
     provider: Optional[str] = Query(None, description="bybit | alpaca | omit for any"),
     category: Optional[Literal["spot", "linear", "inverse"]] = Query(None),
 ):
@@ -39,7 +39,7 @@ async def stream_status():
 @router.get("/api/stream/sse")
 async def stream_sse(
     request: Request,
-    symbol: Optional[str] = Query(None, description="Optional symbol filter, e.g. BTCUSDT"),
+    symbol: Optional[str] = Query(None, description="Optional symbol filter, e.g. XAUUSDT"),
     category: Optional[Literal["spot", "linear", "inverse"]] = Query(None),
 ):
     """

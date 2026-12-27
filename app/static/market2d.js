@@ -8,7 +8,7 @@
   var INTERVAL_MS = { '1m': 6e4, '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1d': 864e5 };
   var LIMIT = 60, REFRESH_MS = 30000;
   var LABEL = { bybit: 'Bybit', bitget: 'Bitget', binance: 'Binance', okx: 'OKX', alpaca: 'Alpaca', oanda: 'OANDA', twelvedata: 'Twelve Data' };
-  var DEFAULT_SYMBOL = { bybit: 'BTCUSDT', bitget: 'BTCUSDT', binance: 'BTCUSDT', okx: 'BTCUSDT', alpaca: 'AAPL', oanda: 'EUR_USD', twelvedata: 'SAP:XETR' };
+  var DEFAULT_SYMBOL = { bybit: 'XAUUSDT', bitget: 'XAUUSDT', binance: 'XAUUSDT', okx: 'XAUUSDT', alpaca: 'AAPL', oanda: 'EUR_USD', twelvedata: 'SAP:XETR' };
   var SYM_RE = {
     bybit: /^[A-Z0-9]{3,20}$/, bitget: /^[A-Z0-9]{3,20}$/, binance: /^[A-Z0-9]{3,20}$/, okx: /^[A-Z0-9]{3,20}$/, alpaca: /^[A-Z0-9.\-]{1,12}$/, oanda: /^[A-Z0-9_]{3,20}$/,
     twelvedata: /^([A-Z0-9.\-]{1,12}(:[A-Z0-9]{3,6})?|[A-Z]{3}\/[A-Z]{3})$/
@@ -17,7 +17,7 @@
   function unifiedVenue(v) { return ['bybit','bitget','binance','okx'].indexOf(v) >= 0; }
   function selectedMarket(v, cat) { return v === 'bitget' ? (cat === 'SPOT' ? 'spot' : 'futures') : (cat === 'spot' ? 'spot' : 'futures'); }
 
-  var S = { candles: [], status: 'loading', ws: null, wsPing: 0, wsRetry: 0, category: 'spot', zoom: 1, offset: 0, candleWidth: 8, priceZoom: 1, volumeHeight: 72, drag: null, req: 0, timer: 0, prov: 'bybit', symReq: 0, symTimer: 0 };
+  var S = { candles: [], status: 'loading', ws: null, wsPing: 0, wsRetry: 0, category: 'spot', zoom: 1, offset: 0, candleWidth: 8, priceZoom: 1, volumeHeight: 72, drag: null, req: 0, timer: 0, prov: 'bitget', symReq: 0, symTimer: 0 };
 
   function setBanner(kind, text) {
     var b = el('banner');
@@ -279,7 +279,7 @@
     else if(p==='okx') c.value='swap';
     else if(p==='bybit') c.value='spot';
     else c.value='linear';
-    el('sym').value=DEFAULT_SYMBOL[p]||'BTCUSDT'; searchSymbols(true); load();
+    el('sym').value=DEFAULT_SYMBOL[p]||'XAUUSDT'; searchSymbols(true); load();
   });
   el('category').addEventListener('change', function(){searchSymbols(true);load();});
   el('sym').addEventListener('change', load);

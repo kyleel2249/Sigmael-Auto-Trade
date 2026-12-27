@@ -3,7 +3,7 @@
 //   GET /api/daily-report/status                                                          which inputs are connected and the generation limits
 // Read-only and analytical. It never places an order. Generated reports are stored in the ETI_EXECUTION_LOG KV namespace (14 days) when it is bound.
 import { buildDailyReport, tradingDayInfo, type CollectedData, type DailyReport } from "./report.ts";
-import { collectDailyData, budgetOf, parseStocks, riskPctOf, COST, type DailyEnv } from "./collect.ts";
+import { collectDailyData, budgetOf, riskPctOf, COST, type DailyEnv } from "./collect.ts";
 import { sourceFor } from "../readiness/sources.ts";
 import { eventsFor } from "../readiness/api.ts";
 import { buildTextPdf } from "../reports/pdf.ts";
@@ -59,7 +59,7 @@ export async function handleDailyReport(req: Request, env: DailyEnv, deps: Daily
         economicCalendar: ev ? { status: ev.status, events: ev.events.length, sources: ev.sources, error: ev.error ?? null } : { status: "error" },
         storage: env.ETI_EXECUTION_LOG ? "D1-backed report storage available: generated reports are kept 14 days" : "D1 portfolio database unavailable: reports are generated on demand and not stored",
       },
-      limits: { subrequestBudget: budgetOf(env), costs: COST, watchlist: parseStocks(env.ETI_DAILY_STOCKS), planningRiskPerTradePct: riskPctOf(env), cacheSeconds: FRESH_MS / 1000, minRefreshSeconds: REFRESH_MIN_MS / 1000 },
+      limits: { subrequestBudget: budgetOf(env), costs: COST, watchlist: ["XAUUSD", "GBPUSD", "EURUSD"], planningRiskPerTradePct: riskPctOf(env), cacheSeconds: FRESH_MS / 1000, minRefreshSeconds: REFRESH_MIN_MS / 1000 },
       schedule: { automatic: env.ETI_DAILY_ENABLED === "false" ? "disabled (ETI_DAILY_ENABLED=false)" : `weekdays from ${String(dailyHour(env)).padStart(2, "0")}:00 UTC on the Worker cron ticks, once per day`, d1StorageAvailable: !!env.ETI_EXECUTION_LOG }, submitsOrders: false });
   }
   if (path !== "/api/daily-report" && path !== "/api/daily-report/latest") return json({ error: "not_found" }, 404);

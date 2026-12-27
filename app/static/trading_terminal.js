@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 const $=id=>document.getElementById(id);
-const S={exchange:"bybit",category:"linear",symbol:"BTCUSDT",interval:"1h",candles:[],chart:null,candle:null,line:null,area:null,volume:null,ema20:null,ema50:null,overlays:{ema20:true,ema50:true,volume:false},side:"buy",busy:false,style:"candles",candleWidth:8,candleHeight:260,volumeHeight:90};
+const S={exchange:"bybit",category:"linear",symbol:"XAUUSDT",interval:"1h",candles:[],chart:null,candle:null,line:null,area:null,volume:null,ema20:null,ema50:null,overlays:{ema20:true,ema50:true,volume:false},side:"buy",busy:false,style:"candles",candleWidth:8,candleHeight:260,volumeHeight:90};
 const fmt=(n,d=2)=>Number.isFinite(Number(n))?Number(n).toLocaleString(undefined,{maximumFractionDigits:d}):"—";
 const px=n=>Number.isFinite(Number(n))&&Number(n)>0?Number(n).toLocaleString(undefined,{maximumFractionDigits:8}):"—";
 async function api(url){const r=await fetch(url,{cache:"no-store",headers:{accept:"application/json"}});const d=await r.json().catch(()=>({detail:"Invalid server response"}));if(!r.ok)throw new Error(d.detail||"Market request failed");return d;}

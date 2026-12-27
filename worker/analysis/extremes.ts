@@ -316,7 +316,7 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 export async function handleExtremeForecast(request: Request, env: MarketEnv, fetchImpl: typeof fetch = fetch): Promise<Response> {
   const url = new URL(request.url);
   if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-  const symbol = (url.searchParams.get("symbol") || "BTCUSDT").trim().toUpperCase();
+  const symbol = (url.searchParams.get("symbol") || "XAUUSDT").trim().toUpperCase();
   if (!/^[A-Z0-9]{5,20}$/.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
   const market = url.searchParams.get("market") || "spot";
   if (market !== "spot" && market !== "futures") return reply({ error: "invalid_market" }, 400);
