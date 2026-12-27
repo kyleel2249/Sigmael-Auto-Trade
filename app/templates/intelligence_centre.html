@@ -171,7 +171,7 @@
     if (!chart) {
       const box = $('#ov-chart');
       chart = LightweightCharts.createChart(box, { width: box.clientWidth, height: box.clientHeight, layout: { background: { type: 'solid', color: '#000000' }, textColor: '#9cb2cc' }, grid: { vertLines: { color: 'rgba(0,168,255,.10)' }, horzLines: { color: 'rgba(0,168,255,.10)' } }, rightPriceScale: { borderColor: 'rgba(0,168,255,.25)' }, timeScale: { borderColor: 'rgba(0,168,255,.25)', timeVisible: true } });
-      OVS.forEach(([s, c]) => { series[s] = chart.addLineSeries({ color: c, lineWidth: 2, priceFormat: { type: 'custom', formatter: (v) => v.toFixed(1) + '%' } }); });
+      OVS.forEach(([s, c]) => { series[s] = chart.addCandlestickSeries({ upColor: 'rgba(0,0,0,0)', downColor: c, borderUpColor: c, borderDownColor: c, wickUpColor: c, wickDownColor: c, priceFormat: { type: 'custom', formatter: (v) => v.toFixed(1) + '%' } }); });
       new ResizeObserver(() => chart.applyOptions({ width: box.clientWidth, height: box.clientHeight })).observe(box);
     }
     const [iv, n] = OVR[ovRange]; const leg = [];
@@ -179,7 +179,8 @@
       try {
         const rows = (await api(`/api/market/history?provider=binance&symbol=${s}&interval=${iv}&limit=${n}`)).filter((k) => k.data_status !== 'invalid' && Number.isFinite(Number(k.close)));
         const f = Number(rows[0].close);
-        series[s].setData(rows.map((k) => ({ time: Math.floor(Number(k.open_time) / 1000), value: (Number(k.close) / f - 1) * 100 })).sort((a, b) => a.time - b.time));
+        const pct = (v) => (Number(v) / f - 1) * 100;
+        series[s].setData(rows.map((k) => ({ time: Math.floor(Number(k.open_time) / 1000), open: pct(k.open), high: pct(k.high), low: pct(k.low), close: pct(k.close) })).filter((k) => [k.open, k.high, k.low].every(Number.isFinite)).sort((a, b) => a.time - b.time));
         const last = (Number(rows[rows.length - 1].close) / f - 1) * 100;
         leg.push(el('span', {}, el('span', { class: 'dot', style: 'background:' + c }), ' ' + s.replace('USDT', '') + ' ', el('b', { class: fmt.cls(last), text: (last >= 0 ? '+' : '') + last.toFixed(2) + '%' })));
       } catch (e) { series[s].setData([]); leg.push(el('span', { class: 'warn', text: s.replace('USDT', '') + ': unavailable' })); }
