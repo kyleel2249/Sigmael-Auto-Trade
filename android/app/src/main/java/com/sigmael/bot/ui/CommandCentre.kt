@@ -28,10 +28,12 @@ fun CommandCentre(
     path: String = "/terminal?view=command",
     tab: String? = null,
     onTab: (String) -> Unit = {},
+    onSymbol: (String) -> Unit = {},
 ) {
     // With a tab, the app draws the tab bar and the page hides its own.
     val url = BuildConfig.WEB_APP_URL.trimEnd('/') + path + (tab?.let { "&app=1&tab=$it" } ?: "")
     val currentOnTab by rememberUpdatedState(onTab)
+    val currentOnSymbol by rememberUpdatedState(onSymbol)
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -50,7 +52,10 @@ fun CommandCentre(
 
                     // The page can switch tabs itself (for example to pending orders); keep the app's bar in step.
                     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                        val shown = Uri.parse(url).takeIf { it.isHierarchical }?.getQueryParameter("tab") ?: return
+                        val address = Uri.parse(url).takeIf { it.isHierarchical } ?: return
+                        // The terminal keeps the market it is showing in its address.
+                        address.getQueryParameter("symbol")?.let { currentOnSymbol(it) }
+                        val shown = address.getQueryParameter("tab") ?: return
                         if (view.tag != null && shown != view.tag) {
                             view.tag = shown
                             currentOnTab(shown)
