@@ -25,10 +25,12 @@ New entries outside the three contracts are rejected before broker contact acros
 - Agents run on demand (**Run agents now**, or the Android app's loop). Set `ETI_AGENT_SCHEDULE=auto` to run them from the Cron Triggers. TPSL and monitors always run on the triggers.
 - Each profile evaluates only its assigned portfolio strategy.
 - Duplicate-cycle claims, existing position/order checks, liquidity/FVG confirmation, strategy confirmation, risk approval and execution auditing are required.
-- The scalpers require live futures execution. Internal paper mode is long-only and deliberately refuses to simulate a short as a long-position sale.
+- Scalpers need a Bitget futures route (live or demo). Internal paper mode is long-only and deliberately refuses to simulate a short as a long-position sale.
 - Day traders support internal paper mode and gated Bitget USDT-futures live execution.
 
 Live execution remains fail-closed unless Bitget credentials, the live enablement flag, verified Worker egress, audit storage, protective levels, exchange validation and the kill-switch checks all pass. An exchange acknowledgement is not treated as a confirmed fill; reconciliation determines final status.
+
+A Bitget order with an unknown outcome blocks new entries on that account. The next entry attempt first looks it up on the exchange: if the exchange has no such order (at least 60 seconds after sending), the entry goes ahead; if the order exists, it is reconciled and that one attempt is refused so positions can be checked; if the exchange cannot be read, the block stays. Margin orders, and unknown orders on other venues, are reconciled under Pending orders.
 
 ## Cloudflare architecture
 
