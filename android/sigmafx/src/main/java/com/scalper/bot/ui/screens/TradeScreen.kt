@@ -40,7 +40,6 @@ import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.AutoConfig
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.BackgroundRunSupport
-import com.scalper.bot.trading.IntelligenceRefreshWorker
 import com.scalper.bot.trading.LedgerEntry
 import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.OrderState
@@ -239,7 +238,6 @@ fun TradeScreen(
     var liveTicker by remember { mutableStateOf<Ticker?>(null) }
     // Live quote and depth for the active pair.
     LaunchedEffect(activePair, activeBroker) {
-        IntelligenceRefreshWorker.selectInstrument(activePair, activeBroker)
         liveBook = null; liveTicker = null
         while (true) {
             MarketRepository.ticker(activePair, activeBroker)?.let { t ->

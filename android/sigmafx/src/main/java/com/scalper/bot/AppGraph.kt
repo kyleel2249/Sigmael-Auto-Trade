@@ -32,7 +32,6 @@ import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.risk.RiskGuard
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.ExecutionRouter
-import com.scalper.bot.trading.IntelligenceRefreshWorker
 import com.scalper.bot.trading.PureStrategyStore
 import java.io.File
 
@@ -113,8 +112,6 @@ object AppGraph {
         // restores (and resumes) a running trading session after the process was killed, which is why this runs last and
         // is also reached from AutoTradeService when Android restarts the app with no Activity.
         AutoTradeController.init(context)
-        // Intel refresh is independent of bot state and trade decisions; starts even when auto-trading is OFF.
-        IntelligenceRefreshWorker.start(context)
         // Live results (including positions closed outside the app) and the report after each trading session.
         LiveCloseRecorder.start(context)
         // The council must be ready before the report centre, which convenes it after each session.
