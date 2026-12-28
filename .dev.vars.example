@@ -1,6 +1,5 @@
 # Copy to .dev.vars for `wrangler dev`; set the same names with `wrangler secret put` in production.
 # Auth for /api/alpha mutating routes (falls back to ETI_EXECUTION_TOKEN when unset)
-ETI_ALPHA_TOKEN=
 ETI_EXECUTION_TOKEN=
 # SEC EDGAR requires a descriptive User-Agent with a contact email. Without it, SEC access stays OFF.
 SEC_USER_AGENT=ETI Research your-name your-email@example.com

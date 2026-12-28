@@ -49,7 +49,6 @@ import { runFuturesMonitor } from "./futures-monitor.ts";
 import { maintain as maintainAuth } from "./auth/session.ts";
 import { runPortfolioCycle } from "./portfolio/routes.ts";
 import { openStore } from "./portfolio/store.ts";
-import { withElite } from "./elite/route.ts";
 import { withJournal } from "./journal/route.ts";
 import { withCompany } from "./company/route.ts";
 import { withTreasury } from "./treasury/route.ts";
@@ -104,7 +103,6 @@ const coreLayers: Array<(next: any) => any> = [
   withCompany,
   withTreasury,
   withProfit,
-  withElite,
 ];
 const core: any = coreLayers.reduce((next: any, layer) => layer(next), base as any);
 

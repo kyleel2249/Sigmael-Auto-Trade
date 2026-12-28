@@ -41,15 +41,12 @@ import { handleReadiness } from "./readiness/api.ts";
 import { handleCalc } from "./calc.ts";
 import type { ReadinessEnv } from "./readiness/api.ts";
 import type { MarketEnv } from "./market.ts";
-import { handleAlpha, type AlphaEnv } from "./alpha/routes.ts";
 import { handleAuth } from "./auth/routes.ts";
-import { walletMonitorPage } from "./ui/wallet-monitor.ts";
 import { authenticate } from "./auth/session.ts";
-import { scanPublicAddress, isValidPublicAddress, runOnchainWatchCycle, type SupportedChain } from "./analysis/onchain-monitor.ts";
 import { handleTokenIntelligence, tokenIntelligencePage } from "./analysis/token-intelligence.ts";
 
 
-export interface Env extends ExecutionEnv, MarketEnv, ReadinessEnv, AlphaEnv, AnalysisEnv {
+export interface Env extends ExecutionEnv, MarketEnv, ReadinessEnv, AnalysisEnv {
   ETI_EDGE?: string;
   BACKEND_URL?: string;
   ETI_PORTFOLIO_DB?: any;
@@ -182,7 +179,7 @@ a{color:#f0b90b}
 small,.muted{color:#848e9c!important}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
-<header><div><h1>ETI <span style="color:var(--blue)">Elite Trading Intelligence</span></h1><small>Market structure • Liquidity • Price discovery</small></div><a href="/terminal" style="color:#9ed7ff;border:1px solid #31577c;border-radius:9px;padding:9px 12px;text-decoration:none;font-size:12px;font-weight:700">PRO TRADING TERMINAL →</a><a href="/research/wallets" style="color:#9ed7ff;border:1px solid #31577c;border-radius:9px;padding:9px 12px;text-decoration:none;font-size:12px;font-weight:700">WALLET MONITOR ↗</a><a href="#chartInterpretationPanel" style="color:#9ed7ff">Chart Interpretation</a><a href="#intelPanel" style="color:#9ed7ff">Central Intelligence</a><div style="display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;min-width:0"><a href="/gainz" style="color:var(--blue)">GainzAlgo Intelligence</a><a href="/alpha" style="color:var(--blue)">Global Alpha Center</a><a href="/journal" style="color:var(--blue)">Trade Journal</a><a href="/elite" style="color:var(--blue)">Elite UI</a><a href="/agents" style="color:var(--blue)">AI Agents</a><div id="connection" class="status">Connecting…</div></div></header>
+<header><div><h1>ETI <span style="color:var(--blue)">Elite Trading Intelligence</span></h1><small>Market structure • Liquidity • Price discovery</small></div><a href="/terminal" style="color:#9ed7ff;border:1px solid #31577c;border-radius:9px;padding:9px 12px;text-decoration:none;font-size:12px;font-weight:700">PRO TRADING TERMINAL →</a><a href="#chartInterpretationPanel" style="color:#9ed7ff">Chart Interpretation</a><a href="#intelPanel" style="color:#9ed7ff">Central Intelligence</a><div style="display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;min-width:0"><a href="/journal" style="color:var(--blue)">Trade Journal</a><a href="/agents" style="color:var(--blue)">AI Agents</a><div id="connection" class="status">Connecting…</div></div></header>
 <main>
 <div class="toolbar"><select id="symVenue" aria-label="Exchange" title="Choose a supported exchange public market-data feed. Live orders require the master ETI token and explicit confirmation."><option value="bitget" selected>Bitget (USDT futures)</option></select><select id="symMarket" aria-label="Market type" title="Spot pairs, USDT/USDC-margined perpetual futures, or Metals: gold, silver, platinum, palladium, copper and gold-backed tokens listed on Bybit"><option value="futures">Futures (perpetual)</option></select><select id="symCat" aria-label="Contract category" style="display:none"><option value="">All types</option></select><input id="symSearch" type="search" placeholder="Search any coin or pair" aria-label="Search exchange pairs" autocomplete="off" style="width:150px"><select id="symQuote" aria-label="Quote currency filter" title="Show pairs by quote currency"><option value="">All quotes</option></select><select id="symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>BNBUSDT</option><option>SOLUSDT</option><option>XRPUSDT</option></select><span id="symEti" class="muted" aria-live="polite" style="font-size:12px;display:none"></span><span id="symCount" class="muted" aria-live="polite" style="font-size:12px"></span>
 <select id="interval"><option>1m</option><option>5m</option><option>15m</option><option>1h</option><option>4h</option><option>1d</option><option>1w</option></select>
@@ -1216,28 +1213,6 @@ export default {
     request = gated;
     const url = new URL(request.url);
     if (url.pathname === "/research/tokens" && request.method === "GET") return new Response(tokenIntelligencePage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
-      if (url.pathname === "/research/wallets" && request.method === "GET") return new Response(walletMonitorPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
-    if (url.pathname === "/api/research/onchain" && request.method === "GET") {
-      const ip = request.headers.get("cf-connecting-ip") || "unknown", wait = researchRateLimited(ip, 6, Date.now(), 12); if (wait !== null) return json({ error: "rate_limited", retryAfterSeconds: wait }, 429);
-      const chain = String(url.searchParams.get("chain") || "").toLowerCase(), address = String(url.searchParams.get("address") || "").trim();
-      if (!["bitcoin","ethereum","base","arbitrum","polygon","optimism","solana"].includes(chain)) return json({ error: "unsupported_chain", supported: ["bitcoin","ethereum","base","arbitrum","polygon","optimism","solana"] }, 400);
-      if (!address || address.length > 100) return json({ error: "address_required" }, 400);
-      if (!isValidPublicAddress(chain as SupportedChain, address)) return json({ error: "invalid_address", chain }, 400);
-      try { const scan = await scanPublicAddress(chain as SupportedChain, address);
-        return json({ ...scan, marketContextNote: "Address activity is not automatically attributed to an exchange, institution or whale. Market impact requires entity verification and market-price context." });
-      } catch (e) { return json({ error: "onchain_scan_failed", detail: e instanceof Error ? e.message.slice(0,160) : "unknown" }, 502); }
-    }
-    if (url.pathname === "/api/research/watchlist" || url.pathname === "/api/research/alerts") {
-      const auth=await authenticate(request,_env);if (!auth.user && !auth.master && !auth.open)return json({error:"authentication_required"},401);const owner=auth.user?.uid||"__master__",db=_env.ETI_PORTFOLIO_DB;if(!db||typeof db.prepare!=="function")return json({error:"storage_unavailable"},503);
-      await db.prepare("CREATE TABLE IF NOT EXISTS eti_onchain_watchlist (owner_id TEXT NOT NULL, watch_id TEXT NOT NULL, chain TEXT NOT NULL, address TEXT NOT NULL, label TEXT NOT NULL, min_amount_native REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, last_scan_at INTEGER, next_scan_at INTEGER NOT NULL, PRIMARY KEY(owner_id,watch_id), UNIQUE(owner_id,chain,address)").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS eti_onchain_alerts (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, watch_id TEXT NOT NULL, chain TEXT NOT NULL, address TEXT NOT NULL, tx_hash TEXT NOT NULL, kind TEXT NOT NULL, direction TEXT, amount_native REAL, asset TEXT, event_at INTEGER, detail TEXT NOT NULL, created_at INTEGER NOT NULL, acknowledged_at INTEGER)").run();
-      if(url.pathname==="/api/research/watchlist"&&request.method==="GET"){const rows=await db.prepare("SELECT watch_id,chain,address,label,min_amount_native,created_at,last_scan_at,next_scan_at FROM eti_onchain_watchlist WHERE owner_id=? ORDER BY created_at DESC LIMIT 10").bind(owner).all();return json({watchlist:rows.results||[]});}
-      if(url.pathname==="/api/research/watchlist"&&request.method==="POST"){const ip=request.headers.get("cf-connecting-ip")||"unknown",wait=researchRateLimited(ip,2,Date.now(),10);if(wait!==null)return json({error:"rate_limited",retryAfterSeconds:wait},429);const raw=await request.text();if(raw.length>10000)return json({error:"payload_too_large"},413);let b:any;try{b=JSON.parse(raw)}catch{return json({error:"invalid_json"},400)}const chain=String(b?.chain||"").toLowerCase(),address=String(b?.address||"").trim(),label=String(b?.label||"").trim().slice(0,80),minimum=Number(b?.minimumAmountNative||0);if(!["bitcoin","ethereum","base","arbitrum","polygon","optimism","solana"].includes(chain)||!isValidPublicAddress(chain as SupportedChain,address)||!Number.isFinite(minimum)||minimum<0)return json({error:"invalid_watch"},400);const count=await db.prepare("SELECT COUNT(*) AS count FROM eti_onchain_watchlist WHERE owner_id=?").bind(owner).first();if(Number(count?.count||0)>=10)return json({error:"watchlist_limit",max:10},409);const id=crypto.randomUUID();try{await db.prepare("INSERT INTO eti_onchain_watchlist (owner_id,watch_id,chain,address,label,min_amount_native,created_at,last_scan_at,next_scan_at) VALUES (?,?,?,?,?,?,?,NULL,?)").bind(owner,id,chain,address,label||chain+" wallet",minimum,Date.now(),Date.now()).run();return json({saved:true,watchId:id,chain,address,label:label||chain+" wallet"},201)}catch{return json({error:"watch_already_exists_or_storage_conflict"},409)}}
-      if(url.pathname==="/api/research/watchlist"&&request.method==="DELETE"){const id=url.searchParams.get("id")||"";if(!id)return json({error:"watch_id_required"},400);const r=await db.prepare("DELETE FROM eti_onchain_watchlist WHERE owner_id=? AND watch_id=?").bind(owner,id).run();return json({deleted:Number(r.meta?.changes||0)>0});}
-      if(url.pathname==="/api/research/alerts"&&request.method==="GET"){const limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit")||50)));const rows=await db.prepare("SELECT id,watch_id,chain,address,tx_hash,kind,direction,amount_native,asset,event_at,detail,created_at,acknowledged_at FROM eti_onchain_alerts WHERE owner_id=? ORDER BY created_at DESC LIMIT ?").bind(owner,limit).all();return json({alerts:(rows.results||[]).map((r:any)=>({...r,detail:JSON.parse(r.detail)}))});}
-      if(url.pathname==="/api/research/alerts"&&request.method==="POST"){const ip=request.headers.get("cf-connecting-ip")||"unknown",wait=researchRateLimited(ip,1,Date.now(),20);if(wait!==null)return json({error:"rate_limited",retryAfterSeconds:wait},429);const raw=await request.text();if(raw.length>10000)return json({error:"payload_too_large"},413);let b:any;try{b=JSON.parse(raw)}catch{return json({error:"invalid_json"},400)}const ids=Array.isArray(b?.ids)?b.ids.map(String).slice(0,50):[];if(!ids.length)return json({error:"alert_ids_required"},400);let changed=0;for(const id of ids){const r=await db.prepare("UPDATE eti_onchain_alerts SET acknowledged_at=? WHERE owner_id=? AND id=? AND acknowledged_at IS NULL").bind(Date.now(),owner,id).run();changed+=Number(r.meta?.changes||0);}return json({acknowledged:changed});}
-      return json({error:"method_not_allowed"},405);
-    }
     if (url.pathname.startsWith("/api/research/token-search") || url.pathname.startsWith("/api/research/token-monitor") || url.pathname.startsWith("/api/research/token-alerts")) { const tokenResponse = await handleTokenIntelligence(request, _env); if (tokenResponse) return tokenResponse; }
     if (url.pathname === "/terminal") return new Response(TRADING_TERMINAL_HTML.replace("</head>", '<link rel="stylesheet" href="/liquidity.css"></head>').replace("</body>", '<script src="/liquidity.js"></script></body>'), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
     if (url.pathname === "/terminal.css") return new Response(TRADING_TERMINAL_CSS, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" } });
@@ -1253,9 +1228,6 @@ export default {
     }
     if (url.pathname.startsWith("/api/portfolio/")) return handlePortfolio(request, _env as any);
     if (url.pathname.startsWith("/api/auth/")) return handleAuth(request, _env as any);
-    if (url.pathname === "/alpha" || url.pathname.startsWith("/api/alpha")) {
-      return handleAlpha(request, _env);
-    }
     if (url.pathname.startsWith("/api/intelligence/")) {
       const knowledge = handleKnowledge(request);
       if (knowledge) return knowledge;

@@ -3,7 +3,7 @@
 import { TRADING_INSTRUMENTS, TRADING_SYMBOLS, normalizePair } from "./trade-desk/instruments.ts";
 
 const ACCOUNT_PREFIXES = ["/api/portfolio", "/api/bitget", "/api/bybit", "/api/perp", "/api/execution", "/api/orders", "/api/auth", "/api/paper", "/api/research", "/api/wallets", "/api/chain", "/api/omnisignal/execute", "/api/omnisignal/manage"];
-const BODY_PREFIXES = ["/api/omnisignal", "/api/alpha/", "/api/analysis"];
+const BODY_PREFIXES = ["/api/omnisignal", "/api/analysis"];
 const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
 const rejected = (symbol: string) => reply({ error: "symbol_not_enabled", symbol: symbol.slice(0, 32), allowedSymbols: TRADING_SYMBOLS }, 400);
@@ -35,7 +35,6 @@ export async function focusGate(request: Request): Promise<Response | Request> {
   }
   if (request.method === "POST" && BODY_PREFIXES.some(p => path.startsWith(p))) {
     const body: any = await request.clone().json().catch(() => null);
-    if (path === "/api/alpha/scan" && body?.kind && body.kind !== "crypto" && !["investors", "filers"].includes(body.kind)) return reply({ error: "market_not_enabled", allowedSymbols: TRADING_SYMBOLS }, 400);
     for (const part of [body?.symbol, ...(Array.isArray(body?.symbols) ? body.symbols : [])]) if (typeof part === "string" && part && !normalizePair(part)) return rejected(part);
   }
   return rewritten ? new Request(url.toString(), request) : request;

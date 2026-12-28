@@ -31,7 +31,7 @@ test("headers: JSON responses are hardened but not rewritten; WebSocket upgrades
 });
 test("every served HTML page gets a CSP whose nonces cover all inline code; no inline event handlers exist", async () => {
   const env: any = { ETI_EXECUTION_LOG: memKV(), ETI_PORTFOLIO_DB: sqliteD1(), ETI_IDENTITY_KEY: KEY };
-  for (const path of ["/", "/account", "/providers", "/command", "/daily", "/agents", "/agents/futures", "/alpha"]) {
+  for (const path of ["/", "/account", "/providers", "/command", "/daily", "/agents", "/agents/futures"]) {
     const r = await app.fetch(new Request(O + path), env); if (!/text\/html/.test(r.headers.get("content-type") || "")) continue;
     const csp = r.headers.get("content-security-policy")!, body = await r.text(); assert.ok(csp, path + " has CSP");
     assert.ok(!/<[a-z][^>]*\son[a-z]+\s*=/i.test(body), path + " has inline handlers");

@@ -299,11 +299,6 @@ async def data_intel_dashboard(request: Request):
     )
 
 
-@app.get("/alpha", response_class=HTMLResponse)
-async def alpha_dashboard(request: Request):
-    return templates.TemplateResponse(request, "alpha.html", {"version": __version__})
-
-
 @app.get("/alerts", response_class=HTMLResponse)
 async def alerts_page(request: Request):
     return templates.TemplateResponse(

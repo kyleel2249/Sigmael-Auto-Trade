@@ -28,12 +28,6 @@ def test_read_routes_respond(path):
     assert r.status_code == 200, (path, r.text[:200])
 
 
-def test_dashboard_page_and_nav():
-    r = client.get("/alpha")
-    assert r.status_code == 200 and "Legacy Global Alpha Research Archive" in r.text and "no scan" in r.text
-    assert 'href="/alpha"' in client.get("/").text
-
-
 def test_profile_detail_and_404():
     r = client.get("/api/alpha/investors/profiles/warren_buffett")
     assert r.status_code == 200 and r.json()["audit"]["of"] == 24 and r.json()["history"] == []
@@ -112,12 +106,8 @@ def test_candidate_detail_and_leaderboard_roundtrip():
     assert cid in ids or d["status"] in ("REJECTED", "INVALIDATED")
 
 
-def test_whale_analysis_requires_key_and_dashboard_has_no_inline_data_handlers(locked):
+def test_whale_analysis_requires_key(locked):
     assert client.get("/api/alpha/whales/analysis", params={"chain": "eth", "contract": "0x" + "a" * 40, "price_usd": 1}).status_code == 401
-    html = client.get("/alpha").text
-    for fn in ("candDetail(", "profile(", "assess(", "strat("):
-        assert f"onclick=\"{fn}'" not in html and f"onclick='{fn}" not in html
-
 
 def test_macro_and_fundamentals_routes_are_key_protected_and_validate(locked):
     assert client.get("/api/alpha/macro").status_code == 401
@@ -126,16 +116,3 @@ def test_macro_and_fundamentals_routes_are_key_protected_and_validate(locked):
     assert client.get("/api/alpha/macro", headers=h).json()["status"] == "not_configured"
     assert client.get("/api/alpha/fundamentals/" + "A" * 30, headers=h).status_code == 422
     assert client.get("/api/alpha/fundamentals/AA$$", headers=h).status_code in (404, 422)
-
-
-def test_legacy_dashboard_is_static_and_has_no_api_or_execution_controls():
-    html = client.get("/alpha").text
-    assert "<script" not in html and "<button" not in html and "<input" not in html
-    assert "/api/alpha/execute" not in html and "X-API-Key" not in html
-    assert "historical research records" in html
-
-def test_legacy_alpha_page_clearly_discloses_retired_execution():
-    html = client.get("/alpha").text
-    assert "Retired from active trading" in html
-    assert "cannot create new positions" in html
-    assert "six assigned agents" in html

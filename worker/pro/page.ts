@@ -75,7 +75,7 @@ const BODY = `
 <nav class="side" aria-label="Primary">
  <div class="brand"><b>ETI</b><div><small>ELITE TRADING</small><small>INTELLIGENCE</small></div></div>
  <a class="on" href="/pro">Dashboard</a><a href="#p-signal">Trading Signal</a><a href="#p-struct">Structure &amp; FVG</a><a href="#p-agents">AI Agents</a><a href="#p-ready">Market Readiness</a><a href="#p-daily">Daily Report</a><a href="#p-sys">System &amp; Execution</a><a href="#p-acct">Exchange Accounts</a>
- <h4>Other ETI pages</h4><a href="/">Full ETI Dashboard</a><a href="/terminal">Trading Terminal</a><a href="/command">Command Centre</a><a href="/daily">Daily Report (full)</a><a href="/alpha">Global Alpha</a><a href="/agents">AI Agents (full)</a>
+ <h4>Other ETI pages</h4><a href="/">Full ETI Dashboard</a><a href="/terminal">Trading Terminal</a><a href="/command">Command Centre</a><a href="/daily">Daily Report (full)</a><a href="/agents">AI Agents (full)</a>
 </nav>
 <main>
  <div class="grid">

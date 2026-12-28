@@ -32,7 +32,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:6px 8px;b
 @media(max-width:600px){header{padding:14px 16px}main{padding:16px}input.addr{min-width:100%}}
 </style></head><body>
 <header><div><h1>ETI <span style="color:var(--blue)">Wallet</span></h1><small>On-chain wallet, native coin balances and live node status. Read-only: this page cannot sign or send.</small></div>
-<nav><a href="/">Dashboard</a><a href="/elite">Elite UI</a><a href="/journal">Trade Journal</a><a href="/wallet">Paper wallet</a><a href="/wallet/chain" aria-current="page">On-chain wallet</a></nav></header>
+<nav><a href="/">Dashboard</a><a href="/journal">Trade Journal</a><a href="/wallet">Paper wallet</a><a href="/wallet/chain" aria-current="page">On-chain wallet</a></nav></header>
 <main>
 <section class="panel" id="pWallet"><h2>ETI wallet <small id="wMeta"></small></h2>
  <div class="row"><input id="apiKey" type="password" autocomplete="off" placeholder="ETI API key (only if the backend enforces one; kept in memory)" style="min-width:260px;flex:1"><button id="btnLoad">Load wallet</button><button id="btnCreate" disabled>Create wallet</button></div>

@@ -21,10 +21,9 @@ test("SMC layer exposes graphical institutional overlays and per-layer controls"
   assert.ok(SMC_LAYER_JS.includes("finally{busy=false;renderStatus();try{drawChart();}"));
 });
 test("GainzAlgo V2 and V2 Alpha are surfaced without exposing private signal records", () => {
-  assert.match(SMC_LAYER_JS, /GainzAlgo V2 \+ V2 Alpha/);
   assert.match(SMC_LAYER_JS, /\/api\/gainz\/status/);
   assert.match(SMC_LAYER_JS, /V2 \+ V2 Alpha connected/);
-  assert.match(SMC_LAYER_JS, /href="\/gainz"/);
+  assert.doesNotMatch(SMC_LAYER_JS, /href="\/gainz"/);
   assert.doesNotMatch(SMC_LAYER_JS, /\/api\/gainz\/signals/);
 });
 test("SMC chart layer is visual-only and never authorises execution", () => {

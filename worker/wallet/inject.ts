@@ -1,7 +1,7 @@
 import { WALLET_CSS, WALLET_HTML, WALLET_JS } from "../portfolio/wallet-ui.ts";
 
 const GRID_MARKER = '<div class="grid"><section class="panel"><h2>Live Market Chart';
-const NAV_MARKER = '<a href="/alpha" style="color:var(--blue)">';
+const NAV_MARKER = '<a href="/journal" style="color:var(--blue)">';
 
 /**
  * Adds the Wallet section, its styles, script and a header link to the dashboard HTML. Never throws: when the dashboard
