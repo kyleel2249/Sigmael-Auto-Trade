@@ -6,15 +6,9 @@
 //     This path does NOT place stop/take-profit orders: the plan's stop and targets are returned for the operator.
 //  2. Optional Python execution engine (ETI_EXECUTION_API_URL + ETI_EXECUTION_API_TOKEN): adds per-account approved
 //     instruments and capital limits, venue rules, fill verification, protective OCO orders and reconciliation.
-import { authorized, handleExecution } from "../execution.ts";
-import { sha256Hex } from "../safeguards.ts";
+import { authorized } from "../execution.ts";
 import { STRATEGIES } from "./omni-api.ts";
 import type { Strategy } from "./timeframes.ts";
-import { loadSignalInputs } from "./market-inputs.ts";
-import { journalAnalysis } from "../journal/hooks.ts";
-import { expectancyFor, expectancyOptions } from "./expectancy.ts";
-import { costBpsFrom, runOmnisignal } from "./omnisignal.ts";
-import { activeOptions } from "./params.ts";
 import type { PaperEnv } from "./paper-api.ts";
 
 export type TestnetEnv = PaperEnv & { ETI_EXECUTION_API_URL?: string; ETI_EXECUTION_API_TOKEN?: string };

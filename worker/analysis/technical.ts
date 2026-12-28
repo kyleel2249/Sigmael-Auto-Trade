@@ -1,7 +1,7 @@
 // Technical analysis engine: runs every detector on one timeframe and publishes a single EngineReport.
 // Scoring is an explicit additive rubric (see WEIGHTS) so every point of the score is traceable to a finding.
 import type { Kline } from "../market.ts";
-import { atr14, lastAtr } from "./atr.ts";
+import { lastAtr } from "./atr.ts";
 import { detectCandlePatterns, type CandlePattern } from "./candlesticks.ts";
 import { analyzeBreaks, analyzeStructure, detectTrendlines, findPivots, supplyDemandZones, supportResistance, type BreakEvent, type Level, type MarketStructure, type Trendline, type Zone } from "./structure.ts";
 import { detectDisplacement, detectFVG, detectLiquiditySweeps, detectOrderBlocks, findLiquidityPools, ORDER_BLOCK_METHOD, type Displacement, type FairValueGap, type LiquidityPool, type LiquiditySweep, type OrderBlock } from "./smc.ts";

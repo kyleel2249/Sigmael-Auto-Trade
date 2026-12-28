@@ -16,7 +16,7 @@
  *   GET  /api/identity/audit/verify      recompute the tamper-evident hash chain
  */
 import { constantTimeEqual, rateLimit, refOf, sameOrigin, readCookie, type AuthEnv } from "../auth/session.ts";
-import { COOKIE, bootstrapAdmin, changePassword, createUser, identify, identityUnavailable, login, logout, mfaConfirm, mfaEnroll, openCtx, publicUser, resetMfa, revokeUser, setDisabled, setRole, type Ctx, type Fail, type IdentityEnv } from "./service.ts";
+import { COOKIE, bootstrapAdmin, changePassword, createUser, identify, identityUnavailable, login, logout, mfaConfirm, mfaEnroll, openCtx, publicUser, resetMfa, revokeUser, setDisabled, setRole, type Fail, type IdentityEnv } from "./service.ts";
 import { permissionsOf, roleCan, ROLES, sessionPolicy, type Permission } from "./rbac.ts";
 import { ACCOUNT_HTML } from "./ui.ts";
 

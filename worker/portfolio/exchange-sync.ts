@@ -4,7 +4,7 @@
  */
 import { getBybitExecutions, getBybitOpenOrders } from "../bybit/account.ts";
 import { BITGET_MARKETS, getFills, getOpenOrders, listMarginSymbolsForMarket, type BitgetMarket } from "../bitget/api.ts";
-import { openStore, type KVL } from "./store.ts";
+import { openStore } from "./store.ts";
 type Env = Record<string,any>;
 type ActivityFill = { key:string; venue:"bybit"|"bitget"; market:string; id:string; orderId:string; clientOrderId:string; symbol:string; side:string; qty:number; price:number; fee:number|null; feeCoin:string|null; at:number; realizedPnl:number|null };
 type ActivityOrder = { key:string; venue:"bybit"|"bitget"; market:string; orderId:string; clientOrderId:string; symbol:string; side:string; qty:number; leavesQty:number; price:number|null; notionalUsd?:number|null; status:string; updatedAt:number };

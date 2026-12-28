@@ -3,7 +3,6 @@
  * The separate Futures agent and its dashboard/analyze/execute endpoints are retired.
  * The remaining gateway is close-only for existing positions; new portfolio entries use the six Bitget agents.
  */
-import { authenticate, isOperator } from "../auth/session.ts";
 import { handleFutures } from "../futures.ts";
 import type { FuturesEnv } from "../futures.ts";
 import { runFuturesMonitor } from "../futures-monitor.ts";

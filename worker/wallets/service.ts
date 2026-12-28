@@ -9,7 +9,7 @@
 import { b64u, fromHex } from "./bytes.ts";
 import { sendExternal, executionEnabled, type CustodyEnv } from "./custody.ts";
 import { FLOORS, PURPOSES, ROLE_RANK, addressOk, approvalsFor, canon, digestOf, fmtAmount, isChain, isPurpose, newActionId, parseAmount, validateCustody, validatePolicy, type ActionCore, type Purpose } from "./model.ts";
-import { EXEC_WINDOW_SEC, MAX_ATTEMPTS, activeSigners, committedUnits, eligibleSigners, fold, govThreshold, progress, validApprovals, type Action, type Assertion, type WEvent, type WalletState } from "./state.ts";
+import { MAX_ATTEMPTS, activeSigners, committedUnits, eligibleSigners, fold, govThreshold, progress, validApprovals, type Action, type Assertion, type WEvent, type WalletState } from "./state.ts";
 import { verifyAssertion, verifyRegistration, type Expected } from "./webauthn.ts";
 import { openStore, type PortfolioStore } from "../portfolio/store.ts";
 

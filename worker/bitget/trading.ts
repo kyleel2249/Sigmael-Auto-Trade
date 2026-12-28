@@ -4,8 +4,7 @@ import { unresolvedUnknown, unknownMessage } from "../trade-desk/unknown.ts";
  * This module never handles transfers or withdrawals. All orders require master ETI auth,
  * the global kill switch to be off, a unique clientOid, and riskConfirmed=true.
  */
-import { bitgetCreds, bitgetSign, bitgetGetSigned, signedNow, hintFor } from "./api.ts";
-import { bitgetLimits, clampLeverage } from "./limits.ts";
+import { bitgetCreds, bitgetSign, bitgetGetSigned, signedNow } from "./api.ts";
 import { isUta, utaWrite, bitgetBase } from "./uta.ts";
 import { beyondFloor, tpslConfig } from "../trade-desk/tpsl.ts";
 import { readOperationalConfig, isMarketDataFresh } from "../operational-config.ts";

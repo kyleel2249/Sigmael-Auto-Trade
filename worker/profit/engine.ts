@@ -17,7 +17,6 @@ import { openJournal } from "../journal/store.ts";
 import { runJournalCycle } from "../journal/sync.ts";
 import { treasuryInternals as TI, type TreasuryD1 } from "../treasury/api.ts";
 import * as T from "../treasury/model.ts";
-import { SCHEMA as TREASURY_SCHEMA } from "../treasury/schema.ts";
 import { SCHEMA as COMPANY_SCHEMA } from "../company/schema.ts";
 import * as M from "./model.ts";
 import { SCHEMA } from "./schema.ts";

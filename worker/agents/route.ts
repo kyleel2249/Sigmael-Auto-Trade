@@ -8,7 +8,7 @@
  *   GET  /api/agents/audit            bearer-authenticated; Performance Auditor over recorded decisions
  */
 import { agentSchedule, MONITOR_HEARTBEAT } from "./schedule.ts";
-import { internalRequest, isInternal } from "../auth/internal.ts";
+import { internalRequest } from "../auth/internal.ts";
 import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
 import { AllProvidersFailed, INTERVALS, createMarketFetcher, getMarketData, providerOrder, bitgetProductFor, type BitgetProductType } from "../market.ts";
 import { bitgetOnly } from "../trade-desk/instruments.ts";

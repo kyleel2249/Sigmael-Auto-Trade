@@ -2,7 +2,7 @@
 // Closed-candle analysis only. This module produces advisory setups; it cannot submit or authorize orders.
 import type { Kline } from "../market.ts";
 import { lastAtr } from "./atr.ts";
-import { detectFvgZones, type FvgZone } from "./fvg.ts";
+import { detectFvgZones } from "./fvg.ts";
 import { detectDisplacement, detectLiquiditySweeps, detectOrderBlocks, findLiquidityPools } from "./smc.ts";
 import { analyzeStructure, findPivots, supportResistance } from "./structure.ts";
 import { premiumDiscount } from "./smc-intel.ts";

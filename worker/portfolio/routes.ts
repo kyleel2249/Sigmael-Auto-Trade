@@ -12,7 +12,7 @@
 import { authenticate, can, isOperator, rateLimit, type EnvScope } from "../auth/session.ts";
 import { cancelExchange, cancelInternal, ensureInit, matchInternal, reconcile, setPlan, syncExchange, type EngineDeps, type EngineEnv } from "./engine.ts";
 import { present, type ClosedTrade, type Environment } from "./ledger.ts";
-import { PortfolioStore, importKvToD1, isD1, openStore, storageConfigured, type KVL } from "./store.ts";
+import { importKvToD1, isD1, openStore, storageConfigured, type KVL } from "./store.ts";
 import { loadMinuteBars } from "../algo/market-inputs.ts";
 import { buildPortfolioManager } from "./manager.ts";
 import { loadExchangePortfolioSnapshot } from "./exchanges.ts";

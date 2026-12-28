@@ -1,7 +1,7 @@
 // Fibonacci retracements and extensions anchored to the most recent SIGNIFICANT confirmed swing leg (>= 2 ATR).
 // Fibonacci levels carry no predictive power by themselves; they are only reported with confluence against other levels.
 import type { Kline } from "../market.ts";
-import { atr14, lastAtr } from "./atr.ts";
+import { lastAtr } from "./atr.ts";
 import { round } from "./types.ts";
 import type { Pivot } from "./structure.ts";
 

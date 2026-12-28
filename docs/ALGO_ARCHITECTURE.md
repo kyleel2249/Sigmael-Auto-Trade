@@ -74,7 +74,7 @@ Routes: `GET|POST /api/algo/expectancy`, `POST /api/algo/expectancy/refresh-pape
 * `alerts.ts` / `alert-rules.ts`: alert delivery and the rules that raise them.
 * `paper.ts` / `paper-api.ts` / `performance.ts`: simulated execution, audit trail and rolling windows (24h / 7d / 30d / 90d / all).
 * `worker/precision/*` (Precision engine): its own record of expectancy (`/api/precision/admin/expectancy`) still exists, but `loadContext` now also consults the shared store, which can only make the answer **more** conservative: negative shared evidence always wins and validated shared evidence caps an optimistic record.
-* `worker/alpha/*` (Global Alpha), `worker/agents/*`, `worker/readiness/*`: independent subsystems that consume this engine's building blocks.
+* `worker/agents/*`, `worker/readiness/*`: independent subsystems that consume this engine's building blocks.
 
 ## Safety boundaries (unchanged)
 

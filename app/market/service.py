@@ -1,12 +1,14 @@
 """Unified market data service."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.market.history_extra import fetch_bitget
 from app.trading_scope import is_enabled_trading_symbol
 from app.config import Settings, get_settings
 from app.integrations.alpaca import AlpacaClient
+from app.integrations.base import NormalizedQuote
 from app.integrations.binance import BinanceClient
 from app.integrations.bybit import BybitClient
 from app.integrations.oanda import OandaClient
@@ -24,9 +26,8 @@ class MarketService:
 
     async def get_snapshot(self, provider: str, symbol: str) -> dict[str, Any]:
         provider = provider.lower()
-        if is_enabled_trading_symbol(symbol) and get_settings().focus_pairs_only:
-            raw = await fetch_bitget(symbol, interval, limit, futures=True)
-            return [assess_kline(normalize_binance_kline(row, symbol.upper(), interval) | {"provider": "bitget"}) for row in raw]
+        if self.settings.focus_pairs_only and is_enabled_trading_symbol(symbol):
+            return await self._focus_snapshot(symbol)
         if provider in ("bybit", "binance"):
             client = self.bybit if provider == "bybit" else self.binance
             q = await client.get_quote(symbol)
@@ -90,6 +91,23 @@ class MarketService:
             }
         raise ValueError(f"Unknown provider: {provider}")
 
+    async def _focus_snapshot(self, symbol: str) -> dict[str, Any]:
+        """Latest price of a focus pair, taken from the newest Bitget one-minute futures candle."""
+        row = (await fetch_bitget(symbol, "1m", 1, futures=True))[-1]
+        now = datetime.now(timezone.utc)
+        ts = min(now, datetime.fromtimestamp(row["close_time"] / 1000, timezone.utc))
+        q = assess_quote(NormalizedQuote(
+            provider="bitget", symbol=symbol.upper(), normalized_symbol=symbol.upper(), asset_class="futures",
+            price=row["close"], bid=None, ask=None, volume=row["volume"], ts_provider=ts, ts_utc=ts,
+            retrieved_at=now, data_status="fresh", exchange="bitget", quote_currency="USDT",
+        ), self.settings.data_max_age_seconds)
+        return {
+            "provider": q.provider, "symbol": q.symbol, "asset_class": q.asset_class, "price": q.price,
+            "bid": q.bid, "ask": q.ask, "volume": q.volume, "data_status": q.data_status,
+            "ts_utc": q.ts_utc.isoformat(), "retrieved_at": q.retrieved_at.isoformat(),
+            "exchange": q.exchange, "quote_currency": q.quote_currency,
+        }
+
     async def get_derivatives_context(
         self,
         symbol: str,
@@ -146,6 +164,10 @@ class MarketService:
         category: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         provider = provider.lower()
+        # Gold, GBP and EUR are read from Bitget USDT futures whichever provider was asked for.
+        if self.settings.focus_pairs_only and is_enabled_trading_symbol(symbol):
+            raw = await fetch_bitget(symbol, interval, limit, futures=True)
+            return [assess_kline(normalize_binance_kline(row, symbol.upper(), interval) | {"provider": "bitget"}) for row in raw]
         if provider in ("bybit", "binance"):
             client = self.bybit if provider == "bybit" else self.binance
             raw = await client.get_klines(symbol, interval=interval, limit=limit, **({"category": category} if provider == "bybit" and category else {}))

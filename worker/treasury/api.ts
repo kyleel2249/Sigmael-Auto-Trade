@@ -16,7 +16,7 @@
  * This module records and controls money; it does not move funds or connect to a bank or exchange.
  */
 import { authenticate, isOperator, rateLimit, sha256Hex, type Auth } from "../auth/session.ts";
-import { canReadDept, parseCents, seesAll, validPeriod, periodOf as quarterOf, type Actor, type CompanyRole } from "../company/model.ts";
+import { canReadDept, parseCents, validPeriod, periodOf as quarterOf, type Actor, type CompanyRole } from "../company/model.ts";
 import { SCHEMA as COMPANY_SCHEMA } from "../company/schema.ts";
 import * as T from "./model.ts";
 import { SCHEMA, TRIGGERS } from "./schema.ts";

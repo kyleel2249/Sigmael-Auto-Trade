@@ -1,7 +1,7 @@
 import type { MarketEnv, Kline } from "../market.ts";
 import { bitgetAwareFetch, getMarketData, providerOrder } from "../market.ts";
 import { authorized } from "../execution.ts";
-import { DEFAULT_WEIGHTS, EXECUTION_TF, TF_SECONDS, TIMEFRAMES, type Strategy, type Timeframe } from "./timeframes.ts";
+import { DEFAULT_WEIGHTS, EXECUTION_TF, TIMEFRAMES, type Strategy, type Timeframe } from "./timeframes.ts";
 import { evaluateSynchronizedV3Alpha, evaluateAgentGates, monteCarloRisk, thresholdSensitivity, type OutcomeSample } from "./v3-alpha-intelligence.ts";
 import type { V3AlphaResult } from "./v3-alpha.ts";
 import { backtestV3Alpha } from "./v3-alpha-backtest.ts";

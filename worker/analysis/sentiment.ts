@@ -2,7 +2,7 @@
 // Principles: every event carries a timestamp and source; social claims stay UNVERIFIED until corroborated;
 // outdated, conflicting and possibly manipulated items are detected and surfaced, never silently averaged in.
 import { TIER, type NewsItem, type SourceType } from "./news-feeds.ts";
-import { clamp, round, stanceOf, unavailableReport, type EngineReport, type Finding, type Stance } from "./types.ts";
+import { clamp, round, stanceOf, unavailableReport, type EngineReport, type Finding } from "./types.ts";
 import { pairOrientation, scoreText, type Cls } from "./sentiment-model.ts";
 
 const HOUR = 3600000;

@@ -3,7 +3,6 @@
 // (kill switch, idempotency, valid plan and price, position/loss limits, quantity cap, simulated free-cash check).
 // There is no external risk service. It cannot grant itself permissions.
 import { advanceTrail, beyondFloor, tpslConfig, type Trail } from "../trade-desk/tpsl.ts";
-import { manageStop, type TradeLevels } from "./levels.ts";
 import type { OmnisignalResult } from "./omnisignal.ts";
 import type { ClosedTrade } from "./performance.ts";
 import { paperPolicyGate } from "../risk/paper-gate.ts";

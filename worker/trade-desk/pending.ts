@@ -1,5 +1,5 @@
 /** Orders submitted but not completely filled, from every book, plus orders whose outcome is unknown. */
-import { bitgetCreds, bitgetGetSigned, getOpenOrders } from "../bitget/api.ts";
+import { bitgetCreds, getOpenOrders } from "../bitget/api.ts";
 import { openStore } from "../portfolio/store.ts";
 import { cancelInternal } from "../portfolio/engine.ts";
 import { oandaApi, oandaConfigured } from "../oanda.ts";

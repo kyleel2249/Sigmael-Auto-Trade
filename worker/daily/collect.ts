@@ -6,10 +6,9 @@
 // A Worker invocation may make a limited number of subrequests (50 on the Free plan), so work is planned against a budget; assets that do not fit are
 // reported as deferred, never guessed. Nothing here invents data: any failure becomes an "unavailable" asset with the reason.
 import { handleReadiness, eventsFor, type ReadinessEnv } from "../readiness/api.ts";
-import { handlePrecision } from "../precision/api.ts";
-import { sourceFor, US_SYMBOL_RE, type PriceSource } from "../readiness/sources.ts";
+import { sourceFor, type PriceSource } from "../readiness/sources.ts";
 import { signalFromCandles, MIN_CANDLES, type SignalResult } from "../signals.ts";
-import { getMarketData, providerOrder, type Kline } from "../market.ts";
+import { type Kline } from "../market.ts";
 import type { PrecisionEnv } from "../precision/stores.ts";
 import type { AssetResult, CollectedData, EventLite, ExchangeLite, ReadinessLite, SessionLite, SetupLite } from "./report.ts";
 

@@ -2,7 +2,7 @@
 import type { Kline } from "../market.ts";
 import { analyzeDerivativesContext, type DerivativesSnapshot, type DerivativesAnalysis } from "./derivatives.ts";
 import { calculateTradePlan, type TradePlan } from "./trade-plan.ts";
-import { adaptiveBands, atrSeries, countertrendAllowed, emaFilter, positionSize, volatility, volumeMomentum } from "./indicators.ts";
+import { adaptiveBands, atrSeries, emaFilter, positionSize, volatility, volumeMomentum } from "./indicators.ts";
 import { classifyRegime } from "./regime.ts";
 import { analyzeLiquidity, type DepthSnapshot, type LiquidityAnalysis } from "./liquidity.ts";
 import { computeLevels, type TradeLevels } from "./levels.ts";

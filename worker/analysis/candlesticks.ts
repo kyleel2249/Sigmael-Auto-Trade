@@ -1,7 +1,7 @@
 // Candlestick formation detector. Patterns are context-qualified: a hammer is only a bullish reversal after a decline.
 // Methodology (all thresholds are explicit constants below). Patterns describe price behaviour, not predictions.
 import type { Kline } from "../market.ts";
-import { atr14, lastAtr } from "./atr.ts";
+import { atr14 } from "./atr.ts";
 import { clamp, round, type Stance } from "./types.ts";
 
 export type PatternName = "doji" | "hammer" | "hanging_man" | "inverted_hammer" | "shooting_star" | "bullish_engulfing" | "bearish_engulfing"

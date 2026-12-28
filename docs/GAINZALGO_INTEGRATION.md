@@ -4,6 +4,7 @@
 ETI provides two separate source-engine identities: `gainz_v2` and `gainz_v2_alpha`. It accepts signals only through a documented/licensed integration or an operator-controlled TradingView alert webhook. ETI does not claim access to GainzAlgo's private Pine Script, AI model, weights, or proprietary signal formula. Its independent technical assessment is labelled ETI-native and is not represented as the vendor indicator.
 
 ## Endpoints
+- There is no web page; signals, settings and execution are used through these routes.
 - `GET /api/gainz/status` — service, D1 and webhook readiness (no credentials exposed).
 - `POST /api/gainz/webhook` — signed TradingView alert ingestion.
 - `GET /api/gainz/signals` — authenticated signal history.

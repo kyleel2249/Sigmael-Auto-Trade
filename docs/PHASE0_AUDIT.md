@@ -30,7 +30,7 @@ Method: shallow clone, directory inventory, config and workflow review, targeted
 | Agents | `worker/agents/*` (orchestrator, commander, controls, persistence, autopilot) | Twelve-agent council, dissent, durable audit (migration 0017) landed |
 | Risk and portfolio | `worker/risk/*`, `worker/portfolio/*`, `worker/precision/*` | Correlation, stress and Monte Carlo appear mostly in the Python `app/analytics`; Worker-side exposure, correlation, stress and risk-of-ruin are gaps |
 | Backtesting | `worker/algo/backtest.ts`, `v3-alpha-backtest.ts`, `v3-alpha-mtf-backtest.ts`, `replay.ts` | Fee, funding, latency, walk-forward and attribution coverage not yet verified |
-| Cross-exchange, whales, events, anomalies | `worker/bitget/*`, `worker/bybit/*`, `worker/alpha/flow.ts`, readiness engine | Bybit-Bitget scanner and large-trade monitor are not found as dedicated modules |
+| Cross-exchange, whales, events, anomalies | `worker/bitget/*`, `worker/bybit/*`, readiness engine | Bybit-Bitget scanner and large-trade monitor are not found as dedicated modules |
 | Execution intelligence | `worker/execution.ts`, `safeguards.ts`, `algo/paper*.ts`, `portfolio/reconciliation.ts` | Paper mode exists; shadow mode, execution-quality reports and trailing/partial management need audit |
 | Workspaces | `/agents`, `/pro`, `/terminal`, `worker/command/*`, `worker/journal/*` | Command Centre and Journal exist; Replay Studio, Setup Scanner, Opportunity Radar, Conflict Detector are gaps |
 

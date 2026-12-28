@@ -1,7 +1,7 @@
 # ETI Advanced Intelligence Expansion — Implementation Register
 
 ## Verified baseline
-Main branch includes the SMC/FVG and institutional analysis engines, ETIAlgo V3 Alpha, multi-timeframe views, twelve-agent orchestration, risk and execution controls, Bybit/Bitget market adapters, sports paper intelligence, Global Alpha, GainzAlgo V2/V2 Alpha, Pro Terminal, trade journal, D1 and KV persistence.
+Main branch includes the SMC/FVG and institutional analysis engines, ETIAlgo V3 Alpha, multi-timeframe views, twelve-agent orchestration, risk and execution controls, Bybit/Bitget market adapters, GainzAlgo V2/V2 Alpha, Pro Terminal, trade journal, D1 and KV persistence.
 
 ## Phase 1 — Order-flow foundation
 - Validated public trade-tape normalization and aggressor-side price-level footprint.
@@ -16,10 +16,10 @@ Main branch includes the SMC/FVG and institutional analysis engines, ETIAlgo V3 
 ## Phase 2 — Dedicated AI Agents workspace and consistent page dimensions
 - Dedicated `/agents` workspace with navigation to core ETI tools.
 - Shared 1920px maximum page shell and 24px desktop content gutters, matching the main dashboard.
-- GainzAlgo Intelligence, Global Alpha Center, Trade Journal, Sports Betting Intelligence and ETI Pro/Pro Terminal use the same outer workspace sizing standard.
+- Trade Journal and ETI Pro/Pro Terminal use the same outer workspace sizing standard.
 - Sidebar layouts retain navigation width; usable main content width is calculated within the 1920px shell.
 - Responsive mobile gutters and single-column breakpoints remain active.
-- Added route-level layout regression coverage for `/agents`, `/gainz`, `/alpha`, `/journal`, `/sports`, `/pro` and `/terminal`.
+- Added route-level layout regression coverage for `/agents`, `/journal`, `/pro` and `/terminal`.
 
 ## Phase 1 (visual market intelligence) - SMC metadata, confluence, durable liquidity history
 - `worker/analysis/smc-intel.ts`: unified SMC detection record (order blocks, FVGs, inverse FVGs, BOS/CHoCH, equal-level liquidity pools, sweeps) with timeframe, confirmation status and reason, source candle times, invalidation price and condition, freshness, and an evidence-based confidence capped at 85 (not a probability). Adds inverse FVGs (a CLOSE through a gap) and premium/discount/equilibrium zones. Re-uses the existing detectors; none were changed.

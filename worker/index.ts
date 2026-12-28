@@ -42,7 +42,6 @@ import { handleCalc } from "./calc.ts";
 import type { ReadinessEnv } from "./readiness/api.ts";
 import type { MarketEnv } from "./market.ts";
 import { handleAuth } from "./auth/routes.ts";
-import { authenticate } from "./auth/session.ts";
 import { handleTokenIntelligence, tokenIntelligencePage } from "./analysis/token-intelligence.ts";
 
 
@@ -1198,12 +1197,6 @@ initAdvancedLiveChart();$('chartStyle').addEventListener('change',()=>{liveAdvan
 loadSymbols();setInterval(loadSymbols,60000);
 $('refresh').onclick=()=>{failCount=0;load();};$('symbol').onchange=()=>{$('orderSymbol').value=$('symbol').value;resetAndLoad();etiMarketNote();};$('interval').onchange=()=>{resetAndLoad();};window.onresize=()=>{drawChart();renderSignalCharts();if(liveChart)liveChart.applyOptions({width:$('chartAdvanced').clientWidth,height:$('chartAdvanced').clientHeight});};wireChartInteractions();load();setInterval(()=>refreshLiquidityFvg(false),45000);
 </script></body></html>`;
-const researchRateBuckets = new Map<string, { count: number; reset: number }>();
-function researchRateLimited(ip: string, cost: number, now = Date.now(), limit = 30): number | null {
-  const b = researchRateBuckets.get(ip);
-  if (!b || b.reset <= now) { researchRateBuckets.set(ip, { count: cost, reset: now + 60000 }); if (researchRateBuckets.size > 5000) for (const [k, v] of researchRateBuckets) if (v.reset <= now) researchRateBuckets.delete(k); return null; }
-  b.count += cost; return b.count > limit ? Math.ceil((b.reset - now) / 1000) : null;
-}
 const page = withMotion(html.replace("</style>", VIZ_CSS + "</style>").replace("</main>", VIZ_HTML + "</main>").replace("</body>", "<script>" + VIZ_JS + "</script></body>"));
 
 export default {

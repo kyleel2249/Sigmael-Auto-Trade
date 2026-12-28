@@ -2,7 +2,7 @@
 // conflict detection, false-signal filters, multi-timeframe confluence, walk-forward validation and a risk-adjusted trade plan.
 // Read-only: it never submits an order and never enables execution. It extends (does not replace) the ETI engines it reads from.
 import type { Kline } from "../market.ts";
-import { classifyRegime, MIN_REGIME_CANDLES, type RegimeResult } from "../algo/regime.ts";
+import { classifyRegime, type RegimeResult } from "../algo/regime.ts";
 import { computeLevels, type TradeLevels } from "../algo/levels.ts";
 import { marketStructure } from "../algo/timeframes.ts";
 import { volatility } from "../algo/indicators.ts";

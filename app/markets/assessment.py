@@ -254,7 +254,7 @@ def assess(symbol: str, *, now: Optional[datetime] = None, price: Optional[float
     if inst.confidence == "heuristic":
         warnings.append("Classification is a heuristic guess; verify the instrument and its venue.")
     if prof.key == "crypto.new_listing":
-        warnings.append(f"Listed < 30 days ago: treated as a new listing (extreme volatility, wide spreads).")
+        warnings.append("Listed < 30 days ago: treated as a new listing (extreme volatility, wide spreads).")
     if inst.asset_class == AssetClass.CRYPTO and inst.tier == "emerging" and listing_age_days is None:
         warnings.append("Listing age unknown: pass listing_age_days to detect newly listed tokens.")
     if status.schedule_confidence == "approximate":
