@@ -79,6 +79,7 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `BITGET_DEMO_API_PASSPHRASE` | secret | Exchange-hosted Demo passphrase (optional). |
 | `ETI_BITGET_BACKFILL_DAYS` | config | First-sync look-back for Bitget fills (1-90, default 7). |
 | `ETI_PAPER_VENUE` | legacy | Legacy internal-paper venue selector. The active in-app Demo mode uses the credential-free futures simulator. |
+| `ETI_SERVER_EXECUTION` | config | Default `false`: live entries are sent only by the Android app (phone-direct). The Worker still cancels, closes and places protective exits. `true` lets the Worker send entries again. |
 | `ETI_BITGET_LIVE_ENABLED` | config | `true` enables the separately authenticated Bitget live-order adapter. An authorised caller (agent, MFA administrator or API token), Bitget trade-enabled credentials, explicit order confirmation, kill-switch check, idempotency and notional/leverage limits remain required. |
 | `ETI_BITGET_EGRESS_VERIFIED` | config | Must be `true` before Bitget live orders are available. Keep unset until private Bitget API connectivity from the Cloudflare Worker is independently verified; public browser-direct market data does not satisfy this gate. |
 | `ETI_BITGET_MAX_LEVERAGE` | config | Maximum allowed Bitget futures leverage (default 150x; capped by ETI at 150x and the exchange's own contract limit). |

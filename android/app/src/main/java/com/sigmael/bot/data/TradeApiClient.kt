@@ -29,7 +29,7 @@ data class AgentStatus(val text: String, val enabled: Boolean, val live: Boolean
 data class LeverageRange(val min: Int, val max: Int)
 
 /**
- * Orders and agent control sent from the phone. Exchange keys stay on the Worker.
+ * Demo orders and server agent control. Live orders never go through the Worker: see [PhoneDirect].
  * No sign-in or token is needed; the paper session cookie lives in memory only.
  */
 class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
@@ -250,25 +250,11 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         return reply.json
     }
 
-    private suspend fun placeLive(ticket: OrderTicket): String {
-        direct?.invoke(ticket)?.let { return it }
-        return io("No reply from the server. The live order may or may not exist: check Bitget before retrying.") {
-            val market = tickerNow(ticket.symbol)
-            TradeRules.problem(ticket, market)?.let { throw TradeException(it) }
-            val body = orderBody(ticket)
-                .put("broker", "bitget")
-                .put("bitgetMarket", "usdt-futures")
-                .put("leverage", leverage)
-                .put("marginMode", marginMode)
-                .put("tradeSide", "open")
-                .put("referencePrice", market)
-                .put("referencePriceTimestamp", System.currentTimeMillis())
-                .put("plan", JSONObject().put("tp1", ticket.takeProfit))
-            val reply = request("/api/orders/live", body, readTimeoutMs = 60_000)
-            if (!reply.ok) throw TradeException(reply.error())
-            "Bitget accepted the live order (ID " + reply.json.optString("brokerOrderId", "unknown") + "). Confirm the fill in Bitget."
-        }
-    }
+    /** Live orders are signed and sent by this phone only. There is deliberately no server fallback. */
+    private suspend fun placeLive(ticket: OrderTicket): String =
+        direct?.invoke(ticket) ?: throw TradeException(
+            "Live orders are sent by this phone only. Add your Bitget keys and turn on Phone-direct trading (Trade → AutoBot)."
+        )
 
     suspend fun notifications(mode: String): List<TradeNote> = io("Alerts unavailable.") {
         val reply = request("/api/trade-desk/notifications?mode=$mode", cookie = if (mode == "demo") session() else null)
@@ -309,15 +295,15 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
 
     /** One agent cycle for the styles that are due, using the settings saved at Start. */
     suspend fun runCycle(status: AgentStatus, styles: Collection<DeskStyle>) = io("Agent cycle got no reply.") {
+        if (status.live) throw TradeException("Live agents run on this phone only.")
         val body = JSONObject()
             .put("action", "run")
-            .put("mode", if (status.live) DeskMode.LIVE.wire else DeskMode.DEMO.wire)
+            .put("mode", DeskMode.DEMO.wire)
             .put("symbols", JSONArray(TradeRules.PORTFOLIO_SYMBOLS))
             .put("styles", JSONArray(styles.map { it.wire }))
             .put("leverage", status.leverage)
             .put("marginMode", status.marginMode)
-        if (status.live) body.put("confirm", "LIVE")
-        val reply = request("/api/autotrade", body, cookie = if (status.live) null else session(), readTimeoutMs = 90_000)
+        val reply = request("/api/autotrade", body, cookie = session(), readTimeoutMs = 90_000)
         if (!reply.ok) throw TradeException(reply.error())
     }
 
@@ -327,11 +313,11 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         if (!reply.ok) throw TradeException("Agents were not updated: " + reply.error())
     }
 
-    /** [action] is start, stop or run. Live start/run must already be confirmed by the user typing LIVE. */
+    /** [action] is start, stop or run for the server's Demo agents. In LIVE mode only "stop" is accepted. */
     suspend fun autoTrade(action: String, mode: DeskMode, symbols: List<String>, styles: Collection<DeskStyle>): String {
+        if (mode == DeskMode.LIVE && action != "stop") throw TradeException("Live agents run on this phone only.")
         return io("No reply from the server. Refresh agent status before trying again.") {
             val body = agentBody(action, symbols, styles).put("mode", mode.wire)
-            if (mode == DeskMode.LIVE && action != "stop") body.put("confirm", "LIVE")
             val reply = request("/api/autotrade", body, cookie = if (mode == DeskMode.DEMO) session() else null, readTimeoutMs = 90_000)
             if (!reply.ok) throw TradeException(reply.error())
             when (action) {

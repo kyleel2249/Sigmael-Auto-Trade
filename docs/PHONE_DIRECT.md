@@ -1,6 +1,10 @@
 # Phone-direct trading (Android)
 
-Bitget refuses Cloudflare's addresses (HTTP 403), so the phone can trade on its own connection.
+All live trades are sent by the Android app on the phone's own connection. Cloudflare does not open live positions.
+
+- The Worker default `ETI_SERVER_EXECUTION=false` refuses new real-money entries from every server path, including the web dashboard and scheduled agents. Set it to `true` to allow them again.
+- The Worker can still cancel orders, close positions and place protective exits.
+- The Worker still analyses the market for the phone agents (`/api/agents/phone-plan`), and still runs Demo orders.
 
 ## Set up
 1. In Bitget, create an API key with futures read and trade only. Leave withdrawal and transfer off.
@@ -16,6 +20,6 @@ Bitget refuses Cloudflare's addresses (HTTP 403), so the phone can trade on its 
 ## Limits
 - Agents and new trailing stops need the phone on, online and the foreground service running. Android may stop it; turn off battery optimisation for the app. After a reboot, open the app.
 - A losing position has no stop loss. Use **Stop agents and close all** to exit.
-- Paper mode still runs on the server.
+- Demo mode still runs on the server.
 
 - On a Unified Trading Account the app uses `/api/v3` (`BitgetDirect`, `uta = true` by default).

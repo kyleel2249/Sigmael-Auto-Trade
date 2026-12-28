@@ -259,7 +259,12 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     }
 
     private fun sendAgents(action: String, sendMode: DeskMode) = perform {
-        if (phone.enabled && (sendMode == DeskMode.LIVE || (action == "stop" && phone.agentsOn))) return@perform phoneAgentsAction(action)
+        if (sendMode == DeskMode.LIVE || (action == "stop" && phone.agentsOn)) {
+            if (action != "stop" && !phone.enabled) throw com.sigmael.bot.data.TradeException(
+                "Live agents run on this phone. Add your Bitget keys and turn on Phone-direct trading (AutoBot tab)."
+            )
+            return@perform phoneAgentsAction(action)
+        }
         val result = api.autoTrade(action, sendMode, pairs.toList(), styles)
         refreshAgents()
         result
@@ -361,8 +366,8 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
     val owner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(state.agents?.enabled) {
-        if (state.agents?.enabled == true && Build.VERSION.SDK_INT >= 33 &&
+    LaunchedEffect(state.agents?.enabled, state.phoneAgents) {
+        if ((state.agents?.enabled == true || state.phoneAgents) && Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
@@ -388,7 +393,7 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
     var top by rememberSaveable { mutableStateOf("Trade") }
     var panel by rememberSaveable { mutableStateOf("Bots") }
     var filter by rememberSaveable { mutableStateOf("") }
-    val running = state.agents?.enabled == true
+    val running = state.agents?.enabled == true || state.phoneAgents
     LaunchedEffect(state.message) { state.record(state.message) }
     LaunchedEffect(state.agents?.text) { state.record(state.agents?.text) }
     LaunchedEffect(state.agentError) { state.record(state.agentError) }
@@ -403,7 +408,7 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
             }
             Spacer(Modifier.weight(1f))
             Text(if (running) "AUTO ON" else "AUTO OFF", color = if (running) Positive else Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Switch(checked = running, enabled = !state.busy && state.agents != null, onCheckedChange = { state.agentsAction(if (it) "start" else "stop") })
+            Switch(checked = running, enabled = !state.busy && (state.agents != null || state.phoneAgents), onCheckedChange = { state.agentsAction(if (it) "start" else "stop") })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Toggle("DEMO", state.mode == DeskMode.DEMO, Modifier.weight(1f)) { state.changeMode(DeskMode.DEMO) }
@@ -424,6 +429,9 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
 
         if (top == "Trade") {
             Section("Open a position") {
+                if (state.mode == DeskMode.LIVE && !state.phoneEnabled) {
+                    Text("Live orders are sent by this phone. Set up your Bitget key under AutoBot → Phone-direct trading.", fontSize = 12.sp, color = Negative)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Toggle("Isolated", state.marginMode == "isolated", Modifier.weight(1f)) { state.chooseMargin("isolated") }
                     Toggle("Cross", state.marginMode == "crossed", Modifier.weight(1f)) { state.chooseMargin("crossed") }

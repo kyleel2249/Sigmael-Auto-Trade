@@ -1,6 +1,7 @@
 /** Saved auto-trade switch set from the trade page. It overrides the autopilot variables; every existing risk gate still applies. */
 import { bitgetCreds } from "../bitget/api.ts";
 import { TRADING_SYMBOLS } from "../agents/portfolio-config.ts";
+import { serverExecutionOff } from "../server-execution.ts";
 
 export const CONTROL_KEY = "autotrade:control";
 export type Style = "scalping" | "day_trading";
@@ -49,6 +50,7 @@ export async function scheduledAutopilotEnv<T extends Record<string, any>>(env: 
 export function liveBlockers(env: any): string[] {
   return [
     env.ETI_KILL_SWITCH === "true" && "kill switch on",
+    serverExecutionOff(env) && "server execution is off (live trades run from the Android app)",
     env.ETI_BITGET_LIVE_ENABLED !== "true" && "ETI_BITGET_LIVE_ENABLED is not true",
     env.ETI_BITGET_EGRESS_VERIFIED !== "true" && "ETI_BITGET_EGRESS_VERIFIED is not true",
     !bitgetCreds(env).complete && "Bitget API credentials missing",
