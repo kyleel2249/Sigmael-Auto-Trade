@@ -130,7 +130,8 @@ export default {
     if (path === "/agent-floor.js") return asset(AGENT_FLOOR_JS, "application/javascript");
     if (path === "/agent-floor.css") return asset(AGENT_FLOOR_CSS, "text/css");
     const response: Response = await main.fetch(request, env);
-    const desk = path === "/terminal", floor = desk || ["/", "/pro", "/agents", "/agents/"].includes(path);
+    // The Android Market tab shows the terminal alone: its command centre, order desk and alerts are native there.
+    const desk = path === "/terminal" && url.searchParams.get("view") !== "market", floor = desk || ["/", "/pro", "/agents", "/agents/"].includes(path);
     if (!floor || !/^text\/html/i.test(response.headers.get("content-type") || "")) return response;
     const styles = '<link rel="stylesheet" href="/agent-floor.css">' + (desk ? '<link rel="stylesheet" href="/trade-desk.css"><link rel="stylesheet" href="/command.css">' : "");
     const scripts = '<script src="/agent-floor.js" defer></script>' + (desk ? '<script src="/trade-desk.js"></script><script src="/command.js"></script><script src="/notifications.js"></script>' : "");

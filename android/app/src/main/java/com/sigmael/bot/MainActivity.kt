@@ -118,6 +118,8 @@ class MainActivity : ComponentActivity() {
 
 private val workerApi = WorkerApiClient()
 
+private val portfolioLabels = mapOf("XAUUSDT" to "GOLD", "GBPUSDUSDT" to "GBP", "EURUSDUSDT" to "EUR")
+
 private enum class TradeTab(val label: String) {
     POSITIONS("Positions"), ORDERS("Orders"), BOTS("Bots"), LOGS("Logs");
     val wire = label.lowercase()
@@ -140,7 +142,11 @@ private fun SigmaelApp() {
     val context = LocalContext.current
 
     val tradeDesk = remember { TradeDeskState(context, scope) }
-    LaunchedEffect(tradeDesk.active) { selectedSymbol = tradeDesk.active }
+    // The market the Pro Terminal is showing; it can be one outside the three portfolios.
+    var terminalSymbol by rememberSaveable { mutableStateOf(selectedSymbol) }
+    var terminalReload by remember { mutableStateOf(0) }
+    var marketPage by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(tradeDesk.active) { selectedSymbol = tradeDesk.active; terminalSymbol = tradeDesk.active }
     val alerts = remember { AlertsState(context) }
     var showAlerts by rememberSaveable { mutableStateOf(false) }
 
@@ -204,7 +210,7 @@ private fun SigmaelApp() {
     )) {
         Scaffold(
             containerColor = Ink,
-            topBar = { NativeTopBar(connection, onRefresh = { refresh(selectedSymbol) }, updateLabel = updateLabel, onUpdate = { startUpdate() }, unread = alerts.unread, onAlerts = { showAlerts = true }) },
+            topBar = { NativeTopBar(connection, onRefresh = { refresh(selectedSymbol); terminalReload++ }, updateLabel = updateLabel, onUpdate = { startUpdate() }, unread = alerts.unread, onAlerts = { showAlerts = true }) },
             bottomBar = {
                 // Hidden while typing so the keyboard does not push the buttons over the fields.
                 if (!keyboardOpen) BottomBar(Destination.entries.map { NavButton(it.label, it.icon) }, selected.ordinal) { selected = Destination.entries[it] }
@@ -214,7 +220,28 @@ private fun SigmaelApp() {
             val page = Modifier.fillMaxSize().padding(padding).then(if (keyboardOpen) Modifier.imePadding() else Modifier)
             androidx.compose.runtime.key(selected) {
                 when (selected) {
-                    Destination.MARKET -> ScrollPage(page) { HomeScreen(connection, checking, dashboard, selectedSymbol, onSelectPortfolio = { symbol -> selectedSymbol = symbol; tradeDesk.select(symbol) }) }
+                    Destination.MARKET -> Column(page) {
+                        Sections(listOf("Pro Terminal", "Overview"), marketPage) { marketPage = it }
+                        if (marketPage == 0) {
+                            MarketTerminal(
+                                Modifier.fillMaxWidth().weight(1f), terminalSymbol, terminalReload,
+                                onSymbol = { symbol ->
+                                    terminalSymbol = symbol
+                                    if (symbol in portfolioLabels) selectedSymbol = symbol
+                                },
+                                onTrade = {
+                                    if (terminalSymbol in portfolioLabels) tradeDesk.select(terminalSymbol)
+                                    tradeTab = TradeTab.ORDERS
+                                    newOrder = true
+                                    selected = Destination.TRADE
+                                },
+                            )
+                        } else {
+                            ScrollPage(Modifier.fillMaxWidth().weight(1f)) {
+                                HomeScreen(connection, checking, dashboard, selectedSymbol, onSelectPortfolio = { symbol -> selectedSymbol = symbol; terminalSymbol = symbol; tradeDesk.select(symbol) })
+                            }
+                        }
+                    }
                     Destination.TRADE -> Column(page) {
                         TradeTabs(tradeTab) { tradeTab = it }
                         if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
@@ -269,6 +296,25 @@ private fun SigmaelApp() {
 @Composable
 private fun ScrollPage(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp), content = content)
+}
+
+/** The website's Professional Trading Terminal, with the native order ticket one tap away. */
+@Composable
+private fun MarketTerminal(modifier: Modifier, symbol: String, reload: Int, onSymbol: (String) -> Unit, onTrade: () -> Unit) {
+    Column(modifier) {
+        val label = portfolioLabels[symbol]
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (label != null) "$label · $symbol" else "$symbol · chart only", Modifier.weight(1f), color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = onTrade) {
+                Text(if (label != null) "Trade $label" else "Order ticket", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        // Fixed until a reload, so choosing a market inside the page does not restart it.
+        val start = remember(reload) { symbol }
+        androidx.compose.runtime.key(reload) {
+            CommandCentre(Modifier.fillMaxWidth().weight(1f), "/terminal?view=market&symbol=$start", onSymbol = onSymbol)
+        }
+    }
 }
 
 /** A page of the website; a new path gets a new WebView. */
