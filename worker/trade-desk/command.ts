@@ -1,3 +1,4 @@
+import { bitgetWriteBlocked, SERVER_EXECUTION_OFF_MESSAGE } from "../server-execution.ts";
 import { agentSchedule, MONITOR_HEARTBEAT } from "../agents/schedule.ts";
 import { tpslConfig } from "./tpsl.ts";
 import { recentTpslActions } from "./tpsl-live.ts";
@@ -134,6 +135,7 @@ export async function liveBook(env: any) {
 }
 
 async function send(env: any, path: string, payload: Record<string, unknown>): Promise<Response> {
+  if (bitgetWriteBlocked(env, path, payload)) return reply({ error: "server_execution_off", message: SERVER_EXECUTION_OFF_MESSAGE }, 423);
   let shape = (d: any) => d;
   const c = bitgetCreds(env);
   if (!c.complete) return reply({ error: "credentials_missing", message: "Bitget credentials are missing." }, 503);

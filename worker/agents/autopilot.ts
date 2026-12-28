@@ -4,6 +4,7 @@
  * Demo mode uses the credential-free internal futures simulator for both long and short agents.
  * Live orders require all Worker, account, exchange, audit and kill-switch gates.
  */
+import { serverExecutionOff } from "../server-execution.ts";
 import { internalRequest } from "../auth/internal.ts";
 import { demoPositions, demoState } from "../demo-simulator.ts";
 import { ensureInit } from "../portfolio/engine.ts";
@@ -171,6 +172,8 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const disabled = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", ...mode, tradingStyle: style };
   if (!disabled.enabled) return skippedResult(env, disabled, "autopilot_disabled", now);
   if (env.ETI_KILL_SWITCH === "true") return skippedResult(env, disabled, "kill_switch_active", now);
+  // Only the phone plan (which sends nothing) may analyse for live while server execution is off.
+  if (liveMode && !phone && serverExecutionOff(env)) return skippedResult(env, disabled, "server_execution_off", now);
   if (style === "scalping" && now % 900_000 < 60_000) return skippedResult(env, disabled, "intraday_cycle_reserved_slot", now);
   if (!env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "audit_log_missing", now);
   if (exchangeMode && !phone && !env.ETI_AGENT_DB) return skippedResult(env, disabled, "agent_audit_database_missing", now);

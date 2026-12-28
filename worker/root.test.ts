@@ -6,9 +6,11 @@ import { liveBlockers } from "./trade-desk/control.ts";
 
 const creds = { BITGET_API_KEY: "k", BITGET_API_SECRET: "s", BITGET_API_PASSPHRASE: "p" };
 
-test("live execution is open by default once the secrets exist, and can still be closed", () => {
-  assert.deepEqual(liveBlockers(withDefaultVars({ ...creds })), []);
-  assert.equal(liveBlockers(withDefaultVars({ ...creds, ETI_BITGET_LIVE_ENABLED: "false" })).length, 1);
+test("server execution is off by default; when restored, the live flag can still close it", () => {
+  assert.deepEqual(liveBlockers(withDefaultVars({ ...creds })), ["server execution is off (live trades run from the Android app)"]);
+  const server = { ...creds, ETI_SERVER_EXECUTION: "true" };
+  assert.deepEqual(liveBlockers(withDefaultVars(server)), []);
+  assert.equal(liveBlockers(withDefaultVars({ ...server, ETI_BITGET_LIVE_ENABLED: "false" })).length, 1);
 });
 
 test("the connection report names a futures failure and ignores a spot-only one", async () => {

@@ -1,4 +1,5 @@
 import { phonePlan } from "./phone/plan.ts";
+import { serverExecutionOff } from "./server-execution.ts";
 import { handleDemo, marketPrice, sweepDemoPositions } from "./demo-simulator.ts";
 import { agentSchedule } from "./agents/schedule.ts";
 /** Worker entrypoint: wraps main.ts with the trade desk (order entry + auto-trade control) without changing existing layers. */
@@ -46,7 +47,7 @@ async function autotrade(request: Request, env: any): Promise<Response> {
     let last: unknown = null;
     try { last = JSON.parse((await kv?.get("agent-autopilot:last")) || "null"); } catch { last = null; }
     // Without a saved selection the schedule does not trade, so report it as off.
-    return reply({ schedule: agentSchedule(e), control, source: control ? "trade_desk" : "worker_defaults", enabled: control?.enabled === true, mode: eff.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live" ? "live" : "demo", liveBlockers: liveBlockers(e), last });
+    return reply({ schedule: agentSchedule(e), control, source: control ? "trade_desk" : "worker_defaults", enabled: control?.enabled === true && !(control.mode === "live" && serverExecutionOff(e)), mode: eff.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live" ? "live" : "demo", liveBlockers: liveBlockers(e), last });
   }
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   const auth = await authenticate(request, e), operator = isOperator(auth) || auth.open === true;

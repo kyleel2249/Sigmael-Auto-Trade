@@ -520,7 +520,7 @@ jobs:
                 const cycleAt=last&&typeof last.at==="string"?Date.parse(last.at):NaN;
                 const dispatchCron=dispatch&&["* * * * *","*/15 * * * *"].includes(dispatch.cron);
                 const dispatched=dispatch&&dispatchCron&&Number.isFinite(dispatchAt)&&dispatchAt>=deployedAt&&dispatch.status==="completed"&&typeof dispatch.liveOrdersAllowed==="boolean";
-                const gateSkip=last&&(["bitget_live_gates_not_ready","kill_switch_active"].includes(last.skipped)||String(last.skipped||"").startsWith("bitget_account_state_unavailable"));
+                const gateSkip=last&&(["bitget_live_gates_not_ready","kill_switch_active","server_execution_off"].includes(last.skipped)||String(last.skipped||"").startsWith("bitget_account_state_unavailable"));
                 // Manual schedule (the default): agents never run from cron, so the proof of a live Cron Trigger is the monitor heartbeat.
                 if(scheduler.mode==="manual"){
                   const beat=Date.parse((x.lastMonitor||{}).at);

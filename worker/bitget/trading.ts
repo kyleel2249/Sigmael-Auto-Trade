@@ -1,4 +1,5 @@
 import { blockingUnknown } from "../trade-desk/unknown.ts";
+import { bitgetWriteBlocked, serverExecutionOff, SERVER_EXECUTION_OFF_MESSAGE } from "../server-execution.ts";
 /**
  * Explicitly confirmed Bitget live order adapter (Classic V2 account endpoints).
  * This module never handles transfers or withdrawals. All orders require master ETI auth,
@@ -28,6 +29,7 @@ export interface BitgetLiveDeps { fetchImpl?: typeof fetch; now?:()=>number }
 type Sent = { ok:true; data:any } | { ok:false; definite:boolean; status:number; data:any };
 export async function bitgetPost(env:BitgetLiveEnv,path:string,payload:Record<string,unknown>,deps:BitgetLiveDeps):Promise<Sent>{
   const c=bitgetCreds(env as any); if(!c.complete) return {ok:false,definite:true,status:503,data:{code:"credentials_missing",missing:c.missing}};
+  if(bitgetWriteBlocked(env,path,payload)) return {ok:false,definite:true,status:423,data:{code:"server_execution_off",message:SERVER_EXECUTION_OFF_MESSAGE}};
   let shape=(d:any)=>d;
   if(isUta(env)){
     try{
@@ -70,6 +72,7 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
   const source=body?.executionSource;
   const maxQty=num(env.ETI_MAX_ORDER_QUANTITY??"100");
   if(env.ETI_KILL_SWITCH==="true")return response({ok:false,error:"execution_disabled",broker_contacted:false},423);
+  if(!demo&&!closeOnly&&serverExecutionOff(env))return response({ok:false,error:"server_execution_off",broker_contacted:false,message:SERVER_EXECUTION_OFF_MESSAGE},423);
   if(demo ? env.ETI_BITGET_DEMO_ENABLED!=="true" : env.ETI_BITGET_LIVE_ENABLED!=="true")return response({ok:false,error:demo?"bitget_demo_disabled":"bitget_live_disabled",broker_contacted:false,message:demo?"Configure dedicated Bitget Demo API credentials and enable the Demo adapter.":"Bitget live trading is disabled."},423);
   if(demo ? env.ETI_BITGET_DEMO_EGRESS_VERIFIED!=="true" : env.ETI_BITGET_EGRESS_VERIFIED!=="true")return response({ok:false,error:demo?"bitget_demo_egress_unverified":"bitget_worker_egress_unverified",broker_contacted:false,message:"Private API connectivity for this Bitget environment has not been verified. No order was sent."},423);
   if(!kv)return response({ok:false,error:"audit_log_not_configured",broker_contacted:false},503);
