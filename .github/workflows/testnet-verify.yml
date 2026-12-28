@@ -6,11 +6,12 @@ on:
     inputs:
       symbol: { description: "Spot symbol", default: "BTCUSDT" }
       notional: { description: "Approximate order size in USDT (test funds)", default: "30" }
+      runner: { description: "Runner label. Binance refuses GitHub-hosted runners (US); use a self-hosted runner where Binance is available", default: "ubuntu-latest" }
 permissions: { contents: read }
 concurrency: { group: testnet-verify, cancel-in-progress: false }
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -20,6 +21,14 @@ jobs:
         run: pip install -r requirements.txt
       - name: Self-test against the in-repo fake venue (no network, no keys)
         run: python scripts/testnet_verify.py --selftest
+      - name: Check that Binance accepts this runner's location
+        run: |
+          code="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 20 https://testnet.binance.vision/api/v3/ping || true)"
+          if [ "$code" = "451" ]; then
+            echo "::error::Binance testnet refuses this runner's location (HTTP 451). Nothing was verified. Run this workflow with a self-hosted runner in a location where Binance is available."
+            exit 1
+          fi
+          echo "Binance testnet ping: HTTP $code"
       - name: Real testnet run
         env:
           BINANCE_TESTNET_API_KEY: ${{ secrets.BINANCE_TESTNET_API_KEY }}

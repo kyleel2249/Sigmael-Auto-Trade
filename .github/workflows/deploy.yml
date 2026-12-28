@@ -25,7 +25,8 @@ on:
 
 concurrency:
   group: eti-cloudflare-deploy
-  cancel-in-progress: true
+  # Never cancel a running deploy: it applies D1 migrations and uploads secrets, and must finish.
+  cancel-in-progress: false
 
 jobs:
   deploy:
