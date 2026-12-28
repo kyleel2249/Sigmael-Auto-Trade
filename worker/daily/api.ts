@@ -54,7 +54,7 @@ export async function handleDailyReport(req: Request, env: DailyEnv, deps: Daily
     return json({ engine: "ETI Daily Intelligence Report", title: "ETI GLOBAL MARKET INTELLIGENCE", tradingDay: tradingDayInfo(now),
       inputs: {
         crypto: "connected (Binance/Bybit/OKX public APIs)",
-        forex_and_gold: sourceFor("forex", env) ? "connected (operator FX adapter)" : "not connected: set ETI_FX_CANDLES_URL (and ETI_FX_QUOTE_URL); EUR/USD and XAU/USD report schedule and calendar conditions only",
+        forex_and_gold: "connected (Bitget USDT futures)",
         equities: sourceFor("equities", env) ? "connected (Alpaca Market Data, IEX feed)" : "not connected: set ALPACA_API_KEY and ALPACA_SECRET_KEY; no stock can be selected",
         economicCalendar: ev ? { status: ev.status, events: ev.events.length, sources: ev.sources, error: ev.error ?? null } : { status: "error" },
         storage: env.ETI_EXECUTION_LOG ? "D1-backed report storage available: generated reports are kept 14 days" : "D1 portfolio database unavailable: reports are generated on demand and not stored",

@@ -65,10 +65,7 @@ ETI_EXECUTION_API_TOKEN=
 # Economic calendar (HTTPS JSON feed and/or inline JSON). Without one, announcements are reported as UNVERIFIED and the verdict is capped.
 # ETI_EVENT_FEED_URL=
 # ETI_EVENT_FEED_TOKEN=
-# EUR/USD and XAU/USD price data: an HTTPS candle endpoint you are licensed to use; {symbol}, {interval}, {limit} are substituted. Without it those assets show N/A.
-# ETI_FX_CANDLES_URL=
-# ETI_FX_QUOTE_URL=
-# ETI_FX_DATA_TOKEN=
+# EUR/USD, GBP/USD and XAU/USD price data comes from Bitget public futures data; no setting is needed.
 # Stock watchlist for the "selected stock" row (US tickers, max 5; needs the ALPACA_* keys above)
 ETI_DAILY_STOCKS=AAPL,MSFT,NVDA
 # Upstream request budget per generation (10-900, default 44: Workers Free allows 50 per invocation)

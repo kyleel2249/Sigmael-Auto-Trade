@@ -208,7 +208,7 @@ test("reports are stored in KV, served by date, and the scheduler generates once
 test("status endpoint reports which inputs are connected without needing live data", async () => {
   const res = await handleDailyReport(req("/api/daily-report/status"), {} as any, { now: () => NOW }), b: any = await res.json();
   assert.equal(res.status, 200); assert.equal(b.submitsOrders, false);
-  assert.match(b.inputs.forex_and_gold, /not connected/); assert.match(b.inputs.equities, /not connected/); assert.match(b.inputs.storage, /D1 portfolio database unavailable/);
+  assert.match(b.inputs.forex_and_gold, /Bitget/); assert.match(b.inputs.equities, /not connected/); assert.match(b.inputs.storage, /D1 portfolio database unavailable/);
   assert.equal(b.limits.subrequestBudget, 44); assert.deepEqual(b.limits.watchlist, ["XAUUSD", "GBPUSD", "EURUSD"]);
 });
 

@@ -426,7 +426,12 @@ function record(a: Attempt) {
 
 export function providerOrder(_env: MarketEnv, preferred?: string | null): ProviderId[] {
   if (["bitget","bitget_mix","binance","binance_usdm","okx","bybit"].includes(String(preferred))) return [preferred as ProviderId];
-  return ["bybit"];
+  return ["bitget_mix"];
+}
+
+/** Agents read Bitget only, whatever venue a caller names. */
+export function agentProviderOrder(market?: string | null): ProviderId[] {
+  return [market === "spot" ? "bitget" : "bitget_mix"];
 }
 
 interface RawResult { status: number | null; text: string; latencyMs: number; errorClass: string | null; headers?: Headers }

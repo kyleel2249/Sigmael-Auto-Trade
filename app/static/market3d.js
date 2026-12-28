@@ -7,11 +7,10 @@
   var el = function (id) { return document.getElementById(id); };
   var INTERVAL_MS = { '1m': 6e4, '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1d': 864e5 };
   var LIMIT = 60, REFRESH_MS = 30000;
-  var LABEL = { bybit: 'Bybit', bitget: 'Bitget', binance: 'Binance', okx: 'OKX', alpaca: 'Alpaca', oanda: 'OANDA', twelvedata: 'Twelve Data' };
-  var DEFAULT_SYMBOL = { bybit: 'XAUUSDT', bitget: 'XAUUSDT', binance: 'XAUUSDT', okx: 'XAUUSDT', alpaca: 'AAPL', oanda: 'EUR_USD', twelvedata: 'SAP:XETR' };
+  var LABEL = { bybit: 'Bybit', bitget: 'Bitget', binance: 'Binance', okx: 'OKX', alpaca: 'Alpaca', oanda: 'OANDA' };
+  var DEFAULT_SYMBOL = { bybit: 'XAUUSDT', bitget: 'XAUUSDT', binance: 'XAUUSDT', okx: 'XAUUSDT', alpaca: 'AAPL', oanda: 'EUR_USD' };
   var SYM_RE = {
-    bybit: /^[A-Z0-9]{3,20}$/, bitget: /^[A-Z0-9]{3,20}$/, binance: /^[A-Z0-9]{3,20}$/, okx: /^[A-Z0-9]{3,20}$/, alpaca: /^[A-Z0-9.\-]{1,12}$/, oanda: /^[A-Z0-9_]{3,20}$/,
-    twelvedata: /^([A-Z0-9.\-]{1,12}(:[A-Z0-9]{3,6})?|[A-Z]{3}\/[A-Z]{3})$/
+    bybit: /^[A-Z0-9]{3,20}$/, bitget: /^[A-Z0-9]{3,20}$/, binance: /^[A-Z0-9]{3,20}$/, okx: /^[A-Z0-9]{3,20}$/, alpaca: /^[A-Z0-9.\-]{1,12}$/, oanda: /^[A-Z0-9_]{3,20}$/
   };
   var CRYPTO = { bybit: 1, bitget: 1, binance: 1, okx: 1 };
   function unifiedVenue(v) { return ['bybit','bitget','binance','okx'].indexOf(v) >= 0; }
@@ -43,7 +42,7 @@
         items.filter(function (it) { return !unifiedVenue(prov) || (it.market === selectedMarket(prov, cat) && (prov !== 'bitget' || it.market !== 'futures' || it.productType === cat)); }).filter(function (it) { return unifiedVenue(prov) || prov !== 'bybit' || !it.market || it.market === cat; }).forEach(function (it) {
           var o = document.createElement('option'); o.value = it.symbol;
           var lab = it.name ? it.name : (it.base && it.quote ? it.base + '/' + it.quote : '');
-          o.label = (it.is_new ? 'NEW · ' : '') + lab + (it.exchange && prov === 'twelvedata' ? ' (' + it.exchange + ')' : '');
+          o.label = (it.is_new ? 'NEW · ' : '') + lab;
           dl.appendChild(o);
         });
         var src = (j.sources || {})[prov] || (j.sources || {})[cat] || {};

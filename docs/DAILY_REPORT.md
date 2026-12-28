@@ -22,8 +22,8 @@ Sections 1-16 follow the specified order: global market conditions, major econom
 | Asset | Source | Needs |
 |---|---|---|
 | BTC/USD | ETI Precision engine (hard risk gates) and Readiness engine on BTCUSDT spot (Binance/Bybit/OKX public APIs). USDT is a proxy for USD. | nothing |
-| EUR/USD | Readiness engine + signal engine on candles from the operator FX adapter | `ETI_FX_CANDLES_URL` (optional `ETI_FX_QUOTE_URL`, `ETI_FX_DATA_TOKEN`) |
-| XAU/USD | Same FX adapter asked for symbol `XAUUSD`; readiness is market level (forex schedule + USD calendar) | `ETI_FX_CANDLES_URL` |
+| EUR/USD | Readiness engine + signal engine on Bitget `EURUSDUSDT` candles | none |
+| XAU/USD | Bitget `XAUUSDT` candles; readiness is market level (forex schedule + USD calendar) | none |
 | Stock | Readiness engine + signal engine on Alpaca IEX candles; best of the watchlist | `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`; `ETI_DAILY_STOCKS` (default `AAPL,MSFT,NVDA`) |
 | Announcements | Operator-configured calendar | `ETI_EVENT_FEED_URL` and/or `ETI_EVENTS_JSON` |
 

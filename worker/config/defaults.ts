@@ -17,7 +17,6 @@ export const DEFAULT_VARS: Readonly<Record<string, string>> = Object.freeze({
   "ETI_PERP_FEE_MAKER_BPS": "2",
   "ETI_EDGE": "native",
   "ETI_EVENT_FEED_URL": "https://finnhub.io/api/v1/calendar/economic",
-  "ETI_FX_CANDLES_URL": "https://api.twelvedata.com/time_series",
   "ETI_KILL_SWITCH": "false",
   // Live entries are sent by the Android app, not the Worker. A dashboard variable "true" restores server entries.
   "ETI_SERVER_EXECUTION": "false",

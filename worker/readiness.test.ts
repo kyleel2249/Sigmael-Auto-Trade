@@ -6,7 +6,7 @@ import { eventHits, loadEvents, parseEvents, severityFor, type MarketEvent } fro
 import { assess, upcomingClosures, type AssessInput } from "./readiness/engine.ts";
 import { parseEvidence, summarizeEvidence } from "./readiness/evidence.ts";
 import { buildSnapshot, historyStats, quoteLiquidity, returnCorrelation, slippageBps } from "./readiness/snapshot.ts";
-import { alpacaSource, fxSource, parseCandleRows } from "./readiness/sources.ts";
+import { alpacaSource, fxSource } from "./readiness/sources.ts";
 import { rateAssetSession, buildReport } from "./readiness/report.ts";
 import { handleReadiness } from "./readiness/api.ts";
 import { handleExecution } from "./execution.ts";
@@ -246,11 +246,11 @@ test("forex endpoints: weekend avoid, tomorrow, specific hour and session scopes
   const se = await (await get("/api/readiness?market=forex&symbol=EURUSD&scope=session&session=london_ny_overlap")).json() as any; assert.equal(se.overall.scope, "session");
   assert.equal(se.sessions.find((s: any) => s.session === "london_ny_overlap").structuralFit, "primary");
 });
-test("per-session asset ratings are measured for crypto and structural-only for forex", async () => {
+test("per-session asset ratings are measured for crypto and measured for Bitget forex", async () => {
   const now = utc(2026, 11, 9, 9); Date.now = () => now as never; mockMarket(now);
   const c = await (await get("/api/readiness/sessions?market=crypto&symbols=XAUUSDT,ETHUSDT")).json() as any;
   assert.equal(c.sessions.length, 5); assert.equal(c.sessions[0].assets.length, 2); assert.ok(c.sessions[0].assets[0].condition); assert.match(c.disclaimer, /No session is assumed to be profitable/);
-  const f = await (await get("/api/readiness/sessions?market=forex")).json() as any; assert.equal(f.sessions[0].assets[0].basis, "structural_schedule_not_measured"); assert.match(f.sessions[0].note, /not measured/);
+  const f = await (await get("/api/readiness/sessions?market=forex")).json() as any; assert.deepEqual(f.sessions[0].assets.map((a: any) => a.symbol), ["GBPUSD", "EURUSD"]); assert.ok(f.sessions[0].assets[0].condition); assert.match(f.sessions[0].note, /measured relative/); assert.deepEqual(f.failures, {});
   assert.equal((await get("/api/readiness/sessions?market=equities")).status, 400);
 });
 test("buildReport renders the required plain-text layout", () => {
@@ -281,12 +281,10 @@ function mockAlpaca(now: number) {
   }) as unknown as typeof fetch;
   return seen;
 }
-test("price-source adapters parse strictly, authenticate, and refuse non-https FX endpoints", async () => {
-  assert.equal(alpacaSource({}), null); assert.equal(fxSource({}), null); assert.equal(fxSource({ ETI_FX_CANDLES_URL: "http://x.example/{symbol}" }), null);
+test("price-source parse strictly and authenticate; forex and gold come from Bitget", async () => {
+  assert.equal(alpacaSource({}), null); assert.equal(fxSource({}).name, "bitget-usdt-futures");
+  await assert.rejects(() => fxSource({}).candles("USDJPY", "1h", 10), /no Bitget contract/);
   const t = utc(2026, 11, 9, 9);
-  assert.deepEqual(parseCandleRows([[t, 1, 2, 0.5, 1.5]])[0], [t, 1, 2, 0.5, 1.5, 0]); // missing volume stays 0 = unknown, never invented
-  assert.equal(parseCandleRows({ candles: [{ datetime: new Date(t).toISOString(), open: "1", high: "2", low: "0.5", close: "1.5", tick_volume: 7 }] })[0][5], 7);
-  assert.throws(() => parseCandleRows([{ time: t, open: 1 }])); assert.throws(() => parseCandleRows({}));
   const seen = mockAlpaca(t), a = alpacaSource({ ALPACA_API_KEY: "KEY123", ALPACA_SECRET_KEY: "SECRET456" }, fetch, t)!;
   const rows = await a.candles("AAPL", "1h", 120); assert.equal(rows.length, 120); assert.ok(rows[0][0] < rows.at(-1)![0]); // re-sorted ascending
   assert.match(seen[0].url, /sort=desc/); assert.match(seen[0].url, /feed=iex/); assert.equal(seen[0].headers["APCA-API-KEY-ID"], "KEY123");
@@ -311,26 +309,24 @@ test("equities with Alpaca data: live conditions, quote-only spread, no key leak
   Date.now = () => utc(2026, 11, 8, 15) as never; mockAlpaca(utc(2026, 11, 8, 15)); // Sunday
   assert.equal(((await (await get("/api/readiness?market=equities&symbol=AAPL", env)).json()) as any).overall.status, "AVOID_TRADING");
 });
-test("forex with an operator feed: volume-less candles are not anomalies, spread needs a quote, token never leaks", async () => {
-  const now = utc(2026, 11, 9, 9, 30); Date.now = () => now as never; let auth = "";
+test("forex reads Bitget futures: live candles and spread, and no other host is priced", async () => {
+  const now = utc(2026, 11, 9, 9, 30); Date.now = () => now as never; const priced: URL[] = [];
   const last = series(1000, { drift: 0.0002, noise: 0.0004, start: 1.1, seed: 9, stepMs: HOUR, end: Math.floor(now / HOUR) * HOUR - HOUR }).at(-1)![4];
-  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
-    const u = new URL(String((input as Request).url ?? input)); auth = String((init?.headers as Record<string, string>)?.authorization);
-    if (u.pathname === "/candles") { const step = INTERVAL_SECONDS[u.searchParams.get("tf")!] * 1000, n = Number(u.searchParams.get("n")); const rows = series(n, { drift: 0.0002, noise: 0.0004, start: 1.1, seed: 9, stepMs: step, end: Math.floor(now / step) * step - step }); return new Response(JSON.stringify({ values: rows.map(r => ({ time: new Date(r[0]).toISOString(), open: r[1], high: r[2], low: r[3], close: r[4] })) }), { status: 200 }); }
-    if (u.pathname === "/quote") return new Response(JSON.stringify({ bid: last - 0.00003, ask: last + 0.00003, time: new Date(now - 2000).toISOString() }), { status: 200 });
-    return new Response("{}", { status: 404 });
+  globalThis.fetch = (async (input: unknown) => {
+    const u = new URL(String((input as Request).url ?? input));
+    if (!u.hostname.endsWith(".bitget.com")) return new Response("{}", { status: 404 });
+    priced.push(u);
+    if (u.pathname.endsWith("/candles")) {
+      const iv = u.searchParams.get("interval")!.toLowerCase(), step = INTERVAL_SECONDS[iv] * 1000;
+      const rows = series(Number(u.searchParams.get("limit")), { drift: 0.0002, noise: 0.0004, start: 1.1, seed: 9, stepMs: step, end: Math.floor(now / step) * step - step });
+      return new Response(JSON.stringify({ code: "00000", data: rows.map(r => [...r.slice(0, 5), r[5], 1].map(String)) }));
+    }
+    return new Response(JSON.stringify({ code: "00000", data: [{ lastPrice: String(last), price24hPcnt: "0", highPrice24h: String(last), lowPrice24h: String(last), volume24h: "1", turnover24h: "1", bid1Price: String(last - 0.00003), ask1Price: String(last + 0.00003), ts: String(now - 2000) }] }));
   }) as unknown as typeof fetch;
-  const base = { ETI_EVENTS_JSON: "[]", ETI_FX_CANDLES_URL: "https://fx.example/candles?pair={symbol}&tf={interval}&n={limit}", ETI_FX_DATA_TOKEN: "FXTOKEN789" };
-  const quoted = { ...base, ETI_FX_QUOTE_URL: "https://fx.example/quote?pair={symbol}" };
-  const res = await get("/api/readiness?market=forex&symbol=EURUSD", quoted), body = await res.text(), d = JSON.parse(body), f = (id: number) => d.overall.factors.find((x: any) => x.id === id);
-  assert.equal(auth, "Bearer FXTOKEN789"); assert.ok(!body.includes("FXTOKEN789")); assert.equal(d.dataQuality.priceData, "ok"); assert.equal(d.overall.liveConditionsApplied, true);
-  assert.notEqual(f(2).rating, "severe"); // flat zero volume must not be read as an abnormal market
-  assert.equal(f(3).rating, "not_evaluated"); assert.match(f(10).headline, /Spread/); assert.equal(f(10).rating, "supportive"); assert.equal(d.history === undefined, true);
-  const noQuote = await (await get("/api/readiness?market=forex&symbol=EURUSD", base)).json() as any;
-  assert.equal(noQuote.overall.factors.find((x: any) => x.id === 10).rating, "not_evaluated"); assert.ok(["UNCERTAIN", "HIGH_RISK", "AVOID_TRADING"].includes(noQuote.overall.status)); assert.ok(noQuote.overall.caps.some((c: string) => /spread/i.test(c)));
-  const sessions = await (await get("/api/readiness/sessions?market=forex&symbols=EURUSD", base)).json() as any;
-  assert.equal(sessions.sessions[0].assets[0].condition, "insufficient_data"); assert.match(sessions.sessions[0].assets[0].reasons[0], /no volume/);
-  const st = await (await get("/api/readiness/status", quoted)).json() as any; assert.match(st.markets.forex.priceData, /connected/);
+  const d = await (await get("/api/readiness?market=forex&symbol=EURUSD", { ETI_EVENTS_JSON: "[]" })).json() as any, f = (id: number) => d.overall.factors.find((x: any) => x.id === id);
+  assert.equal(d.dataQuality.priceData, "ok"); assert.equal(d.overall.liveConditionsApplied, true); assert.match(f(10).headline, /Spread/);
+  assert.ok(priced.length > 0 && priced.every(u => u.searchParams.get("symbol") === "EURUSDUSDT" && u.searchParams.get("category") === "USDT-FUTURES"));
+  const st = await (await get("/api/readiness/status", { ETI_EVENTS_JSON: "[]" })).json() as any; assert.match(st.markets.forex.priceData, /Bitget/);
 });
 test("stale candles are never treated as live conditions", () => {
   const now = utc(2026, 11, 9, 9, 30), h = hourlyHistory(now); // last candle ~9.5 h old

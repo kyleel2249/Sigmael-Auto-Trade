@@ -1,22 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseBatch, spotCandles, resetSpotCache } from "./spot.ts";
+import { spotCandles, resetSpotCache } from "./spot.ts";
 
-const body = { "EUR/USD": { values: [{ datetime: "2026-12-24 10:15:00", open: "1.1", high: "1.2", low: "1.0", close: "1.15" }, { datetime: "2026-12-24 10:00:00", open: "1", high: "1", low: "1", close: "1" }] }, "XAU/USD": { status: "error", message: "plan does not include this symbol" } };
+const rows = [["1798452900000", "2", "3", "1", "2.5", "10", "25"], ["1798452000000", "1", "2", "0.5", "1.5", "9", "13"]];
 
-test("spot candles are sorted oldest first and errors are per symbol", () => {
-  const reply = parseBatch(body);
-  assert.equal(reply.bars.EURUSDUSDT.length, 2);
-  assert.ok(reply.bars.EURUSDUSDT[0][0] < reply.bars.EURUSDUSDT[1][0]);
-  assert.match(reply.errors.XAUUSDT, /plan/);
+test("analyst candles come only from Bitget, sorted oldest first, and are cached", async () => {
+  resetSpotCache();
+  const seen: URL[] = [];
+  const fetcher = (async (input: unknown) => { seen.push(new URL(String((input as Request).url ?? input))); return new Response(JSON.stringify({ code: "00000", data: rows })); }) as typeof fetch;
+  const reply = await spotCandles({}, fetcher, 1000);
+  await spotCandles({}, fetcher, 2000);
+  assert.equal(seen.length, 3);
+  assert.ok(seen.every((u) => u.hostname.endsWith(".bitget.com") && u.searchParams.get("category") === "USDT-FUTURES"));
+  assert.deepEqual(Object.keys(reply.bars).sort(), ["EURUSDUSDT", "GBPUSDUSDT", "XAUUSDT"]);
+  assert.ok(reply.bars.XAUUSDT[0][0] < reply.bars.XAUUSDT[1][0]);
 });
 
-test("spot candles need a key and are cached", async () => {
+test("a Bitget failure is reported per symbol and never filled in", async () => {
   resetSpotCache();
-  await assert.rejects(spotCandles(undefined), /TWELVEDATA_API_KEY/);
-  let calls = 0;
-  const fetcher = (async () => { calls++; return new Response(JSON.stringify(body)); }) as typeof fetch;
-  await spotCandles("k", fetcher, 1000);
-  await spotCandles("k", fetcher, 2000);
-  assert.equal(calls, 1);
+  const reply = await spotCandles({}, (async () => new Response("{}", { status: 500 })) as typeof fetch, 1000);
+  assert.deepEqual(reply.bars, {});
+  assert.equal(Object.keys(reply.errors).length, 3);
 });

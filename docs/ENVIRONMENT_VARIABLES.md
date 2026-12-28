@@ -95,9 +95,6 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_FUTURES_ENABLED` | legacy | Does not enable new entries; the legacy Binance testnet gateway is close-only. |
 | `ETI_FUTURES_MAX_LEVERAGE` | legacy | Retained for legacy futures status/analysis; no new testnet entries are permitted. |
 | `ETI_FUTURES_MAX_NOTIONAL_USD` | legacy | Retained for legacy futures status/analysis; reduce-only closes do not depend on entry caps. |
-| `ETI_FX_CANDLES_URL` | config | Operator FX candle adapter URL. |
-| `ETI_FX_DATA_TOKEN` | secret | Token for the FX adapters. |
-| `ETI_FX_QUOTE_URL` | config | Operator FX quote adapter URL. |
 | `ETI_IDENTITY_ISSUER` | config | Issuer name for identity tokens. |
 | `ETI_IDENTITY_KEY` | secret | AES-256-GCM key sealing identity data and backups. |
 | `ETI_IDENTITY_KEY_PREVIOUS` | secret | Previous identity key, accepted during rotation. |
@@ -234,4 +231,3 @@ TPSL is the only stop. It arms only in profit, past breakeven plus charges. No s
 
 ## Specialist analysts
 
-- `TWELVEDATA_API_KEY` (secret, private): Twelve Data key for the Oracle and Meridian analysts, served by `GET /api/analysts/spot`. Set with `npx wrangler secret put TWELVEDATA_API_KEY`. The deploy workflow also accepts the GitHub secret name `TWELVE_DATA_API`. Without it both analysts show no data.

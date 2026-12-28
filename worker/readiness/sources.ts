@@ -1,11 +1,10 @@
-// Price-data sources for markets the public crypto APIs do not cover. Both are optional, read-only and configured by the operator;
-// when neither is configured the engine reports "no price feed" and caps the verdict. ETI never fabricates quotes or candles.
+// Price-data sources for markets outside the crypto set. Read-only; ETI never fabricates quotes or candles.
 //   * US equities/ETFs: Alpaca Market Data v2 (uses the existing ALPACA_API_KEY / ALPACA_SECRET_KEY Worker secrets, IEX feed).
-//   * Forex: a generic HTTPS JSON adapter pointed at a candle/quote provider the operator is licensed to use (ETI_FX_*).
-import { validateKlines, type Kline } from "../market.ts";
+//   * Forex and gold: Bitget USDT-futures public data. No key and no other provider.
+import { createMarketFetcher, getMarketData, validateKlines, type Kline, type MarketEnv, type Ticker } from "../market.ts";
 import type { Timeframe } from "../algo/timeframes.ts";
 
-export interface SourceEnv { ALPACA_API_KEY?: string; ALPACA_SECRET_KEY?: string; ETI_FX_CANDLES_URL?: string; ETI_FX_QUOTE_URL?: string; ETI_FX_DATA_TOKEN?: string }
+export interface SourceEnv extends MarketEnv { ALPACA_API_KEY?: string; ALPACA_SECRET_KEY?: string }
 export interface Quote { bid: number; ask: number; time: number | null }
 export interface PriceSource { name: string; candles(symbol: string, tf: Timeframe, limit: number): Promise<Kline[]>; quote(symbol: string): Promise<Quote | null> }
 type FetchLike = typeof fetch;
@@ -47,30 +46,18 @@ export function alpacaSource(env: SourceEnv, f: FetchLike = fetch, now = Date.no
   };
 }
 
-// ---------------------------------------------------------------- generic forex adapter
-/** Accepts an array of rows, or an object holding one under candles|data|values|bars. A row is [t,o,h,l,c,(v)] or {t|time|datetime, o|open, h|high, l|low, c|close, v|volume}. Missing volume becomes 0 ("unknown"). */
-export function parseCandleRows(raw: unknown): Kline[] {
-  const rows = Array.isArray(raw) ? raw : (["candles", "data", "values", "bars"].map(k => (raw as Record<string, unknown>)?.[k]).find(Array.isArray) as unknown[] | undefined);
-  if (!rows?.length) throw new Error("no candle rows in provider payload");
-  return rows.map(r => {
-    if (Array.isArray(r)) return [toMs(r[0]), num(r[1]), num(r[2]), num(r[3]), num(r[4]), r[5] === undefined || r[5] === null ? 0 : num(r[5])] as Kline;
-    const o = r as Record<string, unknown>, pick = (...k: string[]) => { const key = k.find(x => o[x] !== undefined && o[x] !== null); if (!key) throw new Error("candle row is missing a field"); return o[key]; };
-    const vk = ["v", "volume", "tick_volume"].find(k => o[k] !== undefined && o[k] !== null);
-    return [toMs(pick("t", "time", "datetime", "timestamp")), num(pick("o", "open")), num(pick("h", "high")), num(pick("l", "low")), num(pick("c", "close")), vk ? num(o[vk]) : 0] as Kline;
-  });
-}
-const fill = (tpl: string, vars: Record<string, string>) => tpl.replace(/\{(\w+)\}/g, (_, k) => encodeURIComponent(vars[k] ?? ""));
-export function fxSource(env: SourceEnv, f: FetchLike = fetch): PriceSource | null {
-  if (!env.ETI_FX_CANDLES_URL) return null;
-  for (const u of [env.ETI_FX_CANDLES_URL, env.ETI_FX_QUOTE_URL]) if (u) { try { if (new URL(u.replace(/\{\w+\}/g, "x")).protocol !== "https:") return null; } catch { return null; } }
-  const headers: Record<string, string> = env.ETI_FX_DATA_TOKEN ? { authorization: `Bearer ${env.ETI_FX_DATA_TOKEN}` } : {};
+// ---------------------------------------------------------------- forex and gold (Bitget)
+/** Bitget contract that prices each pair. Pairs without one are refused, never substituted. */
+export const BITGET_FX_CONTRACTS: Readonly<Record<string, string>> = Object.freeze({ XAUUSD: "XAUUSDT", GBPUSD: "GBPUSDUSDT", EURUSD: "EURUSDUSDT" });
+export function fxSource(env: SourceEnv, f: FetchLike = fetch): PriceSource {
+  const contract = (symbol: string) => { const c = BITGET_FX_CONTRACTS[symbol]; if (!c) throw new Error("no Bitget contract for " + symbol); return c; };
   return {
-    name: new URL(env.ETI_FX_CANDLES_URL.replace(/\{\w+\}/g, "x")).host,
-    async candles(symbol, tf, limit) { return validateKlines(parseCandleRows(await getJson(f, fill(env.ETI_FX_CANDLES_URL!, { symbol, interval: tf, limit: String(limit) }), headers)), limit); },
+    name: "bitget-usdt-futures",
+    async candles(symbol, tf, limit) { return (await getMarketData("klines", { symbol: contract(symbol), interval: tf, limit }, ["bitget_mix"], createMarketFetcher(env, f))).data as Kline[]; },
     async quote(symbol) {
-      if (!env.ETI_FX_QUOTE_URL) return null;
-      const j = await getJson(f, fill(env.ETI_FX_QUOTE_URL, { symbol }), headers) as Record<string, unknown>;
-      const bid = num(j.bid), ask = num(j.ask); return bid > 0 && ask > 0 ? { bid, ask, time: j.time ?? j.timestamp ?? j.t ? toMs(j.time ?? j.timestamp ?? j.t) : null } : null;
+      const t = (await getMarketData("ticker", { symbol: contract(symbol), interval: "1m", limit: 1 }, ["bitget_mix"], createMarketFetcher(env, f))).data as Ticker;
+      const bid = t.bidPrice ?? 0, ask = t.askPrice ?? 0;
+      return bid > 0 && ask > 0 ? { bid, ask, time: t.timestamp ?? null } : null;
     },
   };
 }

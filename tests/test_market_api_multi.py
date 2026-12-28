@@ -24,7 +24,6 @@ def S(**kw):
 
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
-    monkeypatch.delenv("TWELVEDATA_API_KEY", raising=False)
     sym._reset_for_tests()
     ex._reset_for_tests()
     yield
@@ -98,7 +97,6 @@ def test_symbols_endpoint_is_fixed_to_the_three_portfolios_and_never_discovers_e
     assert {row["portfolio"] for row in all_rows["items"]} == {"gold", "gbp", "eur"}
     assert all_rows["sync"]["enabled"] is False
     assert client.get("/api/market/symbols", params={"provider": "bitget"}).json()["total"] == 3
-    assert client.get("/api/market/symbols", params={"provider": "twelvedata"}).json()["total"] == 0
     assert client.get("/api/market/symbols", params={"exchange": "xetr"}).json()["total"] == 0
     assert client.get("/api/market/symbols", params={"provider": "kraken"}).status_code == 422
 
@@ -106,29 +104,20 @@ def test_credential_gated_markets_answer_503_with_a_reason_when_unconfigured(cli
     for provider in ("oanda", "alpaca"):
         r = client.get("/api/market/public-history", params={"provider": provider, "symbol": "EUR_USD"})
         assert r.status_code == 503 and "not configured" in r.json()["detail"]
-    r = client.get("/api/market/public-history", params={"provider": "twelvedata", "symbol": "SAP:XETR"})
-    assert r.status_code == 503 and "TWELVEDATA_API_KEY" in r.json()["detail"]
 
 
 ROWS = [{"open_time": 1700000000000 + i * 3_600_000, "open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5, "volume": 10.0,
          "close_time": 1700003599999 + i * 3_600_000} for i in range(3)]
 
 
-def test_bitget_and_twelvedata_history_are_normalised_and_labelled(client, monkeypatch):
+def test_bitget_history_are_normalised_and_labelled(client, monkeypatch):
     async def bit(symbol, interval, limit, transport=None):
         assert symbol == "BTCUSDT" and interval == "1h"
         return ROWS
 
-    async def td(symbol, interval, limit, key, transport=None):
-        assert symbol == "SAP:XETR" and key == "k"
-        return ROWS
     monkeypatch.setattr(hx, "fetch_bitget", bit)
-    monkeypatch.setattr(hx, "fetch_twelvedata", td)
-    monkeypatch.setattr(ex, "twelvedata_key", lambda: "k")
     r = client.get("/api/market/public-history", params={"provider": "bitget", "symbol": "btcusdt"})
     assert r.status_code == 200 and r.headers["x-data-source"] == "bitget" and len(r.json()) == 3 and "data_status" in r.json()[0]
-    r = client.get("/api/market/public-history", params={"provider": "twelvedata", "symbol": "sap:xetr"})
-    assert r.status_code == 200 and r.headers["x-data-source"] == "twelvedata"
 
 
 def test_history_errors_keep_their_status_and_reason(client, monkeypatch):

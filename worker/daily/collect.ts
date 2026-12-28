@@ -1,6 +1,6 @@
 // Collects the evidence for the ETI Daily Intelligence Report by calling ETI's own engines in-process:
 //   crypto   -> Precision engine (hard risk gates) + Market Readiness engine (Binance/Bybit/OKX public data)
-//   forex    -> Readiness engine + signal engine on candles from the operator FX adapter (ETI_FX_CANDLES_URL)
+//   forex    -> Readiness engine + signal engine on Bitget USDT-futures candles
 //   gold     -> same FX adapter, symbol XAUUSD; readiness is market-level (schedule and calendar) because XAU is not an FX currency pair
 //   stocks   -> Readiness engine + signal engine on Alpaca IEX candles (ALPACA_API_KEY / ALPACA_SECRET_KEY)
 // A Worker invocation may make a limited number of subrequests (50 on the Free plan), so work is planned against a budget; assets that do not fit are
@@ -100,22 +100,22 @@ const statusOf = (r: ReadinessLite | null, setup: SetupLite | null): AssetResult
 
 async function collectForex(env: DailyEnv, now: number, pair: "EURUSD" | "GBPUSD" = "EURUSD"): Promise<{ asset: AssetResult; sessions: SessionLite[] }> {
   const label = pair.slice(0, 3) + "/" + pair.slice(3);
-  const src = sourceFor("forex", env), [r, c] = await Promise.all([
+  const src = sourceFor("forex", env)!, [r, c] = await Promise.all([
     internal(handleReadiness, `/api/readiness?market=forex&symbol=${pair}&strategy=intraday&scope=now`, env),
-    src ? candleSetup(src, pair, now) : Promise.resolve(null),
+    candleSetup(src, pair, now),
   ]);
   const readiness = r.ok ? liteReadiness(r.body) : null;
-  const note = !src ? "No forex price feed is connected (set ETI_FX_CANDLES_URL): schedule and calendar conditions only, no setup can be computed." : !readiness ? `readiness unavailable (${why(r)})` : c?.error ? `setup unavailable (${c.error})` : null;
-  return { asset: { key: pair, label, instrument: `${pair} spot`, market: "forex", status: statusOf(readiness, c?.setup ?? null), note, readiness, setup: c?.setup ?? null, price: c?.price ?? null }, sessions: r.ok ? liteSessions(r.body) : [] };
+  const note = !readiness ? `readiness unavailable (${why(r)})` : c?.error ? `setup unavailable (${c.error})` : null;
+  return { asset: { key: pair, label, instrument: `${pair} (Bitget USDT futures)`, market: "forex", status: statusOf(readiness, c?.setup ?? null), note, readiness, setup: c?.setup ?? null, price: c?.price ?? null }, sessions: r.ok ? liteSessions(r.body) : [] };
 }
 async function collectGold(env: DailyEnv, now: number): Promise<AssetResult> {
-  const src = sourceFor("forex", env), [r, c] = await Promise.all([
+  const src = sourceFor("forex", env)!, [r, c] = await Promise.all([
     internal(handleReadiness, "/api/readiness?market=forex&strategy=intraday&scope=now", env),
-    src ? candleSetup(src, "XAUUSD", now) : Promise.resolve(null),
+    candleSetup(src, "XAUUSD", now),
   ]);
   const readiness = r.ok ? liteReadiness(r.body) : null;
-  const note = !src ? "No forex/metals price feed is connected (set ETI_FX_CANDLES_URL; the adapter is asked for symbol XAUUSD): market-level schedule and calendar conditions only, no setup can be computed." : c?.error ? `setup unavailable (${c.error})` : "Readiness is market-level (forex schedule and USD calendar); gold's own live conditions are limited to the XAUUSD candle analysis.";
-  return { key: "XAUUSD", label: "XAU/USD", instrument: "XAUUSD spot gold", market: "commodity", status: statusOf(readiness, c?.setup ?? null) === "evaluated" ? "partial" : statusOf(readiness, c?.setup ?? null), note, readiness, setup: c?.setup ?? null, price: c?.price ?? null };
+  const note = c?.error ? `setup unavailable (${c.error})` : "Readiness is market-level (forex schedule and USD calendar); gold's own live conditions are limited to the XAUUSD candle analysis.";
+  return { key: "XAUUSD", label: "XAU/USD", instrument: "XAUUSD (Bitget USDT futures)", market: "commodity", status: statusOf(readiness, c?.setup ?? null) === "evaluated" ? "partial" : statusOf(readiness, c?.setup ?? null), note, readiness, setup: c?.setup ?? null, price: c?.price ?? null };
 }
 export function budgetOf(env: { ETI_DAILY_SUBREQUEST_BUDGET?: string }): number { const n = Number(env.ETI_DAILY_SUBREQUEST_BUDGET); return Number.isFinite(n) && n >= 10 && n <= 900 ? Math.floor(n) : DEFAULT_BUDGET; }
 export function riskPctOf(env: { ETI_DAILY_RISK_PCT?: string }): number { const n = Number(env.ETI_DAILY_RISK_PCT); return Number.isFinite(n) && n > 0 && n <= 5 ? n : DEFAULT_RISK_PCT; }

@@ -43,7 +43,7 @@ export default {
     }
     // Read-only market data for the Oracle and Meridian analysts.
     if (path === "/api/analysts/spot" && request.method === "GET") {
-      try { return Response.json(await spotCandles(env.TWELVEDATA_API_KEY), { headers: { "cache-control": "no-store" } }); }
+      try { return Response.json(await spotCandles(withDefaultVars(env)), { headers: { "cache-control": "no-store" } }); }
       catch (error) { return Response.json({ error: (error as Error).message }, { status: 503 }); }
     }
     const response = await entry.fetch(request, env);

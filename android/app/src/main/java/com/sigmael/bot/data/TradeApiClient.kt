@@ -154,7 +154,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             .takeIf { it.close.isFinite() && it.high.isFinite() && it.low.isFinite() }
     }.sortedBy { it.openedAt }
 
-    /** Twelve Data spot candles for all three portfolios, served by the Worker, plus any per-symbol errors. */
+    /** Bitget 15m candles for all three portfolios, served by the Worker, plus any per-symbol errors. */
     suspend fun spot(): Pair<Map<String, List<com.sigmael.bot.domain.Bar>>, String?> = io("Network unavailable.") {
         val reply = request("/api/analysts/spot")
         if (!reply.ok) throw TradeException(reply.error())

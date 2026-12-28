@@ -14,7 +14,6 @@ from app.integrations.bybit import BybitClient
 from app.integrations.oanda import OandaClient
 from app.market import binance_hosts as bh
 from app.market import history_extra as hx
-from app.market import symbols_extra as extra
 from app.market.data_quality import assess_kline
 from app.market.normalization import normalize_binance_kline
 from app.market.service import MarketService
@@ -22,12 +21,12 @@ from app.market.service import MarketService
 logger = logging.getLogger("eti.market_symbols")
 router = APIRouter(tags=["market-symbols"])
 
-Provider = Literal["bybit", "binance", "bitget", "alpaca", "oanda", "twelvedata"]
+Provider = Literal["bybit", "binance", "bitget", "alpaca", "oanda"]
 
 
 @router.get("/api/market/symbols")
 async def list_symbols(
-    provider: Literal["bybit", "binance", "bitget", "alpaca", "oanda", "twelvedata", "all"] = "all",
+    provider: Literal["bybit", "binance", "bitget", "alpaca", "oanda", "all"] = "all",
     q: str = Query("", max_length=32),
     quote: str = Query("", max_length=12),
     exchange: str = Query("", max_length=12),
@@ -198,8 +197,6 @@ async def public_history(
             return _normalise(raw, sym, interval)
         if provider == "bitget":
             raw = await hx.fetch_bitget(sym, interval, limit)
-        elif provider == "twelvedata":
-            raw = await hx.fetch_twelvedata(sym, interval, limit, extra.twelvedata_key())
         else:
             configured = (
                 bool(settings.oanda_api_token and settings.oanda_account_id)
