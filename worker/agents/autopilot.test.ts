@@ -230,17 +230,17 @@ test("autopilot runs and records the full council before abstaining on strategy 
   const app = { fetch: async (req: Request) => {
     const path = new URL(req.url).pathname;
     calls.push(path);
-    if (path === "/api/analysis/liquidity-fvg") return Response.json({ autopilotEligible: true, direction: "BUY", score: 91, manipulation: { level: "moderate" }, safety: { submitsOrder: false, bypassesRiskManager: false }, blocks: [] });
+    if (path === "/api/analysis/liquidity-fvg") return Response.json({}, { status: 503 });
     if (path.endsWith("/analyze")) return Response.json({ decision: { action: "BUY", confidence: 0.82, consensus: { agreement: 0.78 } }, risk: { approved: true }, security: { severity: "none" }, auditPersistence: "d1" });
     return Response.json({ decision: "HOLD", tradeable: true, confidence: 80, validation: { hardFailures: [] } });
   } };
   const result = await runAgentAutopilotCycle(env, app, 1_950_000);
   assert.equal(result.submitted, 0);
-  assert.equal(calls.length, 9, "strict mode: council, liquidity and the assigned strategy per portfolio");
+  assert.equal(calls.length, 9, "every engine is consulted per portfolio");
   assert.equal(calls.filter(x => x === "/api/agents/analyze").length, 3);
   assert.equal(calls.filter(x => x === "/api/analysis/liquidity-fvg").length, 3);
   assert.equal(calls.filter(x => x === "/api/omnisignal").length, 3);
-  assert.equal(result.outcomes[0].reason, "omnisignal_strategy_consensus_not_met");
+  assert.equal(result.outcomes[0].reason, "second_confirmation_missing");
   assert.equal(result.outcomes[0].council.auditPersistence, "d1");
 });
 
@@ -261,7 +261,7 @@ test("paper mode never turns a short signal into a spot BUY", async () => {
 
 test("autopilot refuses a trade below configured confidence and agreement", async () => {
   const kv = memoryKV();
-  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000", ETI_AGENT_AUTOPILOT_CONFIG: '{"confirmation":"strict"}' };
+  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000", ETI_AGENT_AUTOPILOT_CONFIG: '{"confirmation":"strict","minConfidence":0.65}' };
   const calls: string[] = [];
   const app = { fetch: async (req: Request) => {
     const path = new URL(req.url).pathname; calls.push(path);

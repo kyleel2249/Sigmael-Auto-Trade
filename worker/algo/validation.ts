@@ -43,13 +43,17 @@ export function validateSignal(i: ValidationInput): ValidationResult {
   const consensus = clamp(i.consensus.direction === "neutral" ? 40 : supportPct(i.consensus.weightedScore) * (0.6 + 0.4 * i.consensus.confidence / 100) - i.consensus.opposingWeightShare * 30);
   const volume = supportPct(i.volume.score) - (i.volume.volumeConfirmsPrice ? 0 : 15) - (i.volume.exhaustion ? 15 : 0);
   const structBias = i.structure.bias === "neutral" ? 50 : i.structure.bias === (dir > 0 ? "bull" : "bear") ? 85 : 15;
-  const lq = i.liquidity ? liquidityForDirection(i.liquidity, dir, th.maxSpreadBps) : { score: 0, trapNearby: false, notes: ["Order book unavailable"] };
+  const book = i.liquidity?.usable ? i.liquidity : null;
+  const lq = book ? liquidityForDirection(book, dir, th.maxSpreadBps) : { score: 0, trapNearby: false, notes: ["Order book unavailable"] };
   const regimeFit = i.regime.profile.allowNewEntries ? clamp(({ trend: 85, breakout: 75, range_reversal: 60, defensive: 45, none: 0 } as const)[i.regime.profile.preferred] + (i.regime.regime.includes(dir > 0 ? "bullish" : "bearish") ? 10 : i.regime.regime.includes(dir > 0 ? "bearish" : "bullish") ? -40 : 0)) : 0;
   const rrScore = clamp((i.rewardRiskTP3 / 3.5) * 70 + (i.rewardRiskTP1 >= 1 ? 20 : 0) + (i.stopExceedsMax ? -40 : 10));
   const dataScore = (i.data.fresh ? 40 : 0) + (i.data.providersAgree ? 30 : 0) + (i.data.candlesComplete ? 30 : 0);
   const components = { technical, consensus, volume: clamp(volume), structure: structBias, liquidity: lq.score, regime: regimeFit, riskReward: rrScore, dataIntegrity: dataScore };
   const derivativesAdjustment = clamp(i.derivativesAdjustment ?? 0, -10, 0);
-  const score = clamp(Object.entries(components).reduce((s, [k, v]) => s + (v * (w as any)[k]) / 100, 0) + derivativesAdjustment);
+  // Without a usable book its weight is shared by the other components instead of scoring zero.
+  const scored = Object.entries(components).filter(([k]) => book || k !== "liquidity");
+  const weightTotal = scored.reduce((s, [k]) => s + (w as any)[k], 0);
+  const score = clamp(scored.reduce((s, [k, v]) => s + v * (w as any)[k], 0) / (weightTotal || 1) + derivativesAdjustment);
   if (derivativesAdjustment < 0) warn.push(`Derivatives positioning adjusted confidence by ${derivativesAdjustment.toFixed(1)} points`);
 
   // Independent evidence families: correlated indicators inside a family count once.
@@ -57,7 +61,7 @@ export function validateSignal(i: ValidationInput): ValidationResult {
     { family: "trend (EMA structure + adaptive bands)", vote: vote(trendScore), detail: `EMA ${i.emaFilter.alignment}, bands ${i.bands.trend}` },
     { family: "volume flow", vote: vote(clamp(volume)), detail: `flow score ${i.volume.score}, confirms price: ${i.volume.volumeConfirmsPrice}` },
     { family: "market structure", vote: vote(structBias), detail: `swing bias ${i.structure.bias}` },
-    { family: "order book / liquidity", vote: i.liquidity && i.liquidity.status !== "blocked" ? vote(lq.score) : 0, detail: i.liquidity ? `${i.liquidity.status}, imbalance ${i.liquidity.imbalance?.toFixed(2) ?? "n/a"}` : "unavailable" },
+    { family: "order book / liquidity", vote: book && book.status !== "blocked" ? vote(lq.score) : 0, detail: i.liquidity ? `${i.liquidity.status}, imbalance ${i.liquidity.imbalance?.toFixed(2) ?? "n/a"}` : "unavailable" },
     { family: "multi-timeframe", vote: vote(consensus), detail: `${i.consensus.bullish} bull / ${i.consensus.bearish} bear / ${i.consensus.neutral} neutral` },
   ] as { family: string; vote: -1 | 0 | 1; detail: string }[];
   const supporting = fam.filter(f => f.vote === 1).length, opposing = fam.filter(f => f.vote === -1).length;
@@ -74,7 +78,8 @@ export function validateSignal(i: ValidationInput): ValidationResult {
   if (i.expectancyR !== null && i.expectancyR <= 0) hard.push(`Validated expectancy is not positive (${i.expectancyR.toFixed(2)}R over ${i.expectancySamples ?? "?"} samples)`);
   if (!i.risk.withinLimits) hard.push(...(i.risk.reasons.length ? i.risk.reasons : ["Account-level risk limits not satisfied"]));
   if (lq.trapNearby) hard.push("Nearby liquidity trap: large opposing resting order close to entry");
-  if (i.liquidity && i.liquidity.status === "blocked") hard.push(...i.liquidity.issues.map(s => "Liquidity: " + s));
+  if (book && book.status === "blocked") hard.push(...book.issues.map(s => "Liquidity: " + s));
+  if (i.liquidity && !i.liquidity.usable) warn.push("Order book not used: " + i.liquidity.issues.join("; "));
   const ctEvidence = clamp((supporting / 5) * 100);
   if (!countertrendAllowed(i.emaFilter, dir, ctEvidence, i.rewardRiskTP3)) hard.push("Countertrend setup lacks sufficient reversal evidence (need >=70/100 and >=3R)");
   if (i.expectancyR === null) warn.push("No validated expectancy yet for this setup family; treated as unproven");
@@ -90,7 +95,8 @@ export function validateSignal(i: ValidationInput): ValidationResult {
   let disagreement: ValidationResult["disagreement"] = null;
   if (independentView !== proposed) disagreement = { proposed, independentView, explanation: `Proposed ${proposed}, but independent evidence shows ${supporting} supporting vs ${opposing} opposing families: ${fam.filter(f => f.vote === -1).map(f => f.family).join("; ") || "none opposing"}` };
 
-  const need = Math.min(i.regime.profile.minConfirmations, 4);
+  // With the book unavailable only four families can vote; never require all of them.
+  const need = Math.min(i.regime.profile.minConfirmations, book ? 4 : 3);
   // Regimes that demand stricter confirmation (range, reversal, low-vol, breakout) also tighten the EARLY tier.
   const earlyNeed = i.regime.profile.minConfirmations >= 4 ? 3 : 2;
   let cls: SignalClass;

@@ -42,7 +42,7 @@ export interface AutopilotLiveState { positions: any[]; orders: any[] }
 export interface AutopilotDeps {
   loadBitgetState?: (env: AgentAutopilotEnv, market: BitgetMarket) => Promise<AutopilotLiveState>;
   /** Phone-direct: run every gate, but return order intents for the phone to sign and send. Nothing is sent from here. */
-  phone?: { accountFor: (symbol: string) => Record<string, number> | undefined };
+  phone?: { accountFor: (symbol: string) => Record<string, number> | undefined; /** The phone's own signal history. */ ledger?: { get(k: string): Promise<string | null>; put(k: string, v: string): Promise<void> } };
   /** Candles used to score recorded signals. */
   loadCandles?: (symbol: string, interval: string) => Promise<Kline[]>;
 }
@@ -69,9 +69,10 @@ const json = (x: unknown) => JSON.stringify(x);
 const envNum = (v: string | undefined, fallback: number, lo: number, hi: number) => clamp(num(v, fallback), lo, hi);
 
 export interface AutopilotConfig {
-  symbols: string; interval: string; maxPerCycle: number; minConfidence: number; minAgreement: number;
-  maxPositions: number; strategies: string; minStrategyAgreement: number; minOmniConfidence: number;
-  /** "flexible" (default): weighted vote, nothing mandatory. "strict": every engine must agree and pass its minimum. */
+  symbols: string; interval: string; maxPerCycle: number; /** Strict mode only, and only when the operator sets them: there are no default cut-offs. */
+  minConfidence: number | null; minAgreement: number | null;
+  maxPositions: number; strategies: string; minStrategyAgreement: number; minOmniConfidence: number | null;
+  /** "flexible" (default): weighted vote, nothing mandatory. "strict": any two engines must detect the same direction. */
   confirmation: "flexible" | "strict";
   /** Fixed minimum fused score. Null (default) uses the threshold measured from recorded outcomes. */
   minScore: number | null;
@@ -90,12 +91,12 @@ export function readAutopilotConfig(env: AgentAutopilotEnv): AutopilotConfig {
     symbols: TRADING_SYMBOLS.join(","),
     interval: "15m",
     maxPerCycle: TRADING_PORTFOLIOS.length,
-    minConfidence: envNum(String(value("minConfidence", 0.65)), 0.65, 0.5, 0.95),
-    minAgreement: envNum(String(value("minAgreement", 0.65)), 0.65, 0.5, 0.95),
+    minConfidence: raw.minConfidence === undefined ? null : envNum(String(raw.minConfidence), 0.65, 0.5, 0.95),
+    minAgreement: raw.minAgreement === undefined ? null : envNum(String(raw.minAgreement), 0.65, 0.5, 0.95),
     maxPositions: envNum(String(value("maxPositions", 3)), 3, 1, 3),
     strategies: [...new Set(TRADING_PORTFOLIOS.map((p) => p.strategy))].join(","),
     minStrategyAgreement: 1,
-    minOmniConfidence: envNum(String(value("minOmniConfidence", 60)), 60, 40, 95),
+    minOmniConfidence: raw.minOmniConfidence === undefined ? null : envNum(String(raw.minOmniConfidence), 60, 40, 95),
     confirmation: raw.confirmation === "strict" ? "strict" : "flexible",
     minScore: typeof raw.minScore === "number" && Number.isFinite(raw.minScore) ? clamp(raw.minScore, 0, 1) : null,
   };
@@ -233,11 +234,13 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const slot = autopilotSlot(style, now);
   const strict = config.confirmation === "strict";
   // Score earlier signals first so the threshold reflects the latest outcomes. The phone's request-local store has no history.
-  if (!phone && style === "day_trading") {
-    const load = deps.loadCandles ?? (async (s: string, i: string) => (await getMarketData("klines", { symbol: s, interval: i, limit: 1000, market: "futures" }, agentProviderOrder("futures"), createMarketFetcher(env as any, fetch))).data as Kline[]);
-    await resolveSignals(env.ETI_EXECUTION_LOG, load).catch((e) => console.error("signal outcomes not resolved", e instanceof Error ? e.message : e));
+  const ledgerKv = phone?.ledger ?? env.ETI_EXECUTION_LOG;
+  if (phone || style === "day_trading") {
+    // The phone supplies one page per series, so it asks for less history than the server does.
+    const load = deps.loadCandles ?? (async (s: string, i: string) => (await getMarketData("klines", { symbol: s, interval: i, limit: phone ? 200 : 1000, market: "futures" }, agentProviderOrder("futures"), createMarketFetcher(env as any, fetch))).data as Kline[]);
+    await resolveSignals(ledgerKv, load).catch((e) => console.error("signal outcomes not resolved", e instanceof Error ? e.message : e));
   }
-  const measured = thresholdReport(await readLedger(env.ETI_EXECUTION_LOG));
+  const measured = thresholdReport(await readLedger(ledgerKv));
   const minScore = config.minScore ?? measured.recommendedThreshold;
   const outcomes: any[] = [];
   let submitted = 0;
@@ -299,7 +302,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       const council = () => ({ action: decision?.action || "NO_TRADE", confidence, agreement, riskApproved: analysis.risk?.approved === true, security: analysis.security?.severity || "unknown", auditPersistence: analysis.auditPersistence || "unknown" });
       // Broken data (stale feed, providers disagreeing) is not a trading opinion: nothing can be priced from it.
       const brokenData = analysis.security?.severity === "critical" || (analysis.security?.flags ?? []).some((f: any) => f.id === "stale_feed");
-      const strictCouncil = !strict || (confidence >= minConfidence && agreementMagnitudeMeetsThreshold(agreement, minAgreement) && analysis.risk?.approved === true && !["high", "critical"].includes(analysis.security?.severity) && (decision?.action === "BUY" || decision?.action === "SELL"));
+      const strictCouncil = !strict || ((minConfidence === null || confidence >= minConfidence) && (minAgreement === null || agreementMagnitudeMeetsThreshold(agreement, minAgreement)) && analysis.risk?.approved === true && !["high", "critical"].includes(analysis.security?.severity));
       if (!preflight.ok || brokenData || !strictCouncil) {
         recordOutcome({
           symbol, status: "no_trade", action: decision?.action || "NO_TRADE",
@@ -343,20 +346,18 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       };
       const skip = (reason: string, extra: Record<string, unknown> = {}) => recordOutcome({ symbol, status: "no_trade", action: tradeAction ?? "WAIT", reason, council: councilSummary, strategies: strategyResults, councilDiagnostics, vetoes: analysis.risk?.vetoes || [], ...extra });
       if (!tradeAction) { skip(fused.reason); continue; }
-      if (strict) {
-        const aligned = strategyResults.filter(x => x.tradeable && x.decision === decision.action && x.confidence >= minOmniConfidence && x.hardFailures.length === 0 && x.httpStatus >= 200 && x.httpStatus < 300);
-        if (tradeAction !== decision.action || liquidityFvg?.autopilotEligible !== true || liquidityFvg?.direction !== decision.action) { skip("liquidity_fvg_gate_not_met"); continue; }
-        if (aligned.length < minStrategyAgreement) { skip("omnisignal_strategy_consensus_not_met", { required: minStrategyAgreement }); continue; }
-      }
-      const taken = strict || fused.score >= minScore;
+      // Strict asks for a second opinion, never for every engine: an unavailable one cannot block the other two.
+      if (strict && fused.votes.filter((v) => v.trigger && v.direction === tradeAction).length < 2) { skip("second_confirmation_missing", { required: 2 }); continue; }
+      if (strict && minOmniConfidence !== null && !strategyResults.some((x) => x.tradeable && x.decision === tradeAction && x.confidence >= minOmniConfidence) && fused.votes.some((v) => v.source === "omnisignal" && v.direction === tradeAction)) { skip("omnisignal_below_configured_confidence", { required: minOmniConfidence }); continue; }
+      const taken = fused.score >= minScore;
 
       // Record the candidate (taken or not) so the effect of any threshold can be measured later.
-      if (!phone) {
+      {
         const p = decision?.action === tradeAction ? decision.proposal : null;
         const entry = Number(p?.entry ?? analysis.dataQuality?.lastClose), atr = Number(analysis.dataQuality?.atr14);
         const dir = tradeAction === "BUY" ? 1 : -1;
         const stop = Number(p?.stop ?? entry - dir * 1.5 * atr), targets = p?.targets ?? [1, 2, 3].map((r) => entry + dir * r * Math.abs(entry - stop));
-        if (entry > 0 && Math.abs(entry - stop) > 0) await recordSignal(env.ETI_EXECUTION_LOG, { id: clientOrderId + "-" + style, at: new Date(now).toISOString(), symbol, interval, style, side: tradeAction, score: fused.score, entry, stop, targets, taken, status: "open", r: null })
+        if (entry > 0 && Math.abs(entry - stop) > 0) await recordSignal(ledgerKv, { id: clientOrderId + "-" + style, at: new Date(now).toISOString(), symbol, interval, style, side: tradeAction, score: fused.score, entry, stop, targets, taken, status: "open", r: null })
           .catch((e) => console.error("signal not recorded", e instanceof Error ? e.message : e));
       }
       if (!taken) { skip("below_measured_threshold", { score: fused.score, threshold: minScore }); continue; }

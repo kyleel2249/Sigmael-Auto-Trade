@@ -7,6 +7,7 @@ import { runAgentAutopilotCycle } from "../agents/autopilot.ts";
 import { normalizeBitgetAgentAccount } from "../agents/route.ts";
 import { TRADING_SYMBOLS } from "../agents/portfolio-config.ts";
 import { rateLimited } from "../analysis/api.ts";
+import { LEDGER_KEY, parseLedger, readLedger, thresholdReport } from "../agents/signal-ledger.ts";
 import { FEED_PATH, phoneFeed, type PhoneFeed } from "./feed.ts";
 
 const MAX_BODY = 3_000_000, MAX_RESPONSES = 80;
@@ -54,7 +55,8 @@ export async function phonePlan(request: Request, env: any, rawEnv: any, app: Ru
   if (!assets || !positions || !orders) return json({ error: "account_state_required", message: "Send the USDT futures assets, positions and pending orders read from Bitget." }, 400);
 
   const feed: PhoneFeed = { responses: Object.fromEntries(supplied) as Record<string, string>, missing: new Set() };
-  const kv = memoryKv();
+  const kv = memoryKv(), ledger = memoryKv();
+  await ledger.put(LEDGER_KEY, JSON.stringify(parseLedger(body.ledger)));
   const scoped = { ...rawEnv, ETI_EXECUTION_LOG: kv, ETI_AGENT_DB: undefined, ETI_PORTFOLIO_DB: undefined, ETI_MARKET_DB: undefined, ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_EXECUTION_MODE: "bitget_live" };
   const summary: any = await phoneFeed.run(feed, () => runAgentAutopilotCycle(
     { ...env, ...scoped },
@@ -62,7 +64,7 @@ export async function phonePlan(request: Request, env: any, rawEnv: any, app: Ru
     now, style,
     {
       loadBitgetState: async () => ({ positions, orders }),
-      phone: { accountFor: (symbol) => {
+      phone: { ledger, accountFor: (symbol) => {
         const price = lastPriceOf(feed, symbol);
         return price > 0 ? (normalizeBitgetAgentAccount("usdt-futures", symbol, assets, positions, price) as Record<string, number> | null) ?? undefined : undefined;
       } },
@@ -71,7 +73,9 @@ export async function phonePlan(request: Request, env: any, rawEnv: any, app: Ru
   const needs = [...feed.missing].filter((k) => !(k in feed.responses)).slice(0, MAX_RESPONSES);
   if (needs.length) return json({ ok: true, complete: false, needs });
   const outcomes: any[] = summary.outcomes ?? [];
+  const history = await readLedger(ledger), measured = thresholdReport(history);
   return json({
+    ledger: history.slice(-600), measured: { threshold: measured.recommendedThreshold, resolved: measured.resolved, minResolved: measured.minResolved },
     ok: true, complete: true, style, symbols: TRADING_SYMBOLS, skipped: summary.skipped ?? null,
     intents: outcomes.filter((o) => o.status === "phone_intent").map((o) => o.intent),
     outcomes: outcomes.map((o) => ({ symbol: o.symbol, status: o.status, reason: o.reason ?? o.error ?? "" })),

@@ -10,6 +10,7 @@ import com.sigmael.bot.domain.BitgetDirectException
 import com.sigmael.bot.domain.BitgetKeys
 import com.sigmael.bot.domain.DeskStyle
 import com.sigmael.bot.domain.DirectOrder
+import com.sigmael.bot.domain.DirectPendingOrder
 import com.sigmael.bot.domain.DirectPosition
 import com.sigmael.bot.domain.OrderTicket
 import com.sigmael.bot.domain.TradeRules
@@ -29,6 +30,8 @@ import org.json.JSONObject
 
 private const val ALIAS = "sigmael_bitget_keys"
 private const val MAX_AGENT_POSITIONS = 3
+/** Same tolerance the Worker allows between a planned entry and the order-book mid. */
+private const val MAX_ENTRY_DRIFT_PCT = 1.0
 
 /** One cycle or order at a time across the screen and the foreground service. */
 private val trading = Mutex()
@@ -48,9 +51,6 @@ class PhoneDirect(context: Context) {
     var watching: Boolean
         get() = prefs.getBoolean("watching", false)
         set(value) = prefs.edit().putBoolean("watching", value).apply()
-    var maxNotional: Float
-        get() = prefs.getFloat("maxNotional", 100f)
-        set(value) = prefs.edit().putFloat("maxNotional", value).apply()
     var maxDailyOrders: Int
         get() = prefs.getInt("maxAgentOrdersPerDay", 0) // 0 = no limit
         set(value) = prefs.edit().putInt("maxAgentOrdersPerDay", value).apply()
@@ -129,9 +129,17 @@ class PhoneDirect(context: Context) {
                 ticket.quantity ?: throw TradeException("Enter a quantity."), ticket.takeProfit, leverage, marginMode, id
             )
             watching = true // set first: a lost reply may still have opened a position
-            val orderId = api.place(order, maxNotional.toDouble())
+            val orderId = api.place(order)
             ("Bitget accepted the order from this phone (ID $orderId).\n" + protect(api)).trim()
         }
+    }
+
+    suspend fun openOrders(): List<DirectPendingOrder> = io { it.openOrders() }
+
+    /** Cancels one resting order. Not queued behind an agent cycle, so it acts at once. */
+    suspend fun cancelOrder(order: DirectPendingOrder): String = io { api ->
+        api.cancel(order.symbol, order.orderId)
+        "Cancel accepted for ${order.symbol} order ${order.orderId}."
     }
 
     suspend fun close(position: DirectPosition): String = trading.withLock {
@@ -186,9 +194,11 @@ class PhoneDirect(context: Context) {
             val orders = api.pendingOrders()
             val responses = JSONObject()
             var plan: JSONObject? = null
+            // Signal outcomes live on this phone; the Worker scores them and hands the list back.
+            val ledger = runCatching { JSONArray(prefs.getString("signals", "[]")) }.getOrDefault(JSONArray())
             for (round in 0 until 8) {
                 val reply = server.phonePlan(
-                    JSONObject().put("style", style.wire).put("assets", assets).put("positions", positions).put("orders", orders).put("responses", responses)
+                    JSONObject().put("style", style.wire).put("assets", assets).put("positions", positions).put("orders", orders).put("responses", responses).put("ledger", ledger)
                 )
                 if (reply.optBoolean("complete")) { plan = reply; break }
                 val needs = reply.optJSONArray("needs") ?: JSONArray()
@@ -196,6 +206,7 @@ class PhoneDirect(context: Context) {
                 for (i in 0 until needs.length()) needs.getString(i).let { responses.put(it, api.publicRead(it)) }
             }
             val done = plan ?: throw TradeException("The agents did not finish their analysis.")
+            done.optJSONArray("ledger")?.let { prefs.edit().putString("signals", it.toString()).apply() }
             val open = openSymbols(positions, orders)
             val lines = mutableListOf<String>()
             val intents = done.optJSONArray("intents") ?: JSONArray()
@@ -211,8 +222,7 @@ class PhoneDirect(context: Context) {
                 }
                 if (refusal != null) { lines += "$symbol skipped: $refusal"; continue }
                 val price = intent.getDouble("price")
-                // The phone limit can only shrink the agents' risk-sized quantity.
-                val quantity = minOf(intent.getDouble("quantity"), maxNotional / price)
+                val quantity = intent.getDouble("quantity") // risk-sized by the Worker from this account
                 val order = DirectOrder(
                     symbol, intent.getString("side") == "buy", price, quantity,
                     intent.optDouble("takeProfit").takeIf { it.isFinite() && it > 0 }, leverage, marginMode, intent.getString("clientOrderId")
@@ -220,7 +230,7 @@ class PhoneDirect(context: Context) {
                 try {
                     watching = true
                     countOrder()
-                    api.place(order, maxNotional.toDouble())
+                    api.place(order, MAX_ENTRY_DRIFT_PCT)
                     open += symbol
                     lines += "$symbol ${intent.getString("side")} order sent"
                 } catch (e: CancellationException) {
@@ -233,6 +243,9 @@ class PhoneDirect(context: Context) {
                 val outcomes = done.optJSONArray("outcomes") ?: JSONArray()
                 lines += done.optString("skipped").takeIf { it.isNotBlank() && it != "null" }?.let { listOf(it) }
                     ?: (0 until outcomes.length()).map { outcomes.getJSONObject(it) }.map { "${it.optString("symbol")}: ${it.optString("reason").ifBlank { it.optString("status") }}" }
+            }
+            done.optJSONObject("measured")?.let {
+                lines += "Score threshold %.1f (%d of %d outcomes measured)".format(it.optDouble("threshold"), it.optInt("resolved"), it.optInt("minResolved"))
             }
             style.label + "\n" + lines.joinToString("\n")
         }
