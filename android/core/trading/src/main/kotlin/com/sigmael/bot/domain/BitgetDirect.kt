@@ -79,6 +79,11 @@ data class DirectOrder(
     val leverage: Int, val marginMode: String, val clientOid: String
 )
 
+data class DirectPendingOrder(val symbol: String, val orderId: String, val buy: Boolean, val type: String, val price: Double?, val size: Double, val filled: Double)
+
+/** A ticker older than this is never used to price or check an order. */
+const val MAX_PRICE_AGE_MS = 10_000L
+
 data class DirectPosition(val symbol: String, val long: Boolean, val size: Double, val entry: Double, val mark: Double, val pnl: Double, val hedge: Boolean, val marginCoin: String, val marginMode: String = "crossed", val liquidationPrice: Double? = null)
 
 /** The Worker's TPSL rules (trailing profit stop only), with its default callback, cost and minimum profit. */
@@ -125,7 +130,19 @@ class BitgetDirect(
     /** A public market read requested by the Worker's planner. Sends no credentials; other paths are refused. */
     fun publicRead(pathAndQuery: String): String {
         if (!FEED_PATH.matches(pathAndQuery)) throw BitgetDirectException("Refused an unexpected market path.")
-        return transport.send("GET", BASE + pathAndQuery, mapOf("Accept" to "application/json"), null).body
+        var reason = "no reply"
+        repeat(2) { // reads only, so one retry is safe
+            try {
+                val reply = transport.send("GET", BASE + pathAndQuery, mapOf("Accept" to "application/json"), null)
+                val json = runCatching { JSONObject(reply.body) }.getOrNull()
+                if (reply.code in 200..299 && json?.optString("code") == "00000" && !json.isNull("data")) return reply.body
+                reason = "HTTP ${reply.code}"
+            } catch (e: IOException) {
+                reason = "network unavailable"
+            }
+        }
+        // Marked as unusable so the planner never analyses a broken payload.
+        return JSONObject().put("code", "broken_market_data").put("msg", reason).toString()
     }
 
     private fun parse(reply: HttpReply, write: Boolean): Any? {
@@ -275,21 +292,46 @@ class BitgetDirect(
 
     fun rules(symbol: String) = ContractRules.parse(publicRow("/api/v2/mix/market/contracts?productType=usdt-futures&symbol=$symbol"))
 
-    fun lastPrice(symbol: String): Double =
-        publicRow("/api/v2/mix/market/ticker?productType=usdt-futures&symbol=$symbol").optString("lastPr").toDoubleOrNull()
+    /** The live price, refused unless Bitget stamped it within [MAX_PRICE_AGE_MS]. */
+    fun lastPrice(symbol: String): Double {
+        val row = publicRow("/api/v2/mix/market/ticker?productType=usdt-futures&symbol=$symbol")
+        val price = row.optString("lastPr").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
             ?: throw BitgetDirectException("No verified price for $symbol.")
+        val stamp = row.optString("ts").toLongOrNull() ?: throw BitgetDirectException("$symbol price has no timestamp; no order was placed.")
+        if (kotlin.math.abs(serverTime() - stamp) > MAX_PRICE_AGE_MS) {
+            clockOffset = null // a drifted clock looks like stale data: resync on the next call
+            throw BitgetDirectException("$symbol price is stale; no order was placed.")
+        }
+        return price
+    }
 
-    /** Places one order after size, notional and account checks. Returns Bitget's order ID. Never resends. */
-    fun place(order: DirectOrder, maxNotionalUsdt: Double): String {
+    /** Resting orders that can be cancelled one at a time. */
+    fun openOrders(): List<DirectPendingOrder> = objects(pendingOrders()).mapNotNull { o ->
+        val id = o.optString("orderId")
+        if (id.isBlank()) null else DirectPendingOrder(
+            o.optString("symbol"), id, o.optString("side").equals("buy", true), o.optString("orderType"),
+            o.optString("price").toDoubleOrNull()?.takeIf { it > 0 }, o.optString("size").toDoubleOrNull() ?: 0.0,
+            o.optString("cumExecQty", o.optString("baseVolume")).toDoubleOrNull() ?: 0.0
+        )
+    }
+
+    /**
+     * Places one order after size, exchange-minimum and account checks. Returns Bitget's order ID. Never resends.
+     * [maxDriftPct] refuses a planned price that the live market has since moved away from.
+     */
+    fun place(order: DirectOrder, maxDriftPct: Double? = null): String {
         if (!TradeRules.isAllowedPortfolioSymbol(order.symbol)) throw BitgetDirectException("Only Gold, GBP and EUR portfolios are enabled.")
         if (order.marginMode != "isolated" && order.marginMode != "crossed") throw BitgetDirectException("Unknown margin mode.")
         val rules = rules(order.symbol)
-        val reference = order.limitPrice ?: lastPrice(order.symbol)
+        val live = if (order.limitPrice == null || maxDriftPct != null) lastPrice(order.symbol) else null
+        val reference = order.limitPrice ?: live!!
+        if (live != null && maxDriftPct != null && kotlin.math.abs(reference - live) / live * 100 > maxDriftPct) {
+            throw BitgetDirectException("The market has moved away from the planned price; no order was placed.")
+        }
         val size = rules.size(order.quantity)
         if (size.signum() <= 0 || size < rules.minSize) throw BitgetDirectException("Quantity is below Bitget's minimum of ${rules.minSize.toPlainString()}.")
         val notional = size.toDouble() * reference
         if (notional < rules.minUsdt.toDouble()) throw BitgetDirectException("Order value is below Bitget's minimum of ${rules.minUsdt.toPlainString()} USDT.")
-        if (notional > maxNotionalUsdt) throw BitgetDirectException("Order value %.2f USDT is above your phone limit of %.2f USDT.".format(notional, maxNotionalUsdt))
         if (order.leverage < rules.minLever || order.leverage > rules.maxLever) throw BitgetDirectException("Leverage must be ${rules.minLever}x to ${rules.maxLever}x.")
 
         order.takeProfit?.let {

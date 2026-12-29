@@ -2,7 +2,7 @@
 export interface DepthSnapshot { bids: [number, number][]; asks: [number, number][]; timestamp: number }
 export interface LargeOrder { side: "bid" | "ask"; price: number; notional: number; distancePct: number }
 export interface LiquidityAnalysis {
-  status: "ok" | "degraded" | "blocked"; issues: string[]; spreadBps: number | null; imbalance: number | null; bidDepth: number; askDepth: number;
+  status: "ok" | "degraded" | "blocked"; /** False when the book is missing, stale or inconsistent: it is then left out, never treated as evidence against a trade. */ usable: boolean; issues: string[]; spreadBps: number | null; imbalance: number | null; bidDepth: number; askDepth: number;
   largeOrders: LargeOrder[]; ageMs: number; depthRatioVsPrev: number | null; deteriorating: boolean; bestBid: number | null; bestAsk: number | null;
   caveat: string;
 }
@@ -11,7 +11,7 @@ const CAVEAT = "Visible resting orders can be cancelled before they fill; this i
 
 export function analyzeLiquidity(depth: DepthSnapshot | null | undefined, price: number, now: number, o: LiquidityOptions = {}): LiquidityAnalysis {
   const { maxAgeMs = 5000, maxSpreadBps = 15, bandPct = 0.005, minLevels = 5, wallMultiple = 5, prev = null } = o;
-  const empty = (status: "blocked", issue: string): LiquidityAnalysis => ({ status, issues: [issue], spreadBps: null, imbalance: null, bidDepth: 0, askDepth: 0, largeOrders: [], ageMs: Infinity, depthRatioVsPrev: null, deteriorating: false, bestBid: null, bestAsk: null, caveat: CAVEAT });
+  const empty = (status: "blocked", issue: string): LiquidityAnalysis => ({ status, usable: false, issues: [issue], spreadBps: null, imbalance: null, bidDepth: 0, askDepth: 0, largeOrders: [], ageMs: Infinity, depthRatioVsPrev: null, deteriorating: false, bestBid: null, bestAsk: null, caveat: CAVEAT });
   if (!depth) return empty("blocked", "Order book unavailable");
   const issues: string[] = [];
   const valid = (l: [number, number][]) => l.filter(x => Number.isFinite(x[0]) && Number.isFinite(x[1]) && x[0] > 0 && x[1] > 0);
@@ -21,10 +21,10 @@ export function analyzeLiquidity(depth: DepthSnapshot | null | undefined, price:
   const bb = bids[0][0], ba = asks[0][0];
   if (bb >= ba) return { ...empty("blocked", "Crossed or locked order book (inconsistent data)"), ageMs: now - depth.timestamp, bestBid: bb, bestAsk: ba };
   const ageMs = now - depth.timestamp;
-  let status: LiquidityAnalysis["status"] = "ok";
-  if (ageMs > maxAgeMs || ageMs < -2000) { status = "blocked"; issues.push(`Order book is stale (${Math.round(ageMs)} ms old)`); }
+  let status: LiquidityAnalysis["status"] = "ok", usable = true;
+  if (ageMs > maxAgeMs || ageMs < -2000) { status = "blocked"; usable = false; issues.push(`Order book is stale (${Math.round(ageMs)} ms old)`); }
   const mid = (bb + ba) / 2, spreadBps = (ba - bb) / mid * 1e4;
-  if (Math.abs(mid - price) / price > 0.01) { status = "blocked"; issues.push("Order-book mid differs from last price by more than 1%: possible wrong-asset or stale data"); }
+  if (Math.abs(mid - price) / price > 0.01) { status = "blocked"; usable = false; issues.push("Order-book mid differs from last price by more than 1%: possible wrong-asset or stale data"); }
   if (spreadBps > maxSpreadBps) { if (status === "ok") status = "degraded"; issues.push(`Spread ${spreadBps.toFixed(1)} bps exceeds limit ${maxSpreadBps}`); }
   const inBand = (l: [number, number][], side: 1 | -1) => l.filter(x => side > 0 ? x[0] >= mid * (1 - bandPct) : x[0] <= mid * (1 + bandPct)).reduce((s, x) => s + x[0] * x[1], 0);
   const bidDepth = inBand(bids, 1), askDepth = inBand(asks, -1), tot = bidDepth + askDepth;
@@ -36,7 +36,7 @@ export function analyzeLiquidity(depth: DepthSnapshot | null | undefined, price:
   const depthRatioVsPrev = prev && prev.bidDepth + prev.askDepth > 0 ? tot / (prev.bidDepth + prev.askDepth) : null;
   const deteriorating = depthRatioVsPrev !== null && depthRatioVsPrev < 0.5;
   if (deteriorating) { if (status === "ok") status = "degraded"; issues.push("Market depth fell by more than half versus the previous snapshot"); }
-  return { status, issues, spreadBps, imbalance, bidDepth, askDepth, largeOrders: largeOrders.slice(0, 5), ageMs, depthRatioVsPrev, deteriorating, bestBid: bb, bestAsk: ba, caveat: CAVEAT };
+  return { status, usable, issues, spreadBps, imbalance, bidDepth, askDepth, largeOrders: largeOrders.slice(0, 5), ageMs, depthRatioVsPrev, deteriorating, bestBid: bb, bestAsk: ba, caveat: CAVEAT };
 }
 
 /** Directional support from the order book, 0..100 (50 = neutral). */

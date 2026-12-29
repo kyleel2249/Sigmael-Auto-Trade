@@ -28,7 +28,7 @@ test("asks the phone for market data, then completes without contacting Bitget",
   const contacted: string[] = [];
   globalThis.fetch = (async (input: any) => { const u = String(input?.url ?? input); if (u.includes("bitget")) contacted.push(u); return new Response("{}", { status: 500 }); }) as typeof fetch;
   try {
-    const state = { style: "day_trading", assets: [{ marginCoin: "USDT", accountEquity: "1000", available: "1000" }], positions: [], orders: [] };
+    const state = { ledger: [{ id: "a", at: new Date().toISOString(), symbol: "XAUUSDT", interval: "15m", style: "day_trading", side: "BUY", score: 0.5, entry: 100, stop: 99, targets: [101, 102, 103], taken: true, status: "open", r: null }], style: "day_trading", assets: [{ marginCoin: "USDT", accountEquity: "1000", available: "1000" }], positions: [], orders: [] };
     const first: any = await (await call({ ...state, responses: {} })).json();
     assert.equal(first.complete, false, JSON.stringify(first));
     assert.ok(first.needs.some((n: string) => n.includes("XAUUSDT")));
@@ -40,6 +40,8 @@ test("asks the phone for market data, then completes without contacting Bitget",
     }
     assert.equal(reply.complete, true, JSON.stringify(reply));
     assert.deepEqual(reply.intents, []);
+    assert.equal(reply.ledger.length, 1, "the phone's signal history comes back");
+    assert.equal(reply.measured.threshold, 0);
     assert.equal(contacted.filter((u) => /market\/(candles|orderbook|fills)/.test(u)).length, 0, contacted.join());
   } finally { globalThis.fetch = real; }
 });

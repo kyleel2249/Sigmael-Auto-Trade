@@ -9,12 +9,12 @@ All live trades are sent by the Android app on the phone's own connection. Cloud
 ## Set up
 1. In Bitget, create an API key with futures read and trade only. Leave withdrawal and transfer off.
 2. Android app → Trade → **Phone-direct trading** → **Keys and limits**. Save, then check that **Test** says "Connected from this phone".
-3. Set the per-order limit (default 100 USDT) and daily agent order limit (default 10). Gold needs a limit high enough to meet Bitget's minimum size.
+3. Optionally set a daily agent order limit (0 = none). There is no per-order USDT limit.
 
 ## How it works
 - Manual LIVE orders are signed on the phone and sent to Bitget. Keys are encrypted with Android Keystore and are never sent to the Worker.
-- Agents (LIVE mode → Start auto-trade): the phone reads Bitget, sends market data, balances, positions and pending orders to `POST /api/agents/phone-plan`, and the Worker runs the same agent gates and returns sized order intents. The endpoint cannot place orders and stores nothing. The phone signs and sends.
-- At most one position or order per contract and three in total. The phone limit only ever shrinks the agents' size.
+- Agents (LIVE mode → Start auto-trade): the phone reads Bitget, sends market data, balances, positions and pending orders to `POST /api/agents/phone-plan`, and the Worker runs the same agent gates and returns sized order intents. The endpoint cannot place orders and stores nothing; the signal history it scores is kept on the phone and sent with each request. The phone signs and sends.
+- At most one position or order per contract and three in total. Agent size is the Worker's risk-based size (by default at most 20% of equity and no more than available balance). A manual order is limited only by your balance and Bitget's own rules.
 - TPSL: the phone places a trailing order (0.5% callback, armed beyond breakeven and 0.35% costs) and never cancels a stop you set yourself.
 
 ## Limits
@@ -23,3 +23,16 @@ All live trades are sent by the Android app on the phone's own connection. Cloud
 - Demo mode still runs on the server.
 
 - On a Unified Trading Account the app uses `/api/v3` (`BitgetDirect`, `uta = true` by default).
+
+## Cancel one order
+**Show positions and orders** lists open positions and resting orders, refreshed every 10 seconds. **Cancel** beside an order cancels only that order, after you confirm.
+
+## Market data freshness
+- A price used by the phone must carry a Bitget timestamp no more than 10 seconds old.
+- An agent order is not sent if the live price has moved more than 1% from the planned entry.
+- A failed or unreadable market reply is marked unusable and never analysed.
+- A missing, stale or inconsistent order book is left out of scoring. It does not reject a trade by itself.
+- If positions or orders cannot be read, the lists are cleared rather than left showing old values.
+
+## Signal threshold
+Every directional candidate, taken or not, is recorded on the phone and later replayed against candles, net of an assumed 0.25% cost. No score threshold applies until 50 outcomes are resolved and a higher cut-off earns more total R. These are candle replays with a stop and 2R target, **not your exchange fills**; live exits use trailing stops and no stop loss, so real results can differ. Uninstalling or clearing app data erases the history.

@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BitgetDirectTest {
-    private class Fake(private val dropOrder: Boolean = false, private val position: Boolean = false) : BitgetTransport {
+    private class Fake(private val dropOrder: Boolean = false, private val position: Boolean = false, private val tickerTs: Long = 5000) : BitgetTransport {
         val calls = mutableListOf<Triple<String, String, String?>>()
         var headers: Map<String, String> = emptyMap()
 
@@ -19,7 +19,7 @@ class BitgetDirectTest {
             val data = when {
                 "public/time" in path -> """{"serverTime":"5000"}"""
                 "market/contracts" in path -> """[{"volumePlace":"2","sizeMultiplier":"0.01","minTradeNum":"0.01","minTradeUSDT":"5","pricePlace":"2","priceEndStep":"1","minLever":"1","maxLever":"100"}]"""
-                "market/ticker" in path -> """[{"lastPr":"2000"}]"""
+                "market/ticker" in path -> """[{"lastPr":"2000","ts":"$tickerTs"}]"""
                 "account/account?" in path -> """{"marginMode":"crossed","posMode":"one_way_mode"}"""
                 "all-position" in path -> if (position) """[{"symbol":"XAUUSDT","holdSide":"long","total":"0.02","openPriceAvg":"2000","markPrice":"2001","posMode":"one_way_mode","marginCoin":"USDT"}]""" else "[]"
                 "orders-plan-pending" in path -> """{"entrustedList":[]}"""
@@ -52,7 +52,7 @@ class BitgetDirectTest {
 
     @Test fun `places a signed order with the size rounded down and account settings applied first`() {
         val fake = Fake()
-        assertEquals("42", BitgetDirect(keys, fake, false) { 1000 }.place(order(takeProfit = 2050.0), 100.0))
+        assertEquals("42", BitgetDirect(keys, fake, false) { 1000 }.place(order(takeProfit = 2050.0)))
         val posts = fake.calls.filter { it.first == "POST" }
         assertEquals(listOf("set-margin-mode", "set-leverage", "place-order"), posts.map { it.second.substringAfterLast('/') })
         val body = JSONObject(posts.last().third!!)
@@ -63,18 +63,18 @@ class BitgetDirectTest {
         assertEquals(BitgetDirect.sign("s", "5000", "POST", "/api/v2/mix/order/place-order", posts.last().third!!), fake.headers["ACCESS-SIGN"])
     }
 
-    @Test fun `refuses over the phone limit, under the minimum and outside the three portfolios before any write`() {
+    @Test fun `refuses under the minimum and outside the three portfolios before any write`() {
         val fake = Fake()
         val client = BitgetDirect(keys, fake, false)
-        for (bad in listOf(order(1.0), order(0.001), order().copy(symbol = "BTCUSDT"), order().copy(leverage = 500))) {
-            assertTrue(runCatching { client.place(bad, 100.0) }.exceptionOrNull() is BitgetDirectException)
+        for (bad in listOf(order(0.001), order().copy(symbol = "BTCUSDT"), order().copy(leverage = 500))) {
+            assertTrue(runCatching { client.place(bad) }.exceptionOrNull() is BitgetDirectException)
         }
         assertFalse(fake.calls.any { it.first == "POST" })
     }
 
     @Test fun `a lost order reply is reported as unknown and never resent`() {
         val fake = Fake(dropOrder = true)
-        val error = runCatching { BitgetDirect(keys, fake, false).place(order(), 100.0) }.exceptionOrNull() as BitgetDirectException
+        val error = runCatching { BitgetDirect(keys, fake, false).place(order()) }.exceptionOrNull() as BitgetDirectException
         assertFalse(error.definite)
         assertEquals(1, fake.calls.count { "place-order" in it.second })
     }
@@ -107,10 +107,49 @@ class BitgetDirectTest {
             }
             HttpReply(200, """{"code":"00000","data":$data}""")
         }
-        assertEquals("42", BitgetDirect(keys, transport).place(order(), 100.0))
+        assertEquals("42", BitgetDirect(keys, transport).place(order()))
         val body = JSONObject(calls.last { it.first == "/api/v3/trade/place-order" }.second!!)
         assertEquals("long", body.getString("posSide"))
         assertEquals("0.02", body.getString("qty"))
         assertFalse(calls.any { "/api/v2/mix/account" in it.first || "/api/v2/mix/order" in it.first })
+    }
+
+    @Test fun `there is no per-order USDT limit`() {
+        val fake = Fake()
+        assertEquals("42", BitgetDirect(keys, fake, false) { 5000 }.place(order(50.0)))
+    }
+
+    @Test fun `a stale price or a moved market places nothing`() {
+        val stale = Fake(tickerTs = 5000 - MAX_PRICE_AGE_MS - 1)
+        val market = order().copy(limitPrice = null)
+        assertTrue(runCatching { BitgetDirect(keys, stale, false) { 5000 }.place(market) }.exceptionOrNull() is BitgetDirectException)
+        val moved = Fake()
+        assertTrue(runCatching { BitgetDirect(keys, moved, false) { 5000 }.place(order().copy(limitPrice = 1900.0), 1.0) }.exceptionOrNull() is BitgetDirectException)
+        assertFalse((stale.calls + moved.calls).any { it.first == "POST" })
+    }
+
+    @Test fun `a broken market reply is marked unusable`() {
+        var calls = 0
+        val client = BitgetDirect(keys, BitgetTransport { _, _, _, _ -> calls++; HttpReply(502, "<html>") })
+        val reply = client.publicRead("/api/v3/market/tickers?category=USDT-FUTURES&symbol=XAUUSDT")
+        assertEquals("broken_market_data", JSONObject(reply).getString("code"))
+        assertEquals(2, calls)
+    }
+
+    @Test fun `open orders are listed and one is cancelled by its id`() {
+        val bodies = mutableListOf<String>()
+        val client = BitgetDirect(keys, BitgetTransport { _, url, _, body ->
+            val data = when {
+                "public/time" in url -> """{"serverTime":"5000"}"""
+                "unfilled-orders" in url -> """{"list":[{"symbol":"XAUUSDT","orderId":"7","side":"sell","orderType":"limit","price":"2100","qty":"0.02","cumExecQty":"0"}]}"""
+                else -> { bodies += body.orEmpty(); "{}" }
+            }
+            HttpReply(200, """{"code":"00000","data":$data}""")
+        })
+        val order = client.openOrders().single()
+        assertFalse(order.buy)
+        assertEquals(0.02, order.size, 0.0)
+        client.cancel(order.symbol, order.orderId)
+        assertEquals("7", JSONObject(bodies.single()).getString("orderId"))
     }
 }
