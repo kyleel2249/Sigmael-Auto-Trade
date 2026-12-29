@@ -3,6 +3,7 @@
  * Uses public market prices and keeps simulated futures positions, fills and P&L in the execution KV.
  * It never contacts a broker. Exits: manual close (full or partial), take-profit and TPSL (the trailing profit stop).
  * There is no stop-loss: `stop` on a position is the armed TPSL level and stays null until the trade is in profit.
+ * No exit, manual or automatic, is filled unless it nets a profit after fees and slippage.
  * A Worker agent's limit order the market has not reached rests until it fills or expires.
  */
 import { authenticate, sameOrigin } from "./auth/session.ts";
@@ -93,7 +94,7 @@ export async function demoState(env: DemoEnv, priceOf?: PriceOf) {
   };
 }
 
-/** Closes all or part of a simulated position at `price`, with exit slippage and fee. Returns null when nothing is held. */
+/** Closes all or part of a simulated position at `price`, only for a net profit. Returns null when nothing is held. */
 async function settle(kv: KV, symbol: string, price: number, reason: string, now: number, quantity?: number, oid?: string) {
   const p = await readPosition(kv, symbol);
   if (!p) return null;
@@ -101,6 +102,7 @@ async function settle(kv: KV, symbol: string, price: number, reason: string, now
   const exit = price * (1 - (sign(p) * SLIPPAGE_BPS) / 10_000);
   const entryFee = p.entryFee * (qty / p.quantity), exitFee = exit * qty * FEE_RATE;
   const gross = (exit - p.entryPrice) * qty * sign(p), net = gross - entryFee - exitFee;
+  if (!(net > 0)) return { ok: false as const, error: "close_not_in_net_profit", message: symbol + " held: closing now would not net a profit.", simulated: true, broker_contacted: false, netIfClosed: net };
   const id = oid ?? ("x" + now.toString(36) + symbol.slice(0, 6)).slice(0, 36);
   const at = new Date(now).toISOString();
   const trade: DemoTrade = { ref: "sim:" + id, symbol, side: p.direction === "long" ? "buy" : "sell", entry: p.entryPrice, exit, qty, openedAt: Date.parse(p.openedAt), closedAt: now, gross, fees: entryFee + exitFee, net, agent: p.agentId, strategy: p.strategyId, reason };
@@ -112,7 +114,7 @@ async function settle(kv: KV, symbol: string, price: number, reason: string, now
   if (position) await kv.put(positionKey(symbol), json(position), TTL); else await dropPosition(kv, symbol);
   const side = p.direction === "long" ? "sell" : "buy";
   const fill = { id: "sim-" + id, orderId: "sim-" + id, symbol, side, quantity: qty, price: exit, notional: exit * qty, fee: exitFee, feeRate: FEE_RATE, slippageBps: SLIPPAGE_BPS, filledAt: at };
-  const value = { ok: true, outcome: "filled", broker: "eti_demo_simulator", mode: "demo", environment: "bitget_demo", simulated: true, exchangeOrderPlaced: false, brokerContacted: false,
+  const value = { ok: true as const, outcome: "filled", broker: "eti_demo_simulator", mode: "demo", environment: "bitget_demo", simulated: true, exchangeOrderPlaced: false, brokerContacted: false,
     clientOrderId: id, symbol, side, quantity: qty, referencePrice: price, reduceOnly: true, tradeSide: "close", order: fill, fill, position, trade, reason, at, executedAt: at };
   await record(kv, id, at, value);
   return value;
@@ -130,7 +132,8 @@ export async function placeDemoSimulatedOrder(env: DemoEnv, body: any, now = Dat
   const open = await readPosition(kv, symbol);
   if (body?.tradeSide === "close" || body?.reduceOnly === true) {
     if (!open || (open.direction === "long") !== (side === "sell")) return refused("no_matching_demo_position", 409, { symbol });
-    return reply(await settle(kv, symbol, ref, "manual close", now, qty, oid), 201);
+    const result = await settle(kv, symbol, ref, "manual close", now, qty, oid);
+    return reply(result, result && !result.ok ? 409 : 201);
   }
   if (open) return refused("demo_position_already_open", 409, { symbol });
   if (await readPending(kv, symbol)) return refused("demo_order_already_resting", 409, { symbol });
@@ -193,7 +196,11 @@ export async function sweepDemoPositions(env: DemoEnv, priceOf: PriceOf, now = D
     const d = sign(p);
     const reason = p.stop !== null && (price - p.stop) * d <= 0 ? "trailing profit stop"
       : p.takeProfit !== null && p.takeProfit !== undefined && (price - p.takeProfit) * d >= 0 ? "take profit" : null;
-    if (reason) { if (await settle(kv, p.symbol, price, reason, now)) closed.push(p.symbol); continue; }
+    if (reason) {
+      const result = await settle(kv, p.symbol, price, reason, now);
+      if (result?.ok) closed.push(p.symbol);
+      continue;
+    }
     const trail = advanceTrail(p.trail, p.entryPrice, p.direction, price, cfg);
     if (trail.stop !== (p.trail?.stop ?? null) || trail.best !== p.trail?.best) await kv.put(positionKey(p.symbol), json({ ...p, trail, stop: trail.stop }), TTL);
   }
@@ -207,7 +214,8 @@ export async function closeDemoPosition(env: DemoEnv, symbol: string, fraction: 
   if (!p) return refused("no_matching_demo_position", 409, { symbol });
   const price = await priceOf(symbol);
   if (!price) return refused("price_unavailable", 503);
-  return reply(await settle(kv, symbol, price, "manual close", now, fraction > 0 && fraction < 1 ? p.quantity * fraction : p.quantity));
+  const result = await settle(kv, symbol, price, "manual close", now, fraction > 0 && fraction < 1 ? p.quantity * fraction : p.quantity);
+  return reply(result, result && !result.ok ? 409 : 200);
 }
 
 /** GET /api/demo/state (public), POST /api/demo/close and /api/demo/reset (demo session or operator). */

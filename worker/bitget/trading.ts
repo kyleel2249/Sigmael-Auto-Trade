@@ -1,5 +1,6 @@
 import { blockingUnknown } from "../trade-desk/unknown.ts";
 import { bitgetWriteBlocked, serverExecutionOff, SERVER_EXECUTION_OFF_MESSAGE } from "../server-execution.ts";
+import { profitClose } from "../profit/close-guard.ts";
 /**
  * Explicitly confirmed Bitget live order adapter (Classic V2 account endpoints).
  * This module never handles transfers or withdrawals. All orders require master ETI auth,
@@ -122,6 +123,12 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
   const estimatedNotional=(market==="spot"||margin)&&type==="market"&&side==="buy"?quoteAmount:qty*(type==="limit"?price:referencePrice);
   if(!(Number.isFinite(maxNotional)&&maxNotional>0)||!(estimatedNotional>0)||estimatedNotional>maxNotional)return response({ok:false,error:"notional_limit",message:"Provide a valid reference price and keep estimated order notional within ETI_BITGET_MAX_NOTIONAL_USDT ("+maxNotional+").",estimatedNotional:Number.isFinite(estimatedNotional)?estimatedNotional:null,maxNotional},400);
   if(await kv.get(keyPrefix+":id:"+clientOid))return response({ok:false,error:"duplicate_client_order_id",message:"This clientOrderId is already recorded; check Bitget order history before retrying."},409);
+  let orderType=type,orderPrice=price,orderForce=force;
+  if(closeOnly&&futures){
+    const guard=await profitClose(env,{symbol,market,side,tradeSide},deps);
+    if(!guard.ok)return response({ok:false,error:"close_not_in_net_profit",message:guard.message,broker_contacted:false},409);
+    orderType="limit";orderPrice=Number(guard.price);orderForce="ioc";
+  }
   const pending={outcome:"unknown",broker:demo?"bitget_demo":"bitget",environment:demo?"bitget_demo":"live",mode:demo?"demo":"live",symbol,side,type,quantity:qty,referencePrice:Number.isFinite(referencePrice)?referencePrice:null,estimatedNotional,clientOrderId:clientOid,market,at,executionSource:source,stage:"pending",brokerContacted:false,...(body?.reduceOnly===true?{reduceOnly:true}:{}),...(body?.tradeSide==="close"?{tradeSide:"close"}:{})};
   if(!reduceOnly&&tradeSide!=="close"){const blocked=await blockingUnknown(env,demo?"bitget_demo":"bitget",{fetchImpl:deps.fetchImpl,now});if(blocked)return response({ok:false,error:"execution_unknown_pending",message:blocked,broker_contacted:false},409);}
   // Reserve before any exchange call. Keep an indeterminate reservation if a network response is lost.
@@ -134,7 +141,7 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
     return r;
   };
   // Futures account configuration is explicit and confirmed before the order call.
-  if(futures){
+  if(futures&&!closeOnly){
     // Bitget refuses margin-mode changes while positions/orders exist. Read the current setting first and only mutate it when necessary.
     let current:any;
     try { current=await bitgetGetSigned(env as any,"/api/v2/mix/account/account",{symbol,productType,marginCoin},{fetchImpl:deps.fetchImpl,now:deps.now}); }
@@ -158,7 +165,7 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
     payload={symbol,side,orderType:type,loanType:["normal","autoLoan","autoRepay","autoLoanAndRepay"].includes(body?.loanType)?body.loanType:"normal",force:type==="limit"?force:undefined,price:type==="limit"?String(price):undefined,baseSize:type==="market"&&side==="buy"?undefined:String(qty),quoteSize:type==="market"&&side==="buy"?String(quoteAmount):undefined,clientOid};
   } else {
     path="/api/v2/mix/order/place-order";
-    payload={symbol,productType,marginMode,marginCoin,size:String(qty),price:type==="limit"?String(price):undefined,side,tradeSide,orderType:type,force:type==="limit"?force:undefined,clientOid,reduceOnly:reduceOnly?"YES":"NO",
+    payload={symbol,productType,marginMode,marginCoin,size:String(qty),price:orderType==="limit"?String(orderPrice):undefined,side,tradeSide,orderType,force:orderType==="limit"?orderForce:undefined,clientOid,reduceOnly:reduceOnly?"YES":"NO",
       presetStopSurplusPrice:sendTakeProfit?String(body.plan.tp1):undefined};
   }
   const sent=await bitgetPost(env,path,payload,deps);
@@ -167,5 +174,5 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
     return response({ok:false,outcome:result.outcome,error:sent.definite?"broker_rejected":"broker_outcome_unknown",detail:sent.data,broker:"bitget",broker_contacted:true,audit_recorded:true,message:sent.definite?"Bitget rejected this order.":"Bitget's response was not definitive. Check Bitget order history before retrying; the client order ID remains reserved."},502);
   }
   await record("executed",{stage:"order",brokerOrderId:sent.data?.orderId??null,brokerStatus:"accepted",brokerResponse:sent.data});
-  return response({ok:true,outcome:"executed",broker:demo?"bitget_demo":"bitget",mode:demo?"demo":"live",environment:demo?"bitget_demo":"live",simulated:false,exchangeOrderPlaced:true,brokerOrderId:sent.data?.orderId??null,brokerStatus:"accepted",order:sent.data,market,symbol,side,type,quantity:qty,leverage:futures?lev:null,marginMode:futures?marginMode:null,executedAt:at,live_trading:true,audit_recorded:true,notice:"Bitget accepted the live order. Confirm final fill status in Bitget order history; an acknowledgement is not a guaranteed fill."},201);
+  return response({ok:true,outcome:"executed",broker:demo?"bitget_demo":"bitget",mode:demo?"demo":"live",environment:demo?"bitget_demo":"live",simulated:false,exchangeOrderPlaced:true,brokerOrderId:sent.data?.orderId??null,brokerStatus:"accepted",order:sent.data,market,symbol,side,type:orderType,quantity:qty,leverage:futures?lev:null,marginMode:futures?marginMode:null,executedAt:at,live_trading:true,audit_recorded:true,notice:"Bitget accepted the live order. Confirm final fill status in Bitget order history; an acknowledgement is not a guaranteed fill."},201);
 }
