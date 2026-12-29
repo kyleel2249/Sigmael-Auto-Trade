@@ -47,8 +47,8 @@ export interface AutopilotDeps {
   loadCandles?: (symbol: string, interval: string) => Promise<Kline[]>;
 }
 function autopilotMode(env: AgentAutopilotEnv) {
-  const demoRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_demo";
   const liveRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
+  const demoRequested = !liveRequested; // bitget_demo is the default: agents never use the internal ledger
   const creds = bitgetCreds(env as any);
   const ready = demoRequested
     ? !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true"

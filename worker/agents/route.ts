@@ -406,14 +406,9 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         catch (e) { const big = e instanceof Error && e.message === "body_too_large"; return reply({ error: big ? "body_too_large" : "invalid_json" }, big ? 413 : 400); }
       }
       const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
-      if (isExec && !["bitget", "bitget_demo", "eti_paper"].includes(String(exReq.broker ?? ""))) return reply({ error: "legacy_broker_entries_retired", message: "Only Bitget live futures, credential-free Demo simulation, and legacy assigned internal-paper execution are enabled." }, 410);
+      if (isExec && !["bitget", "bitget_demo"].includes(String(exReq.broker ?? ""))) return reply({ error: "legacy_broker_entries_retired", message: "Only Bitget live futures and credential-free Demo (bitget_demo) execution are enabled." }, 410);
       if (isExec && (exReq.broker === "bitget" || exReq.broker === "bitget_demo") && exReq.bitgetMarket && exReq.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures" }, 400);
-      if (isExec && exReq.broker === "eti_paper") {
-        const actorId = String((exReq as any).executionSource?.actorId ?? "");
-        const assignment = tradingAssignmentByAgentId(actorId);
-        if (!assignment) return reply({ error: "paper_role_not_enabled", message: "Internal paper execution is reserved for the six assigned portfolio agents (long entries only; shorts need Bitget futures, live or demo)." }, 403);
-      }
-      const venueScope = !exReq.broker || exReq.broker === "eti_paper" || exReq.broker === "bitget_demo" ? "paper" : null;
+      const venueScope = !exReq.broker || exReq.broker === "bitget_demo" ? "paper" : null;
       const sessionOk = !!venueScope && !!auth?.scopes.has(venueScope);
       const authed = privileged || !!auth?.open || sessionOk;
       if (isExec && !authed) return venueScope

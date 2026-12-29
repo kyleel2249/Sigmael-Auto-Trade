@@ -36,7 +36,7 @@ export function agentRuntimeStatus(env: RuntimeEnv) {
     && !killSwitch;
   const autopilotEnabled = env.ETI_AGENT_AUTOPILOT_ENABLED === "true";
   const autopilotLiveRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
-  const autopilotDemoRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_demo";
+  const autopilotDemoRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE !== "bitget_live"; // bitget_demo is the default
   const bitgetDemoReady = autopilotEnabled && autopilotDemoRequested && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && !killSwitch;
   const autopilotLiveReady = autopilotEnabled && autopilotLiveRequested && bitgetGatewayConfigured && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && !killSwitch;
   const oandaCredentialsConfigured = !!(env.OANDA_API_TOKEN && env.OANDA_ACCOUNT_ID);

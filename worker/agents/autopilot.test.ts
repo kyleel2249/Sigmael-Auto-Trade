@@ -66,7 +66,7 @@ test("fifteen-minute intraday autopilot is scheduled independently of one-minute
   const heartbeat = JSON.parse(kv.data.get("agent-autopilot:heartbeat") || "null");
   assert.equal(heartbeat.status, "completed");
   assert.equal(heartbeat.cron, "*/15 * * * *");
-  assert.equal(heartbeat.mode, "internal_paper_only");
+  assert.equal(heartbeat.mode, "bitget_demo");
   assert.equal(heartbeat.liveOrdersAllowed, false);
   assert.equal(heartbeat.skipped, "autopilot_disabled");
   assert.ok(Date.parse(heartbeat.at) > 0);
@@ -105,7 +105,7 @@ test("autopilot is disabled unless explicitly enabled", async () => {
 });
 
 test("paper scalping with no engine detecting a setup takes no trade", async () => {
-  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_EXECUTION_LOG: memoryKV(), ETI_PAPER_START_BALANCE: "10000" };
+  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_DB: {}, ETI_EXECUTION_LOG: memoryKV(), ETI_PAPER_START_BALANCE: "10000" };
   let calls = 0;
   const app = { fetch: async () => { calls++; return Response.json({}); } };
   const result = await runAgentAutopilotCycle(env, app, 1_860_000, "scalping");
@@ -114,10 +114,10 @@ test("paper scalping with no engine detecting a setup takes no trade", async () 
   assert.ok(result.outcomes.every((o: any) => o.status === "no_trade" && o.reason === "no_directional_signal"));
 });
 
-test("autopilot preflights Commander, confidence and Risk Manager before paper order submission", async () => {
+test("autopilot preflights Commander, confidence and Risk Manager before demo order submission", async () => {
   const kv = memoryKV();
   const env: any = {
-    ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT",
+    ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_DB: {}, ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT",
     ETI_AGENT_AUTOPILOT_INTERVAL: "15m", ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE: "0.65",
     ETI_AGENT_AUTOPILOT_MIN_AGREEMENT: "0.65", ETI_EXECUTION_TOKEN: "master-token",
     ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000",
@@ -139,12 +139,13 @@ test("autopilot preflights Commander, confidence and Risk Manager before paper o
   assert.equal(calls.slice(2, 3).every(x => x.path === "/api/omnisignal"), true, "the active profile strategy must be consulted");
   assert.equal(calls[0].body.provider, "bitget");
   assert.equal(calls[0].body.market, "futures");
-  assert.equal(calls[0].body.execution, undefined, "preflight must remain read-only");
+  assert.equal(calls[0].body.execution.broker, "bitget_demo", "preflight carries the demo context; /analyze submits nothing");
   assert.equal(calls[0].body.record, true, "automatic council decisions must be durably recorded");
   assert.equal(calls[3].path, "/api/agents/execute");
-  assert.equal(calls[3].body.execution.broker, "eti_paper");
+  assert.equal(calls[3].body.execution.broker, "bitget_demo");
   assert.equal(calls[3].body.execution.executionSource.actorType, "automation");
-  assert.equal(result.liveOrdersAllowed, false);
+  assert.equal(result.mode, "bitget_demo");
+  assert.equal(result.liveOrdersAllowed, true, "demo orders are simulated");
 });
 
 test("live autopilot opens guarded Bitget futures in either direction after account and strategy approval",async()=>{
@@ -187,7 +188,7 @@ test("live autopilot fails closed when Bitget live gates are incomplete",async()
 });
 test("autopilot preserves classified analysis failures and skips downstream calls", async () => {
   const kv = memoryKV();
-  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000" };
+  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_DB: {}, ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000" };
   const calls: string[] = [];
   const app = { fetch: async (req: Request) => {
     const path = new URL(req.url).pathname; calls.push(path);
@@ -203,7 +204,7 @@ test("autopilot preserves classified analysis failures and skips downstream call
 
 test("autopilot records council abstention diagnostics and skips downstream gates", async () => {
   const kv = memoryKV();
-  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000" };
+  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_DB: {}, ETI_AGENT_AUTOPILOT_CONFIG: '{"confirmation":"strict"}', ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000" };
   const calls: string[] = [];
   const app = { fetch: async (req: Request) => {
     const path = new URL(req.url).pathname; calls.push(path);
@@ -216,8 +217,7 @@ test("autopilot records council abstention diagnostics and skips downstream gate
   } };
   const result = await runAgentAutopilotCycle(env, app, 2_550_000);
   assert.equal(result.submitted, 0);
-  assert.equal(calls.length, 9, "the other engines are still consulted when the council abstains");
-  assert.equal(result.outcomes[0].reason, "short_entry_requires_bitget_futures", "the council's short consensus is a signal; paper mode cannot hold shorts");
+  assert.equal(calls.length, 3, "strict confirmation: an abstaining council skips the downstream gates");
   assert.equal(result.outcomes[0].councilDiagnostics.deliberation.direction, "short");
   assert.equal(result.outcomes[0].councilDiagnostics.proposalAvailable, false);
   assert.match(result.outcomes[0].councilDiagnostics.rationale[0], /ATR unavailable/);
@@ -225,7 +225,7 @@ test("autopilot records council abstention diagnostics and skips downstream gate
 
 test("autopilot runs and records the full council before abstaining on strategy disagreement", async () => {
   const kv = memoryKV();
-  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000", ETI_AGENT_AUTOPILOT_CONFIG: '{"confirmation":"strict"}' };
+  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_DB: {}, ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000", ETI_AGENT_AUTOPILOT_CONFIG: '{"confirmation":"strict"}' };
   const calls: string[] = [];
   const app = { fetch: async (req: Request) => {
     const path = new URL(req.url).pathname;
@@ -244,8 +244,8 @@ test("autopilot runs and records the full council before abstaining on strategy 
   assert.equal(result.outcomes[0].council.auditPersistence, "d1");
 });
 
-test("paper mode never turns a short signal into a spot BUY", async () => {
-  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: memoryKV(), ETI_PAPER_START_BALANCE: "10000" };
+test("demo mode never turns a short signal into a BUY", async () => {
+  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_DB: {}, ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: memoryKV(), ETI_PAPER_START_BALANCE: "10000" };
   const calls: string[] = [];
   const app = { fetch: async (req: Request) => {
     const path = new URL(req.url).pathname; calls.push(path);
@@ -255,13 +255,13 @@ test("paper mode never turns a short signal into a spot BUY", async () => {
   } };
   const result = await runAgentAutopilotCycle(env, app, 2_400_000, "scalping");
   assert.equal(result.submitted, 0);
-  assert.equal(calls.filter(x => x === "/api/agents/execute").length, 0);
-  assert.ok(result.outcomes.every((o: any) => o.signalSide === "SELL" && o.reason === "short_entry_requires_bitget_futures"));
+  assert.equal(calls.filter(x => x === "/api/agents/execute").length, 3);
+  assert.ok(result.outcomes.every((o: any) => o.signalSide !== "BUY"));
 });
 
 test("autopilot refuses a trade below configured confidence and agreement", async () => {
   const kv = memoryKV();
-  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000", ETI_AGENT_AUTOPILOT_CONFIG: '{"confirmation":"strict","minConfidence":0.65}' };
+  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_DB: {}, ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000", ETI_AGENT_AUTOPILOT_CONFIG: '{"confirmation":"strict","minConfidence":0.65}' };
   const calls: string[] = [];
   const app = { fetch: async (req: Request) => {
     const path = new URL(req.url).pathname; calls.push(path);
@@ -279,7 +279,7 @@ test("autopilot refuses a trade below configured confidence and agreement", asyn
 
 test("autopilot idempotency claim prevents duplicate symbol-slot runs", async () => {
   const kv = memoryKV();
-  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000", ETI_AGENT_AUTOPILOT_CONFIG: '{"confirmation":"strict"}' };
+  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_DB: {}, ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000", ETI_AGENT_AUTOPILOT_CONFIG: '{"confirmation":"strict"}' };
   let calls = 0;
   const app = { fetch: async (req: Request) => { calls++; const path = new URL(req.url).pathname; if (path === "/api/analysis/liquidity-fvg") return Response.json({ autopilotEligible: true, direction: "BUY", score: 91, safety: { submitsOrder: false, bypassesRiskManager: false }, blocks: [] }); return path === "/api/omnisignal" ? Response.json({ decision: "HOLD", tradeable: false, confidence: 20, validation: { hardFailures: [] } }) : Response.json({ decision: { action: "NO_TRADE" } }); } };
   const now = 2_400_000;
