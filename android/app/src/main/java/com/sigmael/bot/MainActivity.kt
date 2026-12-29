@@ -202,6 +202,8 @@ private fun SigmaelApp() {
         if (changed) tradeDesk.refreshPhone()
     }
     var deskPage by rememberSaveable { mutableStateOf(0) }
+    var testMode by rememberSaveable { mutableStateOf("backtest") }
+    val openTesting = { mode: String -> testMode = mode; deskPage = 2; selected = Destination.DESK }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BackHandler(enabled = selected != Destination.MARKET) { selected = Destination.MARKET }
     MaterialTheme(colorScheme = darkColorScheme(
@@ -222,6 +224,7 @@ private fun SigmaelApp() {
                 when (selected) {
                     Destination.MARKET -> Column(page) {
                         Sections(listOf("Pro Terminal", "Overview"), marketPage) { marketPage = it }
+                        TestButtons(openTesting)
                         if (marketPage == 0) {
                             MarketTerminal(
                                 Modifier.fillMaxWidth().weight(1f), terminalSymbol, terminalReload,
@@ -244,6 +247,7 @@ private fun SigmaelApp() {
                     }
                     Destination.TRADE -> Column(page) {
                         TradeTabs(tradeTab) { tradeTab = it }
+                        TestButtons(openTesting)
                         if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
                         if (tradeTab == TradeTab.ORDERS && newOrder) {
                             ScrollPage(Modifier.fillMaxWidth().weight(1f)) {
@@ -280,10 +284,11 @@ private fun SigmaelApp() {
                         else WebPage(Modifier.fillMaxWidth().weight(1f), if (intelPage == 2) "/trade-reports" else "/trade-intelligence")
                     }
                     Destination.DESK -> Column(page) {
-                        Sections(listOf("Order desk", "Research", "Command"), deskPage) { deskPage = it }
+                        Sections(listOf("Order desk", "Research", "Testing", "Command"), deskPage) { deskPage = it }
                         when (deskPage) {
                             0 -> ScrollPage(Modifier.fillMaxWidth().weight(1f)) { TradeDesk(tradeDesk) }
                             1 -> ScrollPage(Modifier.fillMaxWidth().weight(1f)) { ReportsScreen(dashboard) }
+                            2 -> WebPage(Modifier.fillMaxWidth().weight(1f), "/testing?mode=$testMode&symbol=$selectedSymbol")
                             else -> WebPage(Modifier.fillMaxWidth().weight(1f), "/command")
                         }
                     }
@@ -313,6 +318,17 @@ private fun MarketTerminal(modifier: Modifier, symbol: String, reload: Int, onSy
         val start = remember(reload) { symbol }
         androidx.compose.runtime.key(reload) {
             CommandCentre(Modifier.fillMaxWidth().weight(1f), "/terminal?view=market&symbol=$start", onSymbol = onSymbol)
+        }
+    }
+}
+
+/** Opens the backtest or forward test page, where the results are shown. */
+@Composable
+private fun TestButtons(onOpen: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(onClick = { onOpen("backtest") }, modifier = Modifier.weight(1f)) { Text("Backtest", fontWeight = FontWeight.Bold) }
+        Button(onClick = { onOpen("forward") }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Positive, contentColor = Ink)) {
+            Text("Forward test", fontWeight = FontWeight.Bold)
         }
     }
 }

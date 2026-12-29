@@ -43,6 +43,15 @@ Runtime schema creation is not performed on request paths. Database schema chang
 
 See [D1 architecture](docs/D1_ARCHITECTURE.md), [environment variables](docs/ENVIRONMENT_VARIABLES.md), and [agent autopilot](docs/AGENT_AUTOPILOT.md).
 
+## Backtest and forward test
+
+Open `/testing` (or tap **Backtest** / **Forward test** in the app). Both run on the device and send no orders.
+
+- **Backtest** replays an agent's signal engine on past candles with fees and slippage.
+- **Forward test** starts at the moment you tap it and paper-trades only candles that close afterwards. Recorded decisions are never recalculated. Progress is kept on that device and catches up when the page is reopened.
+
+The live agent council, liquidity/FVG gate and Risk Manager are not replayed, so live agents usually trade less. After changing engine code run `npm run build:testing`.
+
 ## Demo (no keys, no sign-in)
 
 `/demo` on the Worker, or open [`demo/sigmael-demo.html`](demo/sigmael-demo.html) straight from disk. It trades virtual funds on Bitget's public market data and switches to clearly labelled simulated prices when Bitget cannot be reached. It never sends an order to an exchange. Its six agents use a simple demo rule, not the production engine. Edit `demo/src/`, then run `npm run build:demo`.

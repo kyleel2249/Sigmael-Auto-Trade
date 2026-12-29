@@ -6,7 +6,7 @@ import type { Kline } from "../market.ts";
 import { TF_SECONDS, TIMEFRAMES, type Strategy, type Timeframe } from "./timeframes.ts";
 import { EXECUTION_TF } from "./timeframes.ts";
 import { runOmnisignal } from "./omnisignal.ts";
-import { DEFAULT_PAPER_CONFIG, MemoryPaperStore, PaperEngine, type PaperConfig } from "./paper.ts";
+import { DEFAULT_PAPER_CONFIG, MemoryPaperStore, PaperEngine, type PaperConfig, type PaperPosition, type PaperState } from "./paper.ts";
 import { MIN_SAMPLE, computeReport, reportsByEngine, type ClosedTrade, type PerformanceReport } from "./performance.ts";
 import type { Thresholds, Weights } from "./validation.ts";
 
@@ -14,6 +14,15 @@ export type History = Partial<Record<Timeframe, Kline[]>>;
 export interface ReplayConfig {
   symbol: string; strategy: Strategy; startingEquity?: number; stepBars?: number; windowCandles?: number; warmupBars?: number;
   enabledEngines?: { swift: boolean; gainz: boolean }; weights?: Weights; thresholds?: Partial<Thresholds>; maxCostR?: number; eliteGate?: boolean; /** Round-trip cost assumption in bps for the validator gate. Default: derived from the paper fee and slippage. */ roundTripCostBps?: number; paper?: Partial<PaperConfig>; outOfSampleFraction?: number; bootstrapSamples?: number; seed?: number;
+  /** Only take entries in this direction (a long-only or short-only agent). */
+  direction?: "BUY" | "SELL";
+  /** Skip signals that are not tradeable or are weaker than this confidence (the live autopilot's signal gate). */
+  minConfidence?: number;
+  /** Forward testing: only bars closing after `after` are processed, continuing from `state`. */
+  forward?: { after: number; state: PaperState | null };
+  /** Fewest execution candles accepted (the engine itself needs 100). */
+  minBars?: number;
+  onProgress?: (done: number, total: number) => void;
 }
 export interface Bootstrap { meanR: number; low95: number; high95: number; samples: number }
 export interface ReplayResult {
@@ -24,6 +33,8 @@ export interface ReplayResult {
   bootstrapExpectancyR: Bootstrap | null; strategyReturnPct: number; buyAndHoldReturnPct: number; maxDrawdownPct: number;
   /** Expectancy in R measured on this replay, in the form the validator accepts. Null until MIN_SAMPLE trades exist. */
   expectancyForValidator: { expectancyR: number; samples: number } | null; caveats: string[];
+  /** Mark-to-market equity after each processed bar (open positions valued at the close) and its worst fall from a peak. */
+  curve: [number, number][]; equityDrawdownPct: number; openPositions: PaperPosition[]; state: PaperState; lastProcessed: number;
 }
 
 /** Aggregate a lower-timeframe series into buckets aligned to the epoch. Only fully populated buckets are returned. */
@@ -56,20 +67,35 @@ export function bootstrapMeanR(trades: ClosedTrade[], samples = 2000, seed = 11)
 
 export async function replay(history: History, cfg: ReplayConfig): Promise<ReplayResult> {
   const execTf = EXECUTION_TF[cfg.strategy], exec = history[execTf];
-  if (!exec || exec.length < 200) throw new Error(`Replay needs at least 200 ${execTf} candles; received ${exec?.length ?? 0}`);
+  const minBars = cfg.minBars ?? 200;
+  if (!exec || exec.length < minBars) throw new Error(`Replay needs at least ${minBars} ${execTf} candles; received ${exec?.length ?? 0}`);
   for (const tf of TIMEFRAMES) { const r = history[tf]; if (r) for (let i = 1; i < r.length; i++) if (!(r[i][0] > r[i - 1][0])) throw new Error(`${tf} candles are not strictly ascending at index ${i}`); }
-  const step = Math.max(1, cfg.stepBars ?? 4), win = cfg.windowCandles ?? 300, execMs = TF_SECONDS[execTf] * 1000, warm = cfg.warmupBars ?? 120;
+  const step = Math.max(1, cfg.stepBars ?? 4), win = cfg.windowCandles ?? 300, execMs = TF_SECONDS[execTf] * 1000;
+  let warm = cfg.warmupBars ?? 120;
+  if (cfg.forward) { const i = exec.findIndex(r => r[0] + execMs > cfg.forward!.after); warm = i < 0 ? exec.length : Math.max(i, 100); }
   const store = new MemoryPaperStore();
   // Replay uses the same in-process paper safeguards as live paper trading (position cap, daily loss, loss streak, cooldown,
   // sizing, quantity cap and simulated free-cash check).
-  const eng = await PaperEngine.create(store, { startingEquity: cfg.startingEquity ?? 10_000, ...cfg.paper }, exec[warm][0]);
+  if (cfg.forward?.state) await store.save(cfg.forward.state);
+  const eng = await PaperEngine.create(store, { startingEquity: cfg.startingEquity ?? 10_000, ...cfg.paper }, exec[Math.min(warm, exec.length - 1)][0]);
+  const curve: [number, number][] = [];
+  let peak = eng.state.equity, drawdown = 0, lastProcessed = cfg.forward?.after ?? 0;
+  const mark = (row: Kline) => {
+    const eq = eng.state.positions.reduce((a, p) => a + (row[4] - p.entry) * p.direction * p.remainingQty, eng.state.equity);
+    peak = Math.max(peak, eq); drawdown = Math.max(drawdown, peak > 0 ? (peak - eq) / peak : 0);
+    lastProcessed = row[0] + execMs; curve.push([lastProcessed, eq]);
+  };
   const decisions: Record<string, number> = {}, agreements: Record<string, number> = {}, rejections: Record<string, number> = {};
   let evaluations = 0; const fills: ReplayResult["fills"] = [];
   const tally = (m: Record<string, number>, k: string) => { m[k] = (m[k] ?? 0) + 1; };
-  for (let i = warm; i < exec.length - 1; i++) {
+  const end = cfg.forward ? exec.length : exec.length - 1;
+  for (let i = warm; i < end; i++) {
+    cfg.onProgress?.(i - warm, end - warm);
     const bar = exec[i], now = bar[0] + execMs; // decision at the close of bar i
     // Manage any open position with bar i (the fill bar is processed below, so this only sees later bars).
-    if (eng.state.positions.length) { await eng.onBar(cfg.symbol, { ts: now, high: bar[2], low: bar[3], close: bar[4] }); continue; }
+    if (eng.state.positions.length) { await eng.onBar(cfg.symbol, { ts: now, high: bar[2], low: bar[3], close: bar[4] }); mark(bar); continue; }
+    if (i === exec.length - 1) break; // no next bar to fill on yet; a forward test takes this decision next time
+    mark(bar);
     if ((i - warm) % step !== 0) continue;
     const candles: History = {};
     for (const tf of TIMEFRAMES) { const rows = history[tf]; if (rows) { const w = closedWindow(rows, tf, now, win); if (w.length) candles[tf] = w; } }
@@ -77,20 +103,24 @@ export async function replay(history: History, cfg: ReplayConfig): Promise<Repla
     const plan = runOmnisignal({ symbol: cfg.symbol, strategy: cfg.strategy, candles, now }, { enabledEngines: cfg.enabledEngines, weights: cfg.weights, thresholds: cfg.thresholds, maxCostR: cfg.maxCostR, eliteGate: cfg.eliteGate, roundTripCostBps: cfg.roundTripCostBps ?? ((cfg.paper?.feeRate ?? DEFAULT_PAPER_CONFIG.feeRate) * 2 * 1e4 + (cfg.paper?.slippageBps ?? DEFAULT_PAPER_CONFIG.slippageBps) * 2) });
     tally(decisions, plan.decision); tally(agreements, plan.fusion.agreement);
     if (plan.decision !== "BUY" && plan.decision !== "SELL") continue;
+    if (cfg.direction && plan.decision !== cfg.direction) { tally(rejections, "Signal against the agent's direction"); continue; }
+    if (cfg.minConfidence !== undefined && !(plan.tradeable && plan.confidence >= cfg.minConfidence)) { tally(rejections, "Signal below the agent's confidence gate"); continue; }
     const next = exec[i + 1], ev = await eng.open(plan, next[1], next[0]); // fill at the NEXT bar's open
     if (ev.type === "REJECTED") tally(rejections, (ev.reasons?.[0] ?? "unknown").replace(/[0-9.]+/g, "#"));
-    else if (ev.type === "OPENED") { fills.push({ ts: next[0], marketPrice: next[1], signalBarClose: bar[4] }); await eng.onBar(cfg.symbol, { ts: next[0] + execMs, high: next[2], low: next[3], close: next[4] }); i++; } // the fill bar is processed now, stop-first
+    else if (ev.type === "OPENED") { fills.push({ ts: next[0], marketPrice: next[1], signalBarClose: bar[4] }); await eng.onBar(cfg.symbol, { ts: next[0] + execMs, high: next[2], low: next[3], close: next[4] }); mark(next); i++; } // the fill bar is processed now, stop-first
   }
   const openAtEnd = eng.state.positions.length;
   const trades = eng.state.closed, cut = exec[Math.floor(exec.length * (1 - (cfg.outOfSampleFraction ?? 0.3)))][0];
+  const from = exec[Math.min(warm, exec.length - 1)];
   const sIn = trades.filter(t => t.closedAt < cut), sOut = trades.filter(t => t.closedAt >= cut), start = cfg.startingEquity ?? 10_000;
   const report = computeReport(trades, start), eq = [start]; for (const t of [...trades].sort((a, b) => a.closedAt - b.closedAt)) eq.push(eq.at(-1)! + t.pnl);
   const valid = report.status === "ok" && report.expectancyR !== null;
   return {
-    symbol: cfg.symbol, strategy: cfg.strategy, execTimeframe: execTf, bars: exec.length, evaluations, periodStart: exec[warm][0], periodEnd: exec.at(-1)![0] + execMs, decisions, agreements, paperRejections: rejections, openAtEnd, fills,
+    symbol: cfg.symbol, strategy: cfg.strategy, execTimeframe: execTf, bars: exec.length, evaluations, periodStart: from[0], periodEnd: exec.at(-1)![0] + execMs, decisions, agreements, paperRejections: rejections, openAtEnd, fills,
     trades, report, inSample: computeReport(sIn, start), outOfSample: computeReport(sOut, start), byEngine: reportsByEngine(trades, start),
     bootstrapExpectancyR: bootstrapMeanR(trades, cfg.bootstrapSamples, cfg.seed), strategyReturnPct: (eng.state.equity - start) / start * 100,
-    buyAndHoldReturnPct: (exec.at(-1)![4] / exec[warm][4] - 1) * 100, maxDrawdownPct: report.maxDrawdownPct * 100,
+    buyAndHoldReturnPct: (exec.at(-1)![4] / from[4] - 1) * 100,
+    curve, equityDrawdownPct: drawdown * 100, openPositions: eng.state.positions, state: eng.state, lastProcessed, maxDrawdownPct: report.maxDrawdownPct * 100,
     expectancyForValidator: valid ? { expectancyR: report.expectancyR!, samples: report.trades } : null,
     caveats: [
       "Historical replay is not a forecast and not evidence of future profit; results can overfit and depend on the period tested.",

@@ -93,6 +93,8 @@ const BODY = `
  <a class="item" data-view="risk" href="#risk">Risk Manager</a>
  <a class="item" data-view="agents" href="#agents">AI Agents</a>
  <a class="item" data-view="elite" href="#elite">Elite Trader Research</a>
+ <a class="item" href="/testing?mode=backtest">Backtest</a>
+ <a class="item" href="/testing?mode=forward">Forward Test</a>
  <h4>Intelligence</h4>
  <a class="item" data-view="intel" href="#intel">Global Intelligence</a>
  <a class="item" data-view="intel" data-anchor="p-sec" href="#intel">Institutional Intelligence</a>
