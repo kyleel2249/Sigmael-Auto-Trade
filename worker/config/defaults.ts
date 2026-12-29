@@ -21,7 +21,7 @@ export const DEFAULT_VARS: Readonly<Record<string, string>> = Object.freeze({
   // Live entries are sent by the Android app, not the Worker. A dashboard variable "true" restores server entries.
   "ETI_SERVER_EXECUTION": "false",
   "ETI_AGENT_AUTOPILOT_ENABLED": "false",
-  "ETI_AGENT_AUTOPILOT_EXECUTION_MODE": "internal_paper",
+  "ETI_AGENT_AUTOPILOT_EXECUTION_MODE": "bitget_demo",
   "ETI_AGENT_AUTOPILOT_LEVERAGE": "1",
   "ETI_AGENT_AUTOPILOT_MARGIN_MODE": "isolated",
   "OANDA_ENVIRONMENT": "live",
