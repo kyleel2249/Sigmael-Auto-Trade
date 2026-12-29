@@ -457,7 +457,7 @@ jobs:
                 const safeDisabled=x.enabled===false&&Array.isArray(x.blockedReasons)&&x.blockedReasons.includes("autopilot_disabled")&&x.liveOrdersAllowed===false;
                 const storageReady=x.auditLogConfigured===true&&x.portfolioStorageConfigured===true&&x.durableAuditConfigured===true;
                 const scheduleReady=scheduler.cron==="*/15 * * * *"&&scheduler.scalpCron==="* * * * *"&&scheduler.dispatchRegistered===true;
-                const modeReady=["bitget_live","internal_paper_only"].includes(x.mode);
+                const modeReady=["bitget_live","bitget_demo"].includes(x.mode);
                 if(((x.enabled===true&&x.ready===true)||safeDisabled)&&storageReady&&scheduleReady&&modeReady&&typeof x.liveOrdersAllowed==="boolean")process.exit(0);
                 console.error("Autopilot readiness:",JSON.stringify({enabled:x.enabled,ready:x.ready,safeDisabled,blockedReasons:x.blockedReasons,storageReady,scheduleReady,auditLogConfigured:x.auditLogConfigured,portfolioStorageConfigured:x.portfolioStorageConfigured,durableAuditConfigured:x.durableAuditConfigured,scheduler,mode:x.mode,liveOrdersAllowed:x.liveOrdersAllowed,liveBlockers:x.liveBlockers}));
                 process.exit(1);
@@ -517,14 +517,14 @@ jobs:
                 const cycleAt=last&&typeof last.at==="string"?Date.parse(last.at):NaN;
                 const dispatchCron=dispatch&&["* * * * *","*/15 * * * *"].includes(dispatch.cron);
                 const dispatched=dispatch&&dispatchCron&&Number.isFinite(dispatchAt)&&dispatchAt>=deployedAt&&dispatch.status==="completed"&&typeof dispatch.liveOrdersAllowed==="boolean";
-                const gateSkip=last&&(["bitget_live_gates_not_ready","kill_switch_active","server_execution_off"].includes(last.skipped)||String(last.skipped||"").startsWith("bitget_account_state_unavailable"));
+                const gateSkip=last&&(["bitget_live_gates_not_ready","bitget_demo_gates_not_ready","kill_switch_active","server_execution_off"].includes(last.skipped)||String(last.skipped||"").startsWith("bitget_account_state_unavailable"));
                 // Manual schedule (the default): agents never run from cron, so the proof of a live Cron Trigger is the monitor heartbeat.
                 if(scheduler.mode==="manual"){
                   const beat=Date.parse((x.lastMonitor||{}).at);
                   if(Number.isFinite(beat)&&beat>=deployedAt){console.log("Post-deployment monitor cron verified at "+x.lastMonitor.at+"; agents run only on demand.");process.exit(0);}
                   process.exit(1);
                 }
-                const fresh=dispatched&&x.lastCycleFresh===true&&Number.isFinite(cycleAt)&&cycleAt>=deployedAt&&(Number(last.evaluated)>0||gateSkip)&&Array.isArray(last.outcomes)&&["bitget_live","internal_paper_only"].includes(last.mode)&&typeof last.liveOrdersAllowed==="boolean";
+                const fresh=dispatched&&x.lastCycleFresh===true&&Number.isFinite(cycleAt)&&cycleAt>=deployedAt&&(Number(last.evaluated)>0||gateSkip)&&Array.isArray(last.outcomes)&&["bitget_live","bitget_demo"].includes(last.mode)&&typeof last.liveOrdersAllowed==="boolean";
                 // Agents trade only pairs selected in the app. With nothing selected (or stopped) a completed, disabled cycle is healthy.
                 const idle=dispatched&&dispatch.enabled===false&&dispatch.skipped==="autopilot_disabled";
                 if(idle){console.log("Post-deployment dispatch verified; agents are idle (no pairs selected or stopped), no orders placed.");process.exit(0);}
