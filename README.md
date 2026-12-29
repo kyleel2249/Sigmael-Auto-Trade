@@ -25,7 +25,7 @@ New entries outside the three contracts are rejected before broker contact acros
 - Agents run on demand (**Run agents now**, or the Android app's loop). Set `ETI_AGENT_SCHEDULE=auto` to run them from the Cron Triggers. TPSL and monitors always run on the triggers.
 - Each profile evaluates only its assigned portfolio strategy.
 - Council, strategy and liquidity/FVG signals are weighted votes; none is mandatory. The score threshold comes from measured outcomes (`GET /api/agents/thresholds`).
-- The Risk Manager sizes orders and warns; it does not veto (set `ETI_RISK_MANAGER_MODE=enforce` to restore vetoes).
+- The Risk Manager sizes orders and warns; it cannot veto a trade.
 - One position per symbol, duplicate-cycle claims and execution auditing are always enforced.
 - Short entries need a Bitget futures route (live or demo). The internal paper ledger records longs only and refuses to simulate a short as a long-position sale.
 

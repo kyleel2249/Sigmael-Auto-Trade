@@ -32,7 +32,7 @@ Every directional candidate is recorded, taken or not, and replayed against cand
 
 ## Risk Manager
 
-By default it sizes positions (1% risk, 20% maximum position) and records warnings for spread, volatility, stop distance, reward:risk, daily loss, drawdown, open risk, event windows and security severity. None of these stop a trade. Only execution preconditions do: kill switch, account state, fresh data, stop and target on the correct side, and a non-zero size. `ETI_RISK_MANAGER_MODE=enforce` restores every limit as a veto.
+By default it sizes positions (1% risk, 20% maximum position) and records warnings for spread, volatility, stop distance, reward:risk, daily loss, drawdown, open risk, event windows and security severity. None of these stop a trade. Only execution preconditions do: kill switch, account state, fresh data, stop and target on the correct side, and a non-zero size. No setting turns these limits into vetoes.
 
 ## Execution modes
 

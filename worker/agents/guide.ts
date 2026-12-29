@@ -81,7 +81,7 @@ export function workflowHtml(): string {
     "The same six portfolio-bound agents can place live Bitget USDT-futures orders, long or short.",
     "Whichever agent holds a symbol keeps it until the position closes, so two agents never oppose each other.",
     "Live execution requires the live enablement flag, verified Worker egress, complete Bitget credentials, durable execution audit storage and an inactive kill switch.",
-    `The risk service sizes orders at ${R.maxRiskPerTradePct}% risk per trade (maximum ${R.maxPositionPctEquity}% position). Loss, drawdown and spread limits are warnings, not stops, unless ETI_RISK_MANAGER_MODE=enforce.`,
+    `The risk service sizes orders at ${R.maxRiskPerTradePct}% risk per trade (maximum ${R.maxPositionPctEquity}% position). Loss, drawdown and spread limits are warnings, not stops.`,
     "Exchange state, duplicate-order protection, exit levels and reconciliation are checked before and after execution.",
   ];
   return `<div class='grid two'><section class='card m-demo'><h3><span class='badge demo'>Demo</span> Internal paper</h3><ol>${items(demo)}</ol></section>`

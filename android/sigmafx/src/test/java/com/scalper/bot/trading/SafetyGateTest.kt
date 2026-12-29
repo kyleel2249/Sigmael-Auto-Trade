@@ -30,6 +30,12 @@ class SafetyGateTest {
         assertTrue(result.reasons.isEmpty())
     }
 
+    @Test fun earlierOrderFailuresNeverBlockTheNextOrder() {
+        val intent = OrderIntent("GBPUSDUSDT", "bitget", "LONG", 1.0, 5, 0.1, 0.2)
+        val result = SafetyGate.evaluate(context(intent).copy(consecutiveOrderFailures = 25), apply = false)
+        assertTrue(result.allowed)
+    }
+
     @Test fun doesNotApplyRewardToRiskOrStopDistanceGate() {
         val intent = OrderIntent("GBPUSDUSDT", "bitget", "LONG", 1.0, 5, 0.1, 0.2)
         val result = SafetyGate.evaluate(context(intent), apply = false)
