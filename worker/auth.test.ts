@@ -246,7 +246,7 @@ test("the dashboard script contains no secret handling: cookie-based, no token s
   assert.ok(!/localStorage|sessionStorage|document\.cookie/.test(script.replace(/sessionStorage\.getItem\('alpha_/g, "")), "no browser storage of credentials");
   assert.ok(!html.includes("ETI_SESSION_SECRET") && !html.includes("BINANCE_SECRET_KEY") && !html.includes(SECRETS.ALPACA_SECRET_KEY));
   assert.ok(html.includes("/api/auth/session") && html.includes("/api/auth/refresh") && html.includes('credentials:\'same-origin\''));
-  assert.ok(html.includes('id="authBanner"') && html.includes('value="eti_paper"'));
+  assert.ok(html.includes('id="authBanner"') && !html.includes('value="eti_paper"') && html.includes('id="demoOrderPanel"'));
 });
 
 test("status reports environments without secrets and honours ETI_AUTO_SESSIONS", async () => {
