@@ -58,15 +58,15 @@ export interface FinalDecision {
   vetoedBy: AgentId | null; disagreements: Dispute[]; dissent: Position[]; rationale: string[]; executionEligible: boolean; liveExecutionAllowed: false; notes: string[];
 }
 
-/** The Risk Manager's rejection is final: action becomes NO_TRADE and no later step may revive it. */
+/** A rejection here means an execution precondition failed (or ETI_RISK_MANAGER_MODE=enforce): action becomes NO_TRADE. */
 export function finalize(a: { id: string; deliberation: Deliberation; proposal: TradeProposal | null; risk: RiskDecision | null; securitySeverity: Severity }): FinalDecision {
   const d = a.deliberation, rationale: string[] = [d.reason], disputes = [...d.disputes];
   let action: FinalDecision["action"] = "NO_TRADE", vetoedBy: AgentId | null = null;
   if (d.direction !== "none") {
     const candidate = d.direction === "long" ? "BUY" : "SELL";
-    if (!a.proposal || !a.risk) rationale.push(`Consensus favoured ${candidate}, but no confirmed actionable liquidity-sweep + structure + FVG-retest entry aligned with that direction was available; standing aside.`);
+    if (!a.proposal || !a.risk) rationale.push(`Consensus favoured ${candidate}, but no valid entry could be priced (ATR or price unavailable); standing aside.`);
     else if (!a.risk.approved) {
-      vetoedBy = "risk"; rationale.push(`Risk Manager VETO of ${candidate}: ${a.risk.vetoes.join(", ")}. The veto is binding.`);
+      vetoedBy = "risk"; rationale.push(`Risk Manager VETO of ${candidate}: ${a.risk.vetoes.join(", ")}. The order cannot be placed.`);
       disputes.push({ topic: "risk_veto", between: ["commander", "risk"], positions: [{ agent: "commander", stance: d.direction === "long" ? "bullish" : "bearish", confidence: d.confidence, reason: `Consensus favoured ${candidate} (agreement ${d.agreement.toFixed(2)}).` }, { agent: "risk", stance: "neutral", confidence: 1, reason: a.risk.checks.filter((c) => !c.passed && c.severity === "veto").map((c) => c.detail).join(" ") }], explanation: "The analysts' directional consensus conflicts with the independent risk review.", resolution: "Risk veto prevails; no trade." });
     } else { action = candidate; rationale.push(`Risk Manager ${a.risk.decision.toUpperCase()}${a.risk.warnings.length ? " (" + a.risk.warnings.join("; ") + ")" : ""}.`); }
   }

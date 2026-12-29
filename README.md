@@ -10,23 +10,24 @@ Deterministic, LLM-free trading system with exactly three enabled portfolios and
 
 | Portfolio | Bitget contract | Assigned strategy | Day trader | Scalper |
 |---|---|---|---|---|
-| Gold | `XAUUSDT` | Intraday | LONG · 15m | SHORT · 1m |
-| GBP | `GBPUSDUSDT` | Swing | LONG · 15m | SHORT · 1m |
-| EUR | `EURUSDUSDT` | Position | LONG · 15m | SHORT · 1m |
+| Gold | `XAUUSDT` | Intraday | LONG/SHORT · 15m | LONG/SHORT · 1m |
+| GBP | `GBPUSDUSDT` | Swing | LONG/SHORT · 15m | LONG/SHORT · 1m |
+| EUR | `EURUSDUSDT` | Position | LONG/SHORT · 15m | LONG/SHORT · 1m |
 
-Each portfolio has exactly two trading agents. Each agent is restricted to its assigned contract, strategy, timeframe and direction. No other autonomous actor may open a position. Shared risk, audit, market-data integrity, exchange validation and reconciliation components are controls, not additional trading agents.
+Each portfolio has exactly two trading agents. Each agent is restricted to its assigned contract, strategy and timeframe. No other autonomous actor may open a position. Shared risk, audit, market-data integrity, exchange validation and reconciliation components are controls, not additional trading agents.
 
 New entries outside the three contracts are rejected before broker contact across the Worker execution gateway and supported exchange adapters. Existing off-scope positions and orders are retained for close-only management and reconciliation; they are not eligible for new exposure.
 
 ## Agent responsibilities and scheduling
 
-- **Day trader:** one long-only 15-minute profile per portfolio.
-- **Scalper:** one short-only one-minute profile per portfolio.
+- **Day trader:** one 15-minute profile per portfolio, long or short.
+- **Scalper:** one one-minute profile per portfolio, long or short.
 - Agents run on demand (**Run agents now**, or the Android app's loop). Set `ETI_AGENT_SCHEDULE=auto` to run them from the Cron Triggers. TPSL and monitors always run on the triggers.
 - Each profile evaluates only its assigned portfolio strategy.
-- Duplicate-cycle claims, existing position/order checks, liquidity/FVG confirmation, strategy confirmation, risk approval and execution auditing are required.
-- Scalpers need a Bitget futures route (live or demo). Internal paper mode is long-only and deliberately refuses to simulate a short as a long-position sale.
-- Day traders support internal paper mode and gated Bitget USDT-futures live execution.
+- Council, strategy and liquidity/FVG signals are weighted votes; none is mandatory. The score threshold comes from measured outcomes (`GET /api/agents/thresholds`).
+- The Risk Manager sizes orders and warns; it does not veto (set `ETI_RISK_MANAGER_MODE=enforce` to restore vetoes).
+- One position per symbol, duplicate-cycle claims and execution auditing are always enforced.
+- Short entries need a Bitget futures route (live or demo). The internal paper ledger records longs only and refuses to simulate a short as a long-position sale.
 
 Live execution remains fail-closed unless Bitget credentials, the live enablement flag, verified Worker egress, audit storage, protective levels, exchange validation and the kill-switch checks all pass. An exchange acknowledgement is not treated as a confirmed fill; reconciliation determines final status.
 
@@ -50,7 +51,7 @@ Open `/testing` (or tap **Backtest** / **Forward test** in the app). Both run on
 - **Backtest** replays an agent's signal engine on past candles with fees and slippage.
 - **Forward test** starts at the moment you tap it and paper-trades only candles that close afterwards. Recorded decisions are never recalculated. Progress is kept on that device and catches up when the page is reopened.
 
-The live agent council, liquidity/FVG gate and Risk Manager are not replayed, so live agents usually trade less. After changing engine code run `npm run build:testing`.
+The live agent council, liquidity/FVG vote and position sizing are not replayed, so live results can differ. After changing engine code run `npm run build:testing`.
 
 ## Demo (no keys, no sign-in)
 

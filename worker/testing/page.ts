@@ -25,7 +25,7 @@ label{display:grid;gap:4px;margin:10px 0;color:#8b94a3;font-size:12px}select,but
 
 export const TESTING_JS = String.raw`(function(){
 "use strict";
-var $=function(id){return document.getElementById(id)}, worker=null, busy=false, MIN_CONFIDENCE=60;
+var $=function(id){return document.getElementById(id)}, worker=null, busy=false, MIN_CONFIDENCE=0;
 function load(k,f){try{var v=localStorage.getItem("eti-testing:"+k);return v?JSON.parse(v):f}catch(e){return f}}
 function save(k,v){try{if(v===null)localStorage.removeItem("eti-testing:"+k);else localStorage.setItem("eti-testing:"+k,JSON.stringify(v))}catch(e){say("This device could not save the result.")}}
 function say(t){$("status").textContent=t}

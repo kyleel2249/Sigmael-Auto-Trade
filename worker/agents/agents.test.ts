@@ -62,18 +62,12 @@ test("the council technical module uses the strategy assigned to the selected po
   assert.equal(technical.evidence.find((e) => e.label === "eti_v3_alpha_strategy")?.value, "position");
 });
 
-test("Commander never creates a last-close proposal without an aligned confirmed liquidity-FVG setup", () => {
-  const r = analyze({ market: market(candles(300, 0.002, 0.004)), integrity, account, now: NOW });
-  const technical = r.reports.find((x) => x.agent === "technical")!;
-  const eligible = technical.evidence.find((e) => e.label === "liquidity_fvg_autopilot_eligible")?.value === true;
-  const direction = technical.evidence.find((e) => e.label === "liquidity_fvg_direction")?.value;
-  const aligned = (r.deliberation.direction === "long" && direction === "BUY") || (r.deliberation.direction === "short" && direction === "SELL");
-  if (!eligible || !aligned) {
-    assert.equal(r.decision.proposal, null);
-    assert.equal(r.decision.action, "NO_TRADE");
-  } else {
-    assert.equal(r.decision.proposal?.entry, technical.evidence.find((e) => e.label === "liquidity_fvg_entry")?.value);
-  }
+test("Commander prices an entry from the last close when no liquidity-FVG setup exists", () => {
+  const r = analyze({ market: market(candles(300, 0.002, 0.004)), integrity, account, now: NOW, confirmedSignal: { direction: "SELL", score: 0.6 } });
+  assert.equal(r.deliberation.direction, "short");
+  assert.equal(r.decision.proposal?.side, "sell");
+  assert.ok(r.decision.proposal!.targets[0] < r.decision.proposal!.entry);
+  assert.equal(r.decision.action, "SELL");
 });
 
 test("technical agent reads a persistent uptrend as bullish", () => {
@@ -98,8 +92,8 @@ test("Execution Specialist creates internal-paper tickets with attached protecti
   assert.deepEqual([review.ticket?.plan?.tp1, review.ticket?.plan?.tp2, review.ticket?.plan?.tp3], proposal.targets);
 });
 
-test("risk manager vetoes: kill switch, missing account, event hazard, high security severity, stale data", () => {
-  const cs = candles(300, 0.002, 0.004), m = market(cs), proposal = buildProposal("XAUUSDT", "buy", cs)!, base = { proposal, market: m, account, integrity, security: { severity: "none" as const }, hazard: null, now: NOW };
+test("enforce mode: kill switch, missing account, event hazard, high security severity, stale data all veto", () => {
+  const cs = candles(300, 0.002, 0.004), m = market(cs), proposal = buildProposal("XAUUSDT", "buy", cs)!, base = { proposal, market: m, account, integrity, security: { severity: "none" as const }, hazard: null, now: NOW, mode: "enforce" as const };
   assert.ok(riskManager({ ...base, integrity: { ...integrity, killSwitch: true } }).vetoes.includes("kill_switch"));
   assert.ok(riskManager({ ...base, account: undefined }).vetoes.includes("account_state"));
   assert.ok(riskManager({ ...base, hazard: { active: true, events: [{ name: "FOMC", minutesUntil: 20, impact: "high" }] } }).vetoes.includes("event_hazard"));
@@ -266,4 +260,17 @@ test("Demo execution needs no exchange credentials and contacts no broker", asyn
     assert.ok(!JSON.stringify(j).includes("bitget_open_orders_unavailable"));
     assert.equal(calls, 0);
   } finally { globalThis.fetch = realFetch; }
+});
+
+test("advisory risk manager (default) warns on limits but only execution preconditions stop an order", () => {
+  const cs = candles(300, 0.002, 0.004), m = market(cs), proposal = buildProposal("XAUUSDT", "buy", cs)!, base = { proposal, market: m, account, integrity, security: { severity: "none" as const }, hazard: null, now: NOW };
+  const limits = riskManager({ ...base, account: { ...account, dailyPnlPct: -20, drawdownPct: 50, openRiskPct: 40 }, hazard: { active: true, events: [{ name: "FOMC", minutesUntil: 20, impact: "high" }] }, security: { severity: "high" } });
+  assert.equal(limits.approved, true);
+  assert.deepEqual(limits.vetoes, []);
+  assert.ok(limits.warnings.length >= 4);
+  assert.ok(limits.sizing!.quantity > 0);
+  assert.equal(riskManager({ ...base, market: { ...m, depth: null } }).approved, true);
+  assert.ok(riskManager({ ...base, integrity: { ...integrity, killSwitch: true } }).vetoes.includes("kill_switch"));
+  assert.ok(riskManager({ ...base, account: undefined }).vetoes.includes("account_state"));
+  assert.ok(riskManager({ ...base, now: NOW + 10 * 3_600_000 }).vetoes.includes("data_fresh"));
 });

@@ -4,7 +4,7 @@ import type { AccountState, AgentId, AgentMessage, AgentReport, Integrity, Marke
 import { cryptoIntelligence, buildProposal, eliteTraderResearcher, eventHazard, macroIntelligence, newsIntelligence, quantitativeAnalyst, technicalAnalyst } from "./analysts.ts";
 import { fundamentalAnalyst } from "./fundamental.ts";
 import { auditorReport, executionReport, prepareTicket, riskManager, riskReport, securityAnalyst } from "./controls.ts";
-import type { AuditSummary, DecisionRecord, ExecutionRequest, ExecutionReview, RiskDecision, SecurityReport } from "./controls.ts";
+import type { AuditSummary, DecisionRecord, ExecutionRequest, ExecutionReview, RiskDecision, RiskMode, SecurityReport } from "./controls.ts";
 import { commanderReport, deliberate, finalize } from "./commander.ts";
 import type { Deliberation, FinalDecision } from "./commander.ts";
 import { atrSeries, lastFinite } from "./math.ts";
@@ -14,6 +14,9 @@ import type { Strategy, Timeframe } from "../algo/timeframes.ts";
 export interface AnalyzeInput {
   market: MarketInput; supplied?: SuppliedData; account?: AccountState; integrity: Integrity; audit?: AuditSummary | null; strategy?: Strategy;
   execution?: ExecutionRequest; maxOrderQuantity?: number; now?: number; id?: string;
+  riskMode?: RiskMode;
+  /** Direction already confirmed by the fused engines. Only the Worker's own agents may set it. */
+  confirmedSignal?: { direction: "BUY" | "SELL"; score: number };
 }
 export interface AnalysisResult {
   schema: "eti.analysis/1"; id: string; symbol: string; interval: string; generatedAt: string;
@@ -39,24 +42,27 @@ export function analyze(input: AnalyzeInput): AnalysisResult {
   reports.set("security", security); bus.send("security", "all", "security_alert", { severity: security.severity, flags: security.flags }, now);
   const audit = input.audit ?? null, aud = auditorReport(audit, now); reports.set("auditor", aud); bus.send("auditor", "commander", "report", aud, now);
 
-  const delib = deliberate([...reports.values()], audit);
+  let delib = deliberate([...reports.values()], audit);
+  const confirmed = input.confirmedSignal;
+  if (confirmed) delib = { ...delib, direction: confirmed.direction === "BUY" ? "long" : "short", confidence: confirmed.score, reason: `Fused signal ${confirmed.direction} (score ${confirmed.score}). ${delib.reason}` };
   for (const d of delib.disputes) bus.send("commander", "all", "dispute", d, now);
   let proposal = null as ReturnType<typeof buildProposal>, risk: RiskDecision | null = null;
   if (delib.direction !== "none") {
     const technical = reports.get("technical");
     const evidence = technical?.evidence ?? [];
     const evidenceValue = (label: string) => evidence.find((e) => e.label === label)?.value;
+    // A qualified liquidity/FVG setup refines entry and stop. Without one, enter at the last price with an ATR stop.
     const eligible = evidenceValue("liquidity_fvg_autopilot_eligible") === true;
     const setupDirection = evidenceValue("liquidity_fvg_direction");
     const setupEntry = evidenceValue("liquidity_fvg_entry");
     const setupStop = evidenceValue("liquidity_fvg_stop");
     const expectedSide = delib.direction === "long" ? "BUY" : "SELL";
-    if (eligible && setupDirection === expectedSide && typeof setupEntry === "number" && Number.isFinite(setupEntry)) {
-      proposal = buildProposal(input.market.symbol, delib.direction === "long" ? "buy" : "sell", input.market.candles, { entry: setupEntry, ...(typeof setupStop === "number" && Number.isFinite(setupStop) ? { stop: setupStop } : {}) });
-    }
+    const useSetup = eligible && setupDirection === expectedSide && typeof setupEntry === "number" && Number.isFinite(setupEntry);
+    proposal = buildProposal(input.market.symbol, delib.direction === "long" ? "buy" : "sell", input.market.candles,
+      useSetup ? { entry: setupEntry as number, ...(typeof setupStop === "number" && Number.isFinite(setupStop) ? { stop: setupStop } : {}) } : undefined);
     if (proposal) {
       bus.send("commander", "risk", "proposal", proposal, now);
-      risk = riskManager({ proposal, market: input.market, account: input.account, integrity: input.integrity, security: { severity: security.severity }, hazard: eventHazard(ctx.supplied.news, now), now });
+      risk = riskManager({ proposal, market: input.market, account: input.account, integrity: input.integrity, security: { severity: security.severity }, hazard: eventHazard(ctx.supplied.news, now), now, mode: input.riskMode });
       bus.send("risk", "commander", "risk_decision", risk, now);
     }
   }
@@ -71,7 +77,7 @@ export function analyze(input: AnalyzeInput): AnalysisResult {
   return {
     schema: "eti.analysis/1", id, symbol: m.symbol, interval: m.interval, generatedAt: new Date(now).toISOString(), decision, deliberation: delib,
     reports: AGENT_IDS.map((a) => reports.get(a)!), risk, security, execution, messages: bus.messages,
-    dataQuality: { provider: m.provider, candles: m.candles.length, lastCandleOpen: m.candles.length ? new Date(m.candles[m.candles.length - 1][0]).toISOString() : null, atr14: lastFinite(atrSeries(m.candles, 14)), orderBook: m.depth ? "rest_snapshot" : "unavailable", orderFlow: m.orderFlow ? { status: "available", provider: m.orderFlow.provider, trades: m.orderFlow.tape.trades, tradeAgeMs: m.orderFlow.dataQuality.tradeAgeMs } : "unavailable", priceCrossCheck: m.crossCheck ? { status: "verified", provider: m.crossCheck.provider, price: m.crossCheck.price } : { status: "not_performed", reason: m.failures.cross_check ?? "No independent provider price was available." }, failures: m.failures },
+    dataQuality: { provider: m.provider, candles: m.candles.length, lastCandleOpen: m.candles.length ? new Date(m.candles[m.candles.length - 1][0]).toISOString() : null, atr14: lastFinite(atrSeries(m.candles, 14)), lastClose: m.candles.length ? m.candles[m.candles.length - 1][4] : null, orderBook: m.depth ? "rest_snapshot" : "unavailable", orderFlow: m.orderFlow ? { status: "available", provider: m.orderFlow.provider, trades: m.orderFlow.tape.trades, tradeAgeMs: m.orderFlow.dataQuality.tradeAgeMs } : "unavailable", priceCrossCheck: m.crossCheck ? { status: "verified", provider: m.crossCheck.provider, price: m.crossCheck.price } : { status: "not_performed", reason: m.failures.cross_check ?? "No independent provider price was available." }, failures: m.failures },
     disclosures: ["Agents are deterministic statistical/rule-based modules, not language models.", "Fundamental, macro, news and on-chain agents analyse only provider data or data supplied with the request; absent data is reported as insufficient, never invented.", "Outputs are analytical and are not financial advice. No outcome, return or win rate is guaranteed."],
   };
 }

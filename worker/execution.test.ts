@@ -67,11 +67,11 @@ test("legacy Binance and Alpaca new entries are retired; close-only handling rem
   }
 });
 
-test("automated entries must match the exact agent, portfolio, side and strategy assignment", async () => {
+test("automated entries must match the exact agent, portfolio and strategy assignment", async () => {
   const { env } = mkEnv();
-  const wrongSide = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_scalper_short", sourceName: "Gold scalper", strategyId: "intraday" }, strategyId: "intraday", side: "buy", interval: "1m" }));
-  assert.equal(wrongSide.status, 403);
-  assert.equal(((await wrongSide.json()) as any).error, "trading_agent_assignment_mismatch");
+  const unknownAgent = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "nobody_agent", sourceName: "Gold scalper", strategyId: "intraday" }, strategyId: "intraday", side: "buy", interval: "1m" }));
+  assert.equal(unknownAgent.status, 403);
+  assert.equal(((await unknownAgent.json()) as any).error, "trading_agent_assignment_mismatch");
   const wrongPair = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", symbol: "GBPUSDUSDT", interval: "15m" }));
   assert.equal(wrongPair.status, 403);
   const wrongStrategy = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "swing" }, strategyId: "swing", interval: "15m" }));

@@ -13,7 +13,7 @@ export const WINDOW = 300;
 export const MAX_CANDLES = 10_000;
 export const AGENTS = TRADING_PORTFOLIOS.flatMap((p) => (["day_trading", "scalping"] as const).map((style) => {
   const a = tradingAssignment(p.symbol, style)!;
-  return { id: a.agentId, label: `${p.label} ${a.role === "scalper" ? "scalper · short" : "day trader · long"}`, symbol: p.symbol, strategy: a.strategy, side: a.side };
+  return { id: a.agentId, label: `${p.label} ${a.role === "scalper" ? "scalper" : "day trader"} · long/short`, symbol: p.symbol, strategy: a.strategy, side: a.sides.join("/") };
 }));
 
 export function agentById(agentId: string) {
@@ -55,7 +55,7 @@ export interface TestSummary {
 
 const NOTES = [
   "Simulation only. No order is sent and past or simulated results do not predict profit.",
-  "Tests the agent's signal engine, direction and confidence gate. The live agent council, liquidity/FVG gate and Risk Manager are not replayed, so a live agent will usually trade less.",
+  "Tests the strategy signal engine in both directions. Live agents also weigh the council and liquidity/FVG votes, which are not replayed, so live results can differ.",
   "Fees 0.1% and slippage 5 bps per side. Funding and order-book depth are not modelled.",
   "Exits follow the trailing TPSL and targets. There is no stop loss, so always read the open-position P&L with the closed results.",
 ];
@@ -76,7 +76,7 @@ function summarise(mode: TestSummary["mode"], agentId: string, r: ReplayResult, 
   const wins = trades.filter((t) => t.pnl > 0).length, gain = trades.reduce((s, t) => s + Math.max(0, t.pnl), 0), loss = trades.reduce((s, t) => s - Math.min(0, t.pnl), 0);
   const equity = r.curve.at(-1)?.[1] ?? r.state.equity;
   return {
-    mode, agentId, symbol: a.symbol, strategy: a.strategy, side: a.side, timeframe: r.execTimeframe, ranAt: now,
+    mode, agentId, symbol: a.symbol, strategy: a.strategy, side: a.sides.join("/"), timeframe: r.execTimeframe, ranAt: now,
     from: r.periodStart, to: r.periodEnd, evaluations: r.evaluations, equity, returnPct: (equity / START_EQUITY - 1) * 100,
     drawdownPct: r.equityDrawdownPct, buyAndHoldPct: r.buyAndHoldReturnPct, closed: trades.length, wins,
     winRatePct: trades.length ? (wins / trades.length) * 100 : null, profitFactor: loss > 0 ? gain / loss : null,
@@ -94,7 +94,7 @@ export const thin = <T>(points: T[], max = 200): T[] => {
 
 const config = (agentId: string, minConfidence: number) => {
   const a = agent(agentId);
-  return { symbol: a.symbol, strategy: a.strategy, direction: a.side, minConfidence, stepBars: 1, windowCandles: WINDOW, startingEquity: START_EQUITY, minBars: 101, bootstrapSamples: 200 };
+  return { symbol: a.symbol, strategy: a.strategy, minConfidence, stepBars: 1, windowCandles: WINDOW, startingEquity: START_EQUITY, minBars: 101, bootstrapSamples: 200 };
 };
 
 export async function backtest(history: History, agentId: string, bars: number, minConfidence: number, now = Date.now(), onProgress?: (d: number, t: number) => void): Promise<TestSummary> {

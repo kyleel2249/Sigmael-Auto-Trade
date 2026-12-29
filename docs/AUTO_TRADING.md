@@ -14,11 +14,11 @@ Automated trading is restricted to three fixed portfolios and six assigned agent
 - Day-trader profile: every fifteen minutes.
 - Every cycle evaluates only the three portfolio assignments for that style.
 - Idempotency claims prevent duplicate cycles from creating duplicate entries.
-- The risk manager, market-data integrity, liquidity/FVG and assigned-strategy checks are binding.
+- Market-data integrity and execution preconditions are binding; the risk manager is advisory and liquidity/FVG and strategy signals are weighted votes (see AGENT_AUTOPILOT.md).
 
 ## Execution
 
-Day traders can use internal paper or the explicitly gated Bitget USDT-futures live route. The internal-paper ledger is long-only; it skips short-only scalper entries instead of treating a SELL as a short. Scalpers require live futures execution.
+Both day traders and scalpers go long or short through the Demo simulator or the gated Bitget USDT-futures live route. The internal-paper ledger records longs only.
 
 Live execution remains disabled unless the Worker has complete Bitget credentials, explicit live enablement, verified private API egress, execution audit storage, protective levels, a passing risk decision and an inactive kill switch.
 

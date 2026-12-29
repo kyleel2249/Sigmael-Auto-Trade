@@ -46,12 +46,12 @@ test("Bitget spot market buy sends quote-denominated size and records live execu
  assert.equal(kv.m.get("exec:live:id:eti1234567890abcdef"),"executed");
 });
 
-test("automated Bitget entries enforce the exact six-agent portfolio, direction, strategy and timeframe",async()=>{
+test("automated Bitget entries enforce the exact six-agent portfolio, strategy and timeframe",async()=>{
  const env={...baseEnv,ETI_EXECUTION_LOG:store()};let calls=0;
  const fetchImpl=(async()=>{calls++;return ok();}) as any;
  const valid={bitgetMarket:"usdt-futures",quantity:0.01,referencePrice:100,interval:"15m",plan:{stop:90,tp1:110},executionSource:{actorType:"automation",actorId:"gold_day_long",sourceName:"Gold day trader",strategyId:"intraday"}};
- const wrongDirection=await placeBitgetLiveOrder(env,orderBody({...valid,side:"sell"}),{now:()=>1700000000000,fetchImpl});
- assert.equal(wrongDirection.status,403);assert.equal((await wrongDirection.json() as any).error,"trading_agent_assignment_mismatch");
+ const dayShort=await placeBitgetLiveOrder(env,orderBody({...valid,side:"sell",bitgetMarket:"spot"}),{now:()=>1700000000000,fetchImpl});
+ assert.equal((await dayShort.json() as any).error,"portfolio_contract_type_not_enabled","a day trader's short passes the assignment check");
  const wrongStrategy=await placeBitgetLiveOrder(env,orderBody({...valid,executionSource:{...valid.executionSource,strategyId:"swing"}}),{now:()=>1700000000000,fetchImpl});
  assert.equal(wrongStrategy.status,403);assert.equal((await wrongStrategy.json() as any).error,"trading_agent_assignment_mismatch");
  const wrongTimeframe=await placeBitgetLiveOrder(env,orderBody({...valid,interval:"1m"}),{now:()=>1700000000000,fetchImpl});

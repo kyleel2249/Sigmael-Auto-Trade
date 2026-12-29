@@ -258,7 +258,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     const liveInterval = liveBody?.interval ?? liveBody?.timeframe;
     const liveAssignmentMatches = !!liveAssignment && (liveBroker === "bitget" || bitgetDemo) &&
       liveAssignment.symbol === liveSymbol &&
-      liveAssignment.side === String(liveBody?.side ?? "").toUpperCase() &&
+      liveAssignment.sides.includes(String(liveBody?.side ?? "").toUpperCase()) &&
       liveStrategy === liveAssignment.strategy &&
       liveInterval === liveAssignment.interval;
     if (!liveCloseOnly && (!liveAssignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open && !(bitgetDemo && (auth.scopes.has("paper") || auth.scopes.has("testnet")))))) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
@@ -316,14 +316,14 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const requestedStrategy = body?.strategyId ?? source.strategyId;
   const requestedInterval = body?.interval ?? body?.timeframe;
   const assignmentMatches = !!assignment && assignment.symbol === symbol &&
-    assignment.side === String(side ?? "").toUpperCase() &&
+    assignment.sides.includes(String(side ?? "").toUpperCase()) &&
     requestedStrategy === assignment.strategy &&
     requestedInterval === assignment.interval;
   if (!["alpaca", "binance", "eti_paper"].includes(broker) || !/^[A-Z0-9._-]{2,24}$/.test(symbol) || !["buy", "sell"].includes(side) || !(broker === "eti_paper" ? ["market", "limit", "stop"] : ["market", "limit"]).includes(type) ||
     !Number.isFinite(quantity) || quantity <= 0 || (type === "limit" && !(num(body?.limitPrice) > 0)) || (type !== "limit" && body?.limitPrice !== undefined) || !safeOrderId(clientOrderId) || body?.riskConfirmed !== true)
     return refuse("validation", 400, "invalid_order", ["Provide broker, symbol, buy/sell, market/limit, positive quantity, a positive limitPrice only for limit orders, unique clientOrderId (8–36 safe characters), and riskConfirmed:true after user review."]);
   if (!closeOnlyRequest && (!assignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open && !can(auth, "paper"))))
-    return refuse("agent_scope", 403, "trading_agent_assignment_mismatch", ["Every new entry must match one of the six assigned portfolio agents, including its exact symbol, direction, strategy and timeframe."]);
+    return refuse("agent_scope", 403, "trading_agent_assignment_mismatch", ["Every new entry must match one of the six assigned portfolio agents, including its exact symbol, strategy and timeframe."]);
   // Optional protective levels for a buy: {stop, tp1, tp2, tp3}. Validated against the entry inside the engine (internal) or stored as alert-only levels (testnet).
   let plan: { stop: number | null; tp: (number | null)[] } | null = null;
   if (body?.plan && typeof body.plan === "object") {

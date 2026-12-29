@@ -4,16 +4,16 @@ Sigmael Auto Trade has exactly **six autonomous trading agents**, assigned perma
 
 | Portfolio | Instrument | Day trader | Scalper | Assigned strategy |
 |---|---|---|---|---|
-| Gold | `XAUUSDT` | `gold_day_long` — LONG only | `gold_scalper_short` — SHORT only | `intraday` |
-| GBP | `GBPUSDUSDT` | `gbp_day_long` — LONG only | `gbp_scalper_short` — SHORT only | `swing` |
-| EUR | `EURUSDUSDT` | `eur_day_long` — LONG only | `eur_scalper_short` — SHORT only | `position` |
+| Gold | `XAUUSDT` | `gold_day_long` — long or short | `gold_scalper_short` — long or short | `intraday` |
+| GBP | `GBPUSDUSDT` | `gbp_day_long` — long or short | `gbp_scalper_short` — long or short | `swing` |
+| EUR | `EURUSDUSDT` | `eur_day_long` — long or short | `eur_scalper_short` — long or short | `position` |
 
 The pair-to-strategy mapping is exclusive: both agents assigned to a portfolio use that portfolio's strategy. Day traders use the 15-minute execution profile; scalpers use the one-minute profile. The Worker does not accept a user-supplied symbol or strategy override for scheduled autonomous trading.
 Scheduled execution defaults OFF. The minute and 15-minute Cron dispatchers read the saved in-app control before every cycle; no saved control means no trades, and Stop disables both schedules. A live selection is persisted only after the app's explicit LIVE confirmation and remains subject to all Bitget and Worker gates.
 
 ## Shared control services
 
-Risk approval, security checks, execution safeguards, persistence and performance measurement remain shared platform services. They are not additional trading agents and cannot trade independently. A risk rejection is binding; the execution gateway independently validates the portfolio allowlist.
+Risk sizing, security checks, execution safeguards, persistence and performance measurement remain shared platform services. They are not additional trading agents and cannot trade independently. The Risk Manager is advisory by default (it sizes orders and warns; `ETI_RISK_MANAGER_MODE=enforce` makes its limits binding). Execution preconditions such as the kill switch always apply, and the execution gateway independently validates the portfolio allowlist.
 
 The deterministic analysis implementation remains LLM-free. It uses structured market data, indicators and statistical calculations. Missing market/account inputs fail closed; no missing data is invented.
 
@@ -35,11 +35,11 @@ Unsupported symbols are refused before a broker is contacted or a paper order is
 - Scalper: short entries only, one-minute profile.
 - Each portfolio is assigned one strategy; agents cannot borrow another portfolio's strategy.
 - No cross-portfolio routing, symbol discovery, user-added trading pairs or strategy switching is available in the Android Trade Desk.
-- The short-only scalper requires a live futures venue. Internal paper mode does not open short positions and therefore skips scalper entries rather than misusing a sell-to-close order.
+- Short entries require the Demo simulator or live futures. Internal paper mode records longs only.
 
 ## Execution safety
 
-Live Bitget orders remain gated by explicit live configuration, verified egress, complete exchange credentials, the execution audit binding and the kill switch. Existing positions and orders are reconciled before a new entry. Exchange order filters, idempotency, protective-order checks and the independent risk veto remain in force.
+Live Bitget orders remain gated by explicit live configuration, verified egress, complete exchange credentials, the execution audit binding and the kill switch. Existing positions and orders are reconciled before a new entry. Exchange order filters, idempotency, and protective-order checks remain in force. The Risk Manager sizes orders and warns without vetoing unless `ETI_RISK_MANAGER_MODE=enforce`.
 
 ## Endpoints
 

@@ -13,7 +13,7 @@ test("the production trading universe contains exactly Gold, GBP and EUR", () =>
   }
 });
 
-test("each portfolio has one pair-specific strategy and exactly two dedicated directional agents", () => {
+test("each portfolio has one pair-specific strategy and exactly two dedicated agents that can each go long or short", () => {
   assert.equal(ACTIVE_TRADING_AGENT_IDS.length, 6);
   assert.equal(AGENT_ROSTER.length, 6);
   assert.deepEqual(AGENT_ROSTER.map((a) => a.id), ACTIVE_TRADING_AGENT_IDS);
@@ -25,9 +25,9 @@ test("each portfolio has one pair-specific strategy and exactly two dedicated di
     assert.equal(scalp?.strategy, p.strategy);
     assert.equal(day?.interval, "15m");
     assert.equal(scalp?.interval, "1m");
-    assert.equal(day?.side, "BUY");
+    assert.deepEqual(day?.sides, ["BUY", "SELL"]);
     assert.equal(day?.role, "day_trader");
-    assert.equal(scalp?.side, "SELL");
+    assert.deepEqual(scalp?.sides, ["BUY", "SELL"]);
     assert.equal(scalp?.role, "scalper");
     assert.notEqual(day?.agentId, scalp?.agentId);
   }

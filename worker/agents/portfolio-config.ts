@@ -26,7 +26,8 @@ export function tradingAssignment(symbol: string, style: TradingStyle) {
     strategy: portfolio.strategy,
     agentId: style === "day_trading" ? portfolio.dayAgent : portfolio.scalpAgent,
     role: style === "day_trading" ? "day_trader" as const : "scalper" as const,
-    side: style === "day_trading" ? "BUY" as const : "SELL" as const,
+    /** Direction comes from the agent's own analysis, never from its role. */
+    sides: ["BUY", "SELL"] as readonly string[],
     interval: style === "day_trading" ? "15m" : "1m",
   };
 }

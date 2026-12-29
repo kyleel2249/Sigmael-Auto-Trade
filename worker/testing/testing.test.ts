@@ -26,7 +26,7 @@ function history(agentId: string, since: number, end = NOW): History {
 
 test("six agents, each with the live symbol, strategy and direction", () => {
   assert.equal(AGENTS.length, 6);
-  assert.deepEqual(AGENTS.filter((a) => a.side === "SELL").length, 3);
+  assert.ok(AGENTS.every((a) => a.side === "BUY/SELL"), "every agent can go long or short");
 });
 
 test("backtest reports consistent results for every agent and respects its direction", async () => {

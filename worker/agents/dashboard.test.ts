@@ -15,8 +15,8 @@ test("read-only agents page lists exactly the six assigned portfolio traders", (
   assert.match(DASHBOARD_HTML, /XAUUSDT/);
   assert.match(DASHBOARD_HTML, /GBPUSDUSDT/);
   assert.match(DASHBOARD_HTML, /EURUSDUSDT/);
-  assert.match(DASHBOARD_HTML, /LONG day trader/);
-  assert.match(DASHBOARD_HTML, /SHORT scalper/);
+  assert.match(DASHBOARD_HTML, /one day trader/);
+  assert.match(DASHBOARD_HTML, /both able to go long or short/);
   assert.match(DASHBOARD_HTML, /read-only roster/);
   assert.doesNotMatch(DASHBOARD_HTML, /oanda|order entry|executeDecision|api\/agents\/execute|llm|anthropic/i);
 });

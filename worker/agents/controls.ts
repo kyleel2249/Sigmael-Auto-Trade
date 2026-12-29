@@ -1,5 +1,5 @@
 /**
- * Control agents: 9 Risk Manager (binding veto), 10 Execution Specialist, 11 Performance Auditor,
+ * Control agents: 9 Risk Manager (advisory: sizes and warns; it does not decide whether a trade executes), 10 Execution Specialist, 11 Performance Auditor,
  * 12 Fraud & Security Analyst.
  */
 import { INTERVAL_SECONDS } from "../market.ts";
@@ -75,15 +75,22 @@ export interface RiskDecision {
 export interface RiskInput {
   proposal: TradeProposal; market: MarketInput; account?: AccountState; integrity?: Integrity;
   security: { severity: Severity }; hazard: EventHazard | null; now: number; params?: Partial<RiskParams>;
+  /** "advisory" (default): risk limits only warn. "enforce": every failed limit rejects, as before. */
+  mode?: RiskMode;
 }
+export type RiskMode = "advisory" | "enforce";
+/** Not risk opinions: without these an order is unsafe to build or cannot be built at all. */
+export const EXECUTION_PRECONDITIONS = ["kill_switch", "account_state", "data_fresh", "stop_side", "position_size"];
 
 /**
  * Independent of every analyst opinion: it sees only the proposal, raw market data, account state,
- * security severity and event hazards. A rejection here is binding for the Commander and the Execution route.
+ * security severity and event hazards. By default it only sizes the position and records warnings; only the
+ * EXECUTION_PRECONDITIONS can stop an order. ETI_RISK_MANAGER_MODE=enforce makes every limit binding.
  */
 export function riskManager(i: RiskInput): RiskDecision {
   const p: RiskParams = { ...DEFAULT_RISK_PARAMS, ...(i.params ?? {}) }, checks: RiskCheck[] = [];
-  const add = (id: string, passed: boolean, severity: "warn" | "veto", detail: string) => checks.push({ id, passed, severity: passed ? "info" : severity, detail });
+  const enforce = i.mode === "enforce";
+  const add = (id: string, passed: boolean, severity: "warn" | "veto", detail: string) => checks.push({ id, passed, severity: passed ? "info" : severity === "veto" && (enforce || EXECUTION_PRECONDITIONS.includes(id)) ? "veto" : "warn", detail });
   const { proposal: pr, market: m, account: ac, integrity: ig } = i, cs = m.candles;
   const book = m.depth ? bookStats(m.depth) : null, equity = ac?.equityUsd;
   const ivMs = (INTERVAL_SECONDS[m.interval] ?? 3600) * 1000, age = cs.length ? i.now - cs[cs.length - 1][0] : Infinity;
@@ -100,7 +107,8 @@ export function riskManager(i: RiskInput): RiskDecision {
   }
   add("volatility", Number.isFinite(atrPct) && atrPct <= p.maxAtrPct, "veto", `ATR is ${atrPct.toFixed(2)}% of price (limit ${p.maxAtrPct}%).`);
   const dir = pr.side === "buy" ? 1 : -1, sd = Math.abs(pr.entry - pr.stop), side = dir * (pr.entry - pr.stop) > 0 && dir * (pr.targets[0] - pr.entry) > 0;
-  add("stop_geometry", side && sd >= p.minStopAtr * atr && sd <= p.maxStopAtr * atr, "veto", `Stop distance ${(sd / atr).toFixed(2)}×ATR (allowed ${p.minStopAtr}–${p.maxStopAtr}×) and on the correct side.`);
+  add("stop_side", side && sd > 0, "veto", side ? "Stop and target are on the correct sides of entry." : "Stop or target is on the wrong side of entry.");
+  add("stop_geometry", side && sd >= p.minStopAtr * atr && sd <= p.maxStopAtr * atr, "veto", `Stop distance ${(sd / atr).toFixed(2)}×ATR (allowed ${p.minStopAtr}–${p.maxStopAtr}×).`);
   const rr = Math.abs(pr.targets[2] - pr.entry) / sd;
   add("reward_risk", rr >= p.minRewardRisk, "veto", `Final-target reward:risk ${rr.toFixed(2)} (min ${p.minRewardRisk}).`);
   if (ac?.dailyPnlPct === undefined || ac?.drawdownPct === undefined) add("pnl_state_unknown", false, "warn", "dailyPnlPct and/or drawdownPct not supplied; loss limits could not be fully checked.");
@@ -114,15 +122,17 @@ export function riskManager(i: RiskInput): RiskDecision {
   if (ac?.openRiskPct !== undefined) {
     const remaining = p.maxOpenRiskPct - ac.openRiskPct;
     add("open_risk_budget", remaining > 0, "veto", `Open risk ${ac.openRiskPct}% of ${p.maxOpenRiskPct}% budget.`);
-    if (remaining > 0 && remaining < p.maxRiskPerTradePct * scale) { scale = remaining / p.maxRiskPerTradePct; notes.push("size cut to remaining open-risk budget"); }
+    if (enforce && remaining > 0 && remaining < p.maxRiskPerTradePct * scale) { scale = remaining / p.maxRiskPerTradePct; notes.push("size cut to remaining open-risk budget"); }
   }
   let sizing: RiskDecision["sizing"] = null;
   const vetoSoFar = checks.some((c) => !c.passed && c.severity === "veto");
-  if (!vetoSoFar && isNum(equity) && sd > 0 && book) {
+  if (!vetoSoFar && isNum(equity) && sd > 0) {
     const desired = (equity * (p.maxRiskPerTradePct / 100) * scale) / sd;
     const avail = isNum(ac?.availableUsd) ? ac!.availableUsd! : Infinity;
     const capNotional = Math.min((equity * p.maxPositionPctEquity) / 100, avail) / pr.entry;
-    const capBook = (((pr.side === "buy" ? book.askUsd1pct : book.bidUsd1pct) * p.maxBookParticipationPct) / 100) / pr.entry;
+    // Without a usable book (advisory mode) there is no participation cap to apply.
+    const depthUsd = book ? (pr.side === "buy" ? book.askUsd1pct : book.bidUsd1pct) : 0;
+    const capBook = depthUsd > 0 ? ((depthUsd * p.maxBookParticipationPct) / 100) / pr.entry : enforce ? 0 : Infinity;
     let q = Math.min(desired, capNotional, capBook);
     if (q < desired * 0.999) notes.push("size capped by " + (q === capNotional ? "position/available-cash limit" : "order-book participation limit"));
     q = Math.floor(q * 1e6) / 1e6;

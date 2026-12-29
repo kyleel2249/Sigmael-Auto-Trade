@@ -529,7 +529,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
         }
     }
     Spacer(Modifier.height(9.dp))
-    InfoCard("Decision governance", "Exactly six portfolio agents can open trades: one long-only day trader and one short-only scalper for each of Gold, GBP and EUR. Shared deterministic analysis, risk, security and audit services are controls, not additional trading agents. Auto-trade is controlled from Trade → Bots.")
+    InfoCard("Decision governance", "Exactly six portfolio agents can open trades: one day trader and one scalper for each of Gold, GBP and EUR, each able to go long or short. Shared deterministic analysis, risk, security and audit services are controls, not additional trading agents. Auto-trade is controlled from Trade → Bots.")
 }
 
 @Composable

@@ -4,20 +4,40 @@ The autopilot runs exactly six dedicated trading agents across three fixed portf
 
 | Portfolio | Symbol | Strategy | Day trader | Scalper |
 |---|---|---|---|---|
-| Gold | `XAUUSDT` | `intraday` | LONG · 15m | SHORT · 1m |
-| GBP | `GBPUSDUSDT` | `swing` | LONG · 15m | SHORT · 1m |
-| EUR | `EURUSDUSDT` | `position` | LONG · 15m | SHORT · 1m |
+| Gold | `XAUUSDT` | `intraday` | LONG/SHORT · 15m | LONG/SHORT · 1m |
+| GBP | `GBPUSDUSDT` | `swing` | LONG/SHORT · 15m | LONG/SHORT · 1m |
+| EUR | `EURUSDUSDT` | `position` | LONG/SHORT · 15m | LONG/SHORT · 1m |
 
 ## Responsibilities
 
-Each portfolio has one day trader and one scalper. The day trader is long-only; the scalper is short-only. Both agents use their portfolio's single assigned strategy. They cannot select another symbol, borrow another portfolio's strategy or change their directional responsibility.
+Each portfolio has one day trader (15m) and one scalper (1m). Both open long or short from their own analysis, using the portfolio's single strategy. There is one position per symbol: whichever agent holds it, the other waits.
 
-Agents run on demand by default. With `ETI_AGENT_SCHEDULE=auto`, the scheduler runs the scalping profile every minute and the day-trading profile every fifteen minutes. Each profile evaluates the three configured portfolios. Duplicate claims, existing orders/positions, exchange state, market-data integrity, strategy confirmation and the independent risk review remain mandatory.
+Agents run on demand by default. With `ETI_AGENT_SCHEDULE=auto`, the scheduler runs the scalping profile every minute and the day-trading profile every fifteen minutes.
+
+## Signal confirmation
+
+| Voter | Weight | Strength |
+|---|---|---|
+| Agent council | 1 | absolute agreement; a lean below its consensus line counts half and cannot trigger alone |
+| Omnisignal strategy | 1 | confidence |
+| Liquidity/FVG | 0.75 | setup score; unavailable or no setup abstains |
+
+Direction is the sign of the weighted sum and the score is its size divided by the weights of the voters that had a view. At least one engine that detected a setup must back the direction. Exactly opposed signals are not traded.
+
+`ETI_AGENT_AUTOPILOT_CONFIG` options: `"confirmation": "strict"` restores the previous all-engines-must-agree gate (with `minConfidence`, `minAgreement`, `minOmniConfidence`); `"minScore": 0.4` fixes a threshold instead of the measured one.
+
+## Measured thresholds
+
+Every directional candidate is recorded, taken or not, and replayed against candles on later day-trading cycles (stop first, 2R target). The threshold stays at 0 until at least 50 signals resolve and a higher cut (with at least 30 signals above it) earns more total R. See `GET /api/agents/thresholds`. These are candle replays, not exchange fills; fees, slippage and funding are ignored.
+
+## Risk Manager
+
+By default it sizes positions (1% risk, 20% maximum position) and records warnings for spread, volatility, stop distance, reward:risk, daily loss, drawdown, open risk, event windows and security severity. None of these stop a trade. Only execution preconditions do: kill switch, account state, fresh data, stop and target on the correct side, and a non-zero size. `ETI_RISK_MANAGER_MODE=enforce` restores every limit as a veto.
 
 ## Execution modes
 
-- Day traders can operate in internal paper mode or through the separately gated live Bitget futures path.
-- The short-only scalpers require live futures execution. Internal paper currently models long holdings only, so the scalping cycle explicitly skips in paper mode rather than treating a sell as a new short.
+- Longs and shorts run through the Demo simulator or the gated live Bitget futures path.
+- Internal paper records longs only; short signals are reported as `short_entry_requires_bitget_futures`.
 - Live execution requires the existing Bitget live enablement, verified Worker egress, complete credentials, execution audit storage and inactive kill switch.
 - A live order acknowledgement is not a guaranteed fill; exchange reconciliation remains required.
 
@@ -30,8 +50,9 @@ The same three-symbol allowlist is enforced by the Worker execution gateway, Bit
 - `GET /api/agents/autopilot` — scheduler cadence, readiness and the three fixed portfolio assignments.
 - `GET /api/agents` — six active trading agents.
 - `POST /api/agents/analyze` — analysis for an enabled portfolio only.
-- `POST /api/agents/execute` — independent execution and risk validation.
+- `POST /api/agents/execute` — execution preconditions and position sizing.
+- `GET /api/agents/thresholds` — measured effect of score thresholds.
 
 ## Safety
 
-Risk-manager vetoes are binding. Kill switch, exchange-native validation, idempotency, position/order reconciliation, protective-order verification and execution audit requirements remain active. The agent engine is deterministic and uses no LLMs.
+Kill switch, exchange-native validation, idempotency, position/order reconciliation, protective-order verification and execution audit requirements remain active. The agent engine is deterministic and uses no LLMs.

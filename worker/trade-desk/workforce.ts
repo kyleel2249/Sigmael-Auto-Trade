@@ -64,7 +64,7 @@ export async function workforce(env: any, mode: "live" | "demo", control: Contro
     const history = closed ?? orders.map((r: any) => ({ symbol: r.symbol, side: r.side, pnl: null, at: Date.parse(r.at), note: String(r.outcome) }));
     cards.push({
       id: agent.id, name: agent.name, category: label, strategy: assignment.strategy + " · " + assignment.interval,
-      focus: agent.responsibilities, instruments: [assignment.symbol], direction: assignment.side,
+      focus: agent.responsibilities, instruments: [assignment.symbol], direction: assignment.sides.join("/"),
       analysis: !cycle ? "No cycle recorded yet." : cycle.skipped ? "Cycle skipped: " + cycle.skipped : outcome ? assignment.symbol + ": " + String(outcome.status).replace(/_/g, " ") : "Awaiting this agent's result.",
       reasoning, status,
       execution: stuck ? "Outcome unknown: reconcile before retrying" : outcome?.error ? String(outcome.error) : orders.length ? "Last order " + orders.map((r: any) => r.at).sort().pop()!.slice(0, 19).replace("T", " ") + " UTC" : style === "scalping" && demo ? "Live futures required; paper short entries disabled" : "No orders sent",

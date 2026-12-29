@@ -35,10 +35,11 @@ import { DASHBOARD_HTML } from "./dashboard.ts";
 import { readAutopilotConfig, runAgentAutopilotCycle } from "./autopilot.ts";
 import { CONTROL_KEY, readControl, parseControl, overrides } from "../trade-desk/control.ts";
 import type { Strategy } from "../algo/timeframes.ts";
+import { readLedger, thresholdReport } from "./signal-ledger.ts";
 import { listAgentDecisions, persistAgentDecision, persistAgentOutcome, summarizeAgentMemory } from "./persistence.ts";
 import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
 
-export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: unknown; ETI_AGENT_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string; ETI_BITGET_DEMO_ENABLED?: string; ETI_BITGET_DEMO_EGRESS_VERIFIED?: string; BITGET_DEMO_API_KEY?: string; BITGET_DEMO_API_SECRET?: string; BITGET_DEMO_API_PASSPHRASE?: string };
+export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: unknown; ETI_AGENT_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string; ETI_RISK_MANAGER_MODE?: string; ETI_BITGET_DEMO_ENABLED?: string; ETI_BITGET_DEMO_EGRESS_VERIFIED?: string; BITGET_DEMO_API_KEY?: string; BITGET_DEMO_API_SECRET?: string; BITGET_DEMO_API_PASSPHRASE?: string };
 interface App<E> { fetch(request: Request, env: E): Promise<Response> | Response }
 export type MarketLoader = (env: AgentsEnv, symbol: string, interval: string, opts: { provider?: string | null; benchmark?: string | null; market?: "spot" | "futures"; category?: "spot" | "linear" | "inverse" | BitgetProductType }) => Promise<MarketInput>;
 export type ProviderLoader = (env: AgentsEnv, symbol: string, now: number) => Promise<{ supplied: SuppliedData; status: ProviderStatus[] }>;
@@ -279,6 +280,12 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         });
       }
 
+      if (path === "/api/agents/thresholds") {
+        if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
+        if (!env.ETI_EXECUTION_LOG) return reply({ error: "audit_log_not_configured" }, 503);
+        return reply({ schema: "eti.agent.thresholds/1", ...thresholdReport(await readLedger(env.ETI_EXECUTION_LOG)) });
+      }
+
       if (path === "/api/agents/runtime") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
         return reply(agentRuntimeStatus(env));
@@ -286,7 +293,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
 
       if (path === "/api/agents") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "GET /api/agents/insights (public-safe aggregate memory)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_AGENT_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: agentRuntimeStatus(env).bitget.gatewayPreflightReady, riskVeto: "binding", auditSummary: await stored() });
+        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/thresholds (measured effect of score thresholds)", "GET /api/agents/decisions (bearer, durable D1 audit)", "GET /api/agents/insights (public-safe aggregate memory)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_AGENT_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: agentRuntimeStatus(env).bitget.gatewayPreflightReady, riskVeto: env.ETI_RISK_MANAGER_MODE === "enforce" ? "binding" : "advisory", auditSummary: await stored() });
       }
 
       const symbolOf = (v: unknown) => (typeof v === "string" ? v.toUpperCase() : "XAUUSDT");
@@ -404,7 +411,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       if (isExec && exReq.broker === "eti_paper") {
         const actorId = String((exReq as any).executionSource?.actorId ?? "");
         const assignment = tradingAssignmentByAgentId(actorId);
-        if (!assignment || assignment.role !== "day_trader") return reply({ error: "paper_role_not_enabled", message: "Internal paper execution is reserved for the three assigned long-only day traders; short-only scalpers require live Bitget futures." }, 403);
+        if (!assignment) return reply({ error: "paper_role_not_enabled", message: "Internal paper execution is reserved for the six assigned portfolio agents (long entries only; shorts need Bitget futures, live or demo)." }, 403);
       }
       const venueScope = !exReq.broker || exReq.broker === "eti_paper" || exReq.broker === "bitget_demo" ? "paper" : null;
       const sessionOk = !!venueScope && !!auth?.scopes.has(venueScope);
@@ -464,7 +471,10 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       }
 
       const audit = await stored(), maxQty = Number(env.ETI_MAX_ORDER_QUANTITY ?? "100");
-      const result = analyze({ market, supplied: mergeSupplied(pSup, supplied(body)), account, integrity, audit, strategy: portfolioForSymbol(symbol)?.strategy as Strategy | undefined, execution: isExec ? exReq : undefined, maxOrderQuantity: Number.isFinite(maxQty) && maxQty > 0 ? maxQty : undefined, now: clock() });
+      const signal = auth?.agent === true ? body.signal as { direction?: unknown; score?: unknown } | undefined : undefined;
+      const confirmedSignal = signal && (signal.direction === "BUY" || signal.direction === "SELL") ? { direction: signal.direction as "BUY" | "SELL", score: Math.max(0, Math.min(1, finite(signal.score) ?? 0)) } : undefined;
+      const riskMode = env.ETI_RISK_MANAGER_MODE === "enforce" ? "enforce" as const : "advisory" as const;
+      const result = analyze({ confirmedSignal, riskMode, market, supplied: mergeSupplied(pSup, supplied(body)), account, integrity, audit, strategy: portfolioForSymbol(symbol)?.strategy as Strategy | undefined, execution: isExec ? exReq : undefined, maxOrderQuantity: Number.isFinite(maxQty) && maxQty > 0 ? maxQty : undefined, now: clock() });
 
       if (!isExec) {
         // D1 writes are opt-in and bearer-authenticated to prevent public analysis requests from exhausting storage.
@@ -473,7 +483,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         return reply({ ...result, providers: pStatus, recorded: persistence !== "none", auditPersistence: requested ? persistence : "not_requested" });
       }
 
-      // Execution path: the Risk Manager's veto is structural: no ticket exists unless risk.approved.
+      // Execution path: no ticket exists unless the execution preconditions passed (risk.approved).
       const block = async (reasons: string[]) => {
         const auditPersistence = await record(env, result, false).catch(() => "none" as const);
         return reply({ error: "blocked_by_agents", auditPersistence, vetoedBy: result.decision.vetoedBy, action: result.decision.action, reasons, accountNote, decision: result.decision, execution: result.execution, risk: result.risk }, 409);
@@ -482,13 +492,13 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         return block(result.decision.vetoedBy ? result.risk?.vetoes ?? [] : result.execution.blockers.length ? result.execution.blockers : result.decision.rationale);
       const assignment = tradingAssignment(symbol, interval === "1m" ? "scalping" : "day_trading");
       if (!assignment) return block(["portfolio_agent_assignment_missing"]);
-      if (result.decision.action !== assignment.side) return block(["assigned_agent_direction_mismatch"]);
+      if (!assignment.sides.includes(result.decision.action)) return block(["assigned_agent_direction_mismatch"]);
       let ticket = result.execution.ticket; const adjustments: string[] = [];
-      if (String(ticket.side).toUpperCase() !== assignment.side) return block(["execution_ticket_direction_mismatch"]);
+      if (String(ticket.side).toUpperCase() !== result.decision.action) return block(["execution_ticket_direction_mismatch"]);
       ticket = Object.assign({}, ticket, {
         interval: assignment.interval,
         strategyId: assignment.strategy,
-        executionSource: { actorType: "automation", actorId: assignment.agentId, sourceName: assignment.portfolioLabel + " " + assignment.role, strategyId: assignment.strategy, triggerReason: "Assigned " + assignment.role + " " + assignment.side + " strategy for " + assignment.portfolioLabel },
+        executionSource: { actorType: "automation", actorId: assignment.agentId, sourceName: assignment.portfolioLabel + " " + assignment.role, strategyId: assignment.strategy, triggerReason: "Assigned " + assignment.role + " " + result.decision.action + " signal for " + assignment.portfolioLabel },
       }) as typeof ticket;
       if ((ticket.broker === "bitget" || ticket.broker === "bitget_demo") && (ticket.bitgetMarket ?? "usdt-futures").endsWith("futures") && (ticket.tradeSide ?? "open") !== "close") {
         const existingPosition = exchangePositions.some((p: any) => String(p.symbol ?? "").toUpperCase() === symbol && Number(p.total ?? p.size ?? 0) > 0);

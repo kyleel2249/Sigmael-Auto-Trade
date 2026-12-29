@@ -9,7 +9,7 @@ const cards = AGENT_ROSTER.map((agent) => {
   <article class="agent">
     <h2>${agent.name}</h2>
     <p class="id">${agent.id}</p>
-    <p>${assignment.role} · ${assignment.side} · ${assignment.interval}</p>
+    <p>${assignment.role} · long/short · ${assignment.interval}</p>
     <p>${assignment.portfolioLabel} · ${assignment.strategy}</p>
     <p>${agent.mandate}</p>
     <p>${agent.responsibilities.join(" · ")}</p>
@@ -28,6 +28,6 @@ h1{font-size:24px;margin:0 0 8px}.muted{color:#9ca3af;line-height:1.5}.agents{di
 </style></head><body><main class="wrap">
 <h1>Sigmael Auto Trade</h1>
 <section class="notice"><strong>Native Android trading client</strong><p class="muted">Browser trading and browser-based agent controls are retired. Use the Kotlin Android app for account access, agent monitoring and trading. This page is a read-only roster.</p>
-<p class="muted">Only Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT) are active. Each has one LONG day trader (15m) and one SHORT scalper (1m), bound to its assigned strategy.</p></section>
+<p class="muted">Only Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT) are active. Each has one day trader (15m) and one scalper (1m), both able to go long or short, bound to its assigned strategy.</p></section>
 <section class="agents" aria-label="Six active portfolio agents">${cards}</section>
 </main></body></html>`;

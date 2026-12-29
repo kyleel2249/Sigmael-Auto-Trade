@@ -90,8 +90,8 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
   if(source.actorType==="automation"&&!closeOnly){
     const assignment=tradingAssignmentByAgentId(source.actorId);
     const requestedStrategy=source.strategyId??body?.strategyId;
-    if(!assignment||assignment.symbol!==symbol||assignment.side!==side.toUpperCase()||assignment.strategy!==requestedStrategy||assignment.interval!==String(body?.interval??body?.timeframe??""))
-      return response({ok:false,error:"trading_agent_assignment_mismatch",broker_contacted:false,message:"Automated entries must match the assigned portfolio, direction, strategy and timeframe."},403);
+    if(!assignment||assignment.symbol!==symbol||!assignment.sides.includes(side.toUpperCase())||assignment.strategy!==requestedStrategy||assignment.interval!==String(body?.interval??body?.timeframe??""))
+      return response({ok:false,error:"trading_agent_assignment_mismatch",broker_contacted:false,message:"Automated entries must match the assigned portfolio, strategy and timeframe."},403);
     if(market!=="usdt-futures")
       return response({ok:false,error:"portfolio_contract_type_not_enabled",required:"usdt-futures",broker_contacted:false},400);
   }

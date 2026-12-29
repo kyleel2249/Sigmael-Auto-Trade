@@ -45,7 +45,7 @@ export const PORTFOLIO_HTML = `
 <div id="pfActivity" class="pfwrap muted" aria-live="polite">Exchange executions and open orders have not been synchronized.</div>
 <h3>Cross-Exchange Risk Reconciliation <button type="button" class="mini" id="pfCrossRefresh">Reconcile Bybit + Bitget</button></h3><div id="pfCrossRisk" class="pfwrap muted" aria-live="polite">No cross-exchange reconciliation has been run.</div>
 <h3>Autonomous Execution Authorization <span class="muted">separate permission · order dispatch locked</span></h3>
-<div class="pfinfo">Authorization records agent limits for 15 minutes. This does not activate live orders. Every future order must receive Risk Manager approval; its veto cannot be overridden.</div>
+<div class="pfinfo">Authorization records agent limits for 15 minutes. This does not activate live orders. The Risk Manager sizes agent orders and reports warnings; its limits block orders only when ETI_RISK_MANAGER_MODE=enforce.</div>
 <div class="pfbar"><label>Per-order cap USD <input id="pfAutoCap" type="number" min="1" max="1000" value="50" style="width:90px"></label><label>Max concurrent positions <input id="pfAutoPositions" type="number" min="1" max="5" value="2" style="width:65px"></label><input id="pfAutoConfirm" placeholder="Type AUTHORIZE ETI AUTONOMY" style="min-width:230px"><button id="pfAutoEnable" class="mini">Authorize agents (15 min)</button><button id="pfAutoDisable" class="mini danger">Revoke</button></div><div id="pfAutoStatus" class="pfwrap muted" aria-live="polite">Authorization status not loaded.</div>
 <details style="margin-top:12px"><summary class="muted">Ledger integrity (anomalies and reconciliation)</summary><div id="pfIntegrity" class="muted" style="font-size:12px;margin-top:6px"></div></details>
 </section>
