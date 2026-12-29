@@ -11,22 +11,22 @@ from typing import Any, Optional
 
 COMPONENTS = (
     "accumulation", "volume_anomaly", "momentum", "relative_strength", "catalyst",
-    "institutional", "onchain", "liquidity", "valuation", "regime",
+    "institutional", "liquidity", "valuation", "regime",
 )
 
 WEIGHTS: dict[str, dict[str, float]] = {
     "equity": {"accumulation": 18, "volume_anomaly": 12, "momentum": 10, "relative_strength": 14,
-               "catalyst": 12, "institutional": 12, "onchain": 0, "liquidity": 6, "valuation": 10, "regime": 6},
+               "catalyst": 12, "institutional": 12, "liquidity": 6, "valuation": 10, "regime": 6},
     "etf": {"accumulation": 18, "volume_anomaly": 12, "momentum": 14, "relative_strength": 20,
-            "catalyst": 4, "institutional": 8, "onchain": 0, "liquidity": 10, "valuation": 6, "regime": 8},
+            "catalyst": 4, "institutional": 8, "liquidity": 10, "valuation": 6, "regime": 8},
     "crypto": {"accumulation": 18, "volume_anomaly": 12, "momentum": 12, "relative_strength": 14,
-               "catalyst": 8, "institutional": 4, "onchain": 14, "liquidity": 10, "valuation": 4, "regime": 4},
+               "catalyst": 8, "institutional": 4, "liquidity": 10, "valuation": 4, "regime": 4},
     "token": {"accumulation": 12, "volume_anomaly": 10, "momentum": 8, "relative_strength": 4,
-              "catalyst": 8, "institutional": 0, "onchain": 26, "liquidity": 28, "valuation": 4, "regime": 0},
+              "catalyst": 8, "institutional": 0, "liquidity": 28, "valuation": 4, "regime": 0},
     "forex": {"accumulation": 8, "volume_anomaly": 4, "momentum": 22, "relative_strength": 24,
-              "catalyst": 14, "institutional": 6, "onchain": 0, "liquidity": 4, "valuation": 8, "regime": 10},
+              "catalyst": 14, "institutional": 6, "liquidity": 4, "valuation": 8, "regime": 10},
     "commodity": {"accumulation": 14, "volume_anomaly": 10, "momentum": 18, "relative_strength": 14,
-                  "catalyst": 14, "institutional": 6, "onchain": 0, "liquidity": 6, "valuation": 10, "regime": 8},
+                  "catalyst": 14, "institutional": 6, "liquidity": 6, "valuation": 10, "regime": 8},
 }
 
 STAGES = (
@@ -78,7 +78,7 @@ def components_from_features(f: dict[str, Any], asset_class: str = "crypto") -> 
     elif f.get("sma50_slope") is not None:
         regime = _lin(f["sma50_slope"], -0.05, 0.05)
     return {"accumulation": accumulation, "volume_anomaly": vol_anom, "momentum": momentum,
-            "relative_strength": rs, "catalyst": None, "institutional": None, "onchain": None,
+            "relative_strength": rs, "catalyst": None, "institutional": None,
             "liquidity": liq, "valuation": None, "regime": regime}
 
 

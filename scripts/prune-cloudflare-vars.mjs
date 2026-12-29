@@ -13,8 +13,8 @@ import { DEFAULT_VARS } from "../worker/config/defaults.ts";
 
 /** Variables once declared in wrangler.jsonc that hold a placeholder and are read by nothing on the Worker. */
 const RETIRED = { DATABASE_URL: "postgresql+psycopg2://user:pass@host:5432/eti" };
-/** Names that the Worker builds at runtime (for example CHAIN_RPC_BASE). */
-const DYNAMIC_PREFIXES = ["CHAIN_RPC_"];
+/** Prefixes of names that the Worker builds at runtime. */
+const DYNAMIC_PREFIXES = [];
 
 export function planPrune(bindings, source, { codeManaged = false, configVars = {} } = {}) {
   const referenced = (name) => name in configVars || DYNAMIC_PREFIXES.some((p) => name.startsWith(p))

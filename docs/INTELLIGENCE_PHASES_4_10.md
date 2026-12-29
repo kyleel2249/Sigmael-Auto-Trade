@@ -20,16 +20,6 @@ Payload:
 - Output: expected price, statistical range, heuristic up/down/neutral scenario shares, directional bias, confidence, expiry and stale-input flag.
 - Probability and confidence values are uncalibrated heuristics; not trade odds. No direct order or trade signal.
 
-## Phase 5 — Wallet/whale flows
-
-`POST /api/intelligence/whales`
-
-Payload: `{"flows":[{"wallet":"wallet-or-label","amountUsd":250000,"direction":"inflow","timestamp":1760000000000,"exchange":true}]}`
-
-- Validates and aggregates up to 1,000 supplied flow events from the previous seven days.
-- Output includes per-wallet inflow/outflow/net flow, event count, accumulation/distribution/mixed label, exchange-flow totals, large-flow count and ranking.
-- Data must be supplied from a verified on-chain source. Wallet labels are not identity verification.
-
 ## Phase 6 — Strategy replay lab
 
 `POST /api/intelligence/backtest`
@@ -78,7 +68,7 @@ Payload: `{"requestedAction":"live_trade","killSwitch":false,"riskApproved":true
 
 `POST /api/intelligence/fusion`
 
-Provide the computed component objects as `forecast`, `whales`, `signal`, `risk`, `execution`, and `agent`.
+Provide the computed component objects as `forecast`, `signal`, `risk`, `execution`, and `agent`.
 
 - Identifies missing inputs and stale forecasts.
 - Consolidates direction, risk veto, agent restriction, negative wallet-flow flag and an indicative readiness score.

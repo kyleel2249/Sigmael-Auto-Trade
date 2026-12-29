@@ -15,7 +15,7 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ALPACA_API_KEY` | secret | Alpaca paper-trading and market-data key id (paper only). |
 | `ALPACA_DATA_FEED` | config | Alpaca data feed (`iex` default; `sip` needs a paid subscription). |
 | `ALPACA_SECRET_KEY` | secret | Alpaca secret paired with ALPACA_API_KEY. |
-| `BACKEND_URL` | config | Origin of the Python backend (`https://host`, no path, credentials, query or fragment). Required for the custodial wallet at /wallet/chain (the Worker forwards /api/chain/* to it with a timeout, a GET retry and a header allowlist) and used as the generic fallback for routes the Worker does not implement. Check it at GET /api/chain-view/backend. The deploy workflow syncs it from a GitHub variable or secret named `BACKEND_URL`. |
+| `BACKEND_URL` | config | Origin of an optional Python backend (`https://host`, no path, credentials, query or fragment), used as the fallback for routes the Worker does not implement. The deploy workflow syncs it from a GitHub variable or secret named `BACKEND_URL`. |
 | `BINANCE_API_KEY` | secret | Binance spot **testnet** key (trade-only). |
 | `BINANCE_FUTURES_API_KEY` | secret | Legacy Binance testnet key; retained only for reading and closing existing testnet positions. No new testnet entries are permitted. |
 | `BINANCE_FUTURES_SECRET_KEY` | secret | Legacy Binance testnet secret; retained only for reading and closing existing testnet positions. |
@@ -34,7 +34,6 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `DATAX_API_URL` | config | HTTPS origin of the independent DataX Pages application. ETI appends the signed read-only summary route; origin only, no path or credentials. |
 | `DATAX_INTEGRATION_SECRET` | secret | HMAC-SHA256 shared secret for server-to-server DataX summary requests. Configure the matching `ETI_INTEGRATION_SECRET` in DataX; never expose it to browser code. |
 | `CRYPTO_PROFILES_JSON` | secret | Operator-curated crypto facts no free API provides (team identity, regulatory status, verified audits, unlocks), keyed by symbol. Only whitelisted, type-checked fields are read; they are labelled as operator assertions. |
-| `ETHERSCAN_API_KEY` | secret | Optional Etherscan key for on-chain data and provider probes. |
 | `ETI_ALERTS_DISABLED` | config | `true` turns alert delivery off. |
 | `ETI_ALERT_ACCOUNTS` | config | Accounts whose alerts are sent by the scheduled run. |
 | `ETI_ALERT_EMAIL` | config | Alert recipient address. |
@@ -167,22 +166,12 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_PERP_MIN_NOTIONAL` | config | Smallest futures order notional in USDT (default 5). |
 | `TOKENOMIST_API_KEY` | secret | Optional Tokenomist Pro key for token unlock schedules (native port of the Python client). Licence: data is not redistributed; only derived metrics are returned. |
 | `TOKENOMIST_CREDIT_RESERVE` | config | Share (0-1, default 0.1) of the monthly Tokenomist credit allowance that is never spent. |
-| `INFURA_API_KEY` | secret | Infura project API key (32 hex characters). When set, every tracked network without an explicit `CHAIN_RPC_*` URL is read through `https://<network>.infura.io/v3/<key>` (Ethereum, Base, BNB Chain, Polygon and their testnets). Set it as a Worker secret (`wrangler secret put INFURA_API_KEY`) and as a backend secret (`fly secrets set`). Never put it in a URL variable you commit. |
-| `INFURA_API_SECRET` | secret | Optional Infura API key secret, for keys with "Require API key secret" enabled. Sent as HTTP Basic (empty user name) only to `*.infura.io`. |
-| `CHAIN_RPC_SEPOLIA` | config | Optional (defaults to the public Sepolia node) JSON-RPC URL (https, no embedded credentials) the Worker uses for the read-only on-chain dashboard at /wallet/chain. The node's chain id must match the network or the data is refused. May contain a provider key in the path: treat as sensitive. |
 | `ETI_PROFIT_CONFIRM_MINUTES` | config | Profit management (/profit). Default `60`. Minutes a trade must have been closed before its result counts as confirmed profit (0 to 10080). |
 | `ETI_PROFIT_DRAWDOWN_WINDOW_DAYS` | config | Profit management (/profit). Default `30`. Look-back window for the realized-drawdown capital-protection check (1 to 365). |
 | `ETI_PROFIT_MAX_DRAWDOWN_BPS` | config | Profit management (/profit). Default `1000`. Realized drawdown, in basis points of trading capital, above which distributions are held and profit stays in trading capital. |
 | `ETI_PROFIT_AUTO_ALLOCATE` | config | Profit management (/profit). Default `true`. Set to `false` to stop the engine allocating simulated profit automatically (it still recognises it). Real-funds books are never allocated automatically. |
 | `ETI_PROFIT_MIN_ALLOCATION_CENTS` | config | Profit management (/profit). Default `100`. Smallest pool, in cents, that triggers an automatic simulated allocation. |
 | `ETI_PROFIT_SIM_CAPITAL_CENTS` | config | Profit management (/profit). Default `0`. Optional one-time simulated trading capital, in cents, posted to the simulated books so simulated losses have capital to be charged against. Not real money. |
-| `CHAIN_RPC_BASE_SEPOLIA` | config | Optional JSON-RPC URL (https, no embedded credentials) the Worker uses for the read-only on-chain dashboard at /wallet/chain. The node's chain id must match the network or the data is refused. May contain a provider key in the path: treat as sensitive. |
-| `CHAIN_RPC_BSC_TESTNET` | config | Optional JSON-RPC URL (https, no embedded credentials) the Worker uses for the read-only on-chain dashboard at /wallet/chain. The node's chain id must match the network or the data is refused. May contain a provider key in the path: treat as sensitive. |
-| `CHAIN_RPC_POLYGON_AMOY` | config | Optional JSON-RPC URL (https, no embedded credentials) the Worker uses for the read-only on-chain dashboard at /wallet/chain. The node's chain id must match the network or the data is refused. May contain a provider key in the path: treat as sensitive. |
-| `CHAIN_RPC_ETHEREUM` | config | Optional JSON-RPC URL (https, no embedded credentials) the Worker uses for the read-only on-chain dashboard at /wallet/chain. The node's chain id must match the network or the data is refused. May contain a provider key in the path: treat as sensitive. |
-| `CHAIN_RPC_BASE` | config | Optional JSON-RPC URL (https, no embedded credentials) the Worker uses for the read-only on-chain dashboard at /wallet/chain. The node's chain id must match the network or the data is refused. May contain a provider key in the path: treat as sensitive. |
-| `CHAIN_RPC_BSC` | config | Optional JSON-RPC URL (https, no embedded credentials) the Worker uses for the read-only on-chain dashboard at /wallet/chain. The node's chain id must match the network or the data is refused. May contain a provider key in the path: treat as sensitive. |
-| `CHAIN_RPC_POLYGON` | config | Optional JSON-RPC URL (https, no embedded credentials) the Worker uses for the read-only on-chain dashboard at /wallet/chain. The node's chain id must match the network or the data is refused. May contain a provider key in the path: treat as sensitive. |
 
 Kinds: **secret** = private, never exposed to the browser or logs; **config** = non-sensitive setting; **binding** = Cloudflare KV/D1 resource; **legacy** = removed, ignored.
 

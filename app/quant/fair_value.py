@@ -123,15 +123,6 @@ def protocol_revenue(inp: dict) -> Optional[ModelEstimate]:
                          risks=["token may not accrue protocol revenue", "emissions/unlocks dilute holders"])
 
 
-def nvt(inp: dict) -> Optional[ModelEstimate]:
-    vol, target, supply = inp.get("daily_onchain_tx_volume_usd"), inp.get("target_nvt"), inp.get("circulating_supply")
-    if not _ok(vol, target, supply) or vol <= 0 or target <= 0 or supply <= 0:
-        return None
-    return ModelEstimate("network_value_to_transactions", vol * 365 / target / supply,
-                         {"daily_onchain_tx_volume_usd": vol, "target_nvt": target},
-                         risks=["on-chain volume is noisy and can be wash activity"])
-
-
 def tvl_multiple(inp: dict) -> Optional[ModelEstimate]:
     tvl, mult, supply = inp.get("tvl_usd"), inp.get("peer_mcap_to_tvl"), inp.get("circulating_supply")
     if not _ok(tvl, mult, supply) or tvl <= 0 or mult <= 0 or supply <= 0:
@@ -160,14 +151,14 @@ def interest_rate_parity(inp: dict) -> Optional[ModelEstimate]:
 
 MODELS: dict[str, Callable[[dict], Optional[ModelEstimate]]] = {
     "dcf": dcf, "ddm": ddm, "multiples": multiples, "historical_range": historical_range,
-    "protocol_revenue": protocol_revenue, "nvt": nvt, "tvl_multiple": tvl_multiple,
+    "protocol_revenue": protocol_revenue, "tvl_multiple": tvl_multiple,
     "cost_of_carry": cost_of_carry, "interest_rate_parity": interest_rate_parity,
 }
 
 ALLOWED: dict[str, set[str]] = {
     "equity": {"dcf", "ddm", "multiples", "historical_range"},
     "etf": {"multiples", "historical_range"},
-    "crypto": {"protocol_revenue", "nvt", "tvl_multiple"},
+    "crypto": {"protocol_revenue", "tvl_multiple"},
     "commodity": {"cost_of_carry"},
     "futures": {"cost_of_carry"},
     "forex": {"interest_rate_parity"},

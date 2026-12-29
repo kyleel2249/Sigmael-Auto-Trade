@@ -9,7 +9,6 @@ from app.alpha.coverage import build_registry
 from app.alpha.db_models import WalletLabel
 from app.alpha.investor_intel import (FOUNDATIONAL_35, assess_following, audit_profiles, disclosure_freshness, effective_profile,
                                       overlap_report, profile_history, propose_profile_update, qualify_investor)
-from app.alpha.whales import add_wallet_label, analyze_transfers, attribute
 from app.config import get_settings
 from app.database import SessionLocal, init_db
 from app.integrations.edgar.filings import accession_path, compare_13f, parse_13f_information_table, parse_form4, scale_13f_value
@@ -193,30 +192,7 @@ def test_profile_updates_are_versioned_and_need_sources(db):
     assert h[0]["old"]["value"] == before  # previous version preserved
 
 
-# ------------------------------------------------------------------ whales & coverage
-def test_wallet_attribution_defaults_to_unattributed(db):
-    db.query(WalletLabel).delete()
-    db.commit()
-    assert attribute(db, "eth", "0xabc0000000000000000000000000000000000001")["label"] is None
-    with pytest.raises(ValueError):
-        add_wallet_label(db, "eth", "0xabc0000000000000000000000000000000000002", "A Person", "individual", "rumor", 0.9, verified=False)
-    with pytest.raises(ValueError):
-        add_wallet_label(db, "eth", "0xabc0000000000000000000000000000000000002", "X", "exchange", "", 0.9)
-    add_wallet_label(db, "eth", "0xABC0000000000000000000000000000000000003", "Exch hot wallet", "exchange", "https://explorer/label", 0.95, verified=False)
-    a = attribute(db, "eth", "0xabc0000000000000000000000000000000000003")
-    assert a["confidence"] == 0.5 and a["verified"] is False  # unverified capped
-
-
-def test_whale_analysis_exchange_flows_and_limits():
-    ex = "0x" + "e" * 40
-    lab = {ex: {"entity_type": "exchange", "label": "Ex", "confidence": 0.9}}
-    tx = [{"from": ex, "to": "0x" + "1" * 40, "value": str(10 ** 21), "tokenDecimal": "18", "hash": "h1", "timeStamp": "1"},
-          {"from": "0x" + "2" * 40, "to": ex, "value": str(10 ** 20), "tokenDecimal": "18", "hash": "h2", "timeStamp": "2"}]
-    r = analyze_transfers(tx, price_usd=1.0, threshold_usd=500, labels=lab)
-    assert r["net_exchange_flow_usd"] < 0 and r["component"] > 50 and r["top_net_accumulators"][0]["attribution"]["label"] is None
-    unlabeled = analyze_transfers(tx, price_usd=1.0, threshold_usd=500, labels={})
-    assert unlabeled["component"] is None and unlabeled["net_exchange_flow_usd"] is None
-    assert analyze_transfers([], price_usd=1, threshold_usd=1, labels={})["status"] == "no_data"
+# ------------------------------------------------------------------ coverage
 
 
 def test_coverage_registry_does_not_overclaim(db):
@@ -226,15 +202,6 @@ def test_coverage_registry_does_not_overclaim(db):
     assert all(p["status"] in ("OK", "UNVERIFIED", "NOT_CONFIGURED", "STALE", "DEGRADED", "FAILING") for p in reg["providers"])
     liquid = next(p for p in reg["providers"] if p["provider"] == "liquid")
     assert liquid["status"] == "NOT_CONFIGURED"
-
-
-def test_explorer_errors_do_not_leak_api_key():
-    import asyncio, httpx
-    from app.integrations.explorer.client import ExplorerClient
-    c = ExplorerClient("https://api.example/api", "SUPERSECRETKEY", httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(500))))
-    with pytest.raises(RuntimeError) as e:
-        asyncio.run(c.token_transfers("0x" + "a" * 40))
-    assert "SUPERSECRETKEY" not in str(e.value) and "api.example" not in str(e.value)
 
 
 def test_research_overlay_adds_only_cited_reported_notes_and_keeps_gaps_honest():

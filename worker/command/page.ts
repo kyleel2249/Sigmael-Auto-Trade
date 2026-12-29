@@ -159,7 +159,6 @@ const BODY = `
    <div class="body" id="b-token"><div class="empty">Enter a contract address to run a security check. Results come from GoPlus static analysis and are never presented as a safety guarantee.</div></div><div class="foot" id="f-token"></div></section>
   <section class="card red c7"><h3>Threat summary <small>checks run this session</small></h3><div class="body" id="b-threats"></div>
    <div class="foot">Protective actions are advisory in this release: they are not yet connected to open positions. No standing wallet or liquidity surveillance is running.</div></section>
-  <section class="card c12"><h3>Blockchain Intelligence <small>latest DexScreener token profiles</small></h3><div class="body scroll" id="b-dex"></div><div class="foot" id="f-dex"></div></section>
  </div>
 </section>
 
@@ -400,13 +399,6 @@ async function checkToken(chain,address){
  }catch(e){feed('GoPlus token security',false,0,0,e.message);$('b-token').innerHTML='<div class="err">Check failed: '+esc(e.message)+'. A failed check is not a clean result.</div>';}
  $('b-token').classList.remove('loading');threats();
 }
-async function loadDex(){
- var r;try{r=await api('/api/intel/dex/latest');}catch(e){feed('DexScreener',false,0,0,e.message);throw e;}
- var d=r.data;feed('DexScreener',true,r.ms,d.count);
- $('b-dex').innerHTML=(d.items.length?'<table><tr><th>Chain</th><th>Address</th><th>Description</th><th></th></tr>'+d.items.map(function(i,n){return '<tr><td>'+esc(i.chain)+'</td><td class="mut">'+esc(i.address.slice(0,12))+'…</td><td>'+esc(i.description)+'</td><td>'+(i.checkChain?'<button data-dx="'+n+'">Check</button>':'<span class="mut">EVM only</span>')+'</td></tr>';}).join('')+'</table>':'<div class="empty">No token profiles returned.</div>')+'<div class="foot">'+esc(d.caveat)+'</div>';
- $('b-dex').querySelectorAll('button[data-dx]').forEach(function(b){b.onclick=function(){var i=d.items[Number(b.getAttribute('data-dx'))];$('chain').value=i.checkChain;$('addr').value=i.address;checkToken(i.checkChain,i.address);};});
- return {ms:r.ms,source:'DexScreener · '+d.count+' profiles'};
-}
 
 /* ---------- elite traders ---------- */
 var TR=[];
@@ -491,7 +483,7 @@ var LOADERS={
  command:function(){run('health',loadHealth);overview();},
  trading:function(){run('market',loadMarket);run('signal',loadSignal);run('kpi',loadKpi);run('history',loadHistory);},
  intel:function(){secTabs();run('sec',loadSec);run('research',loadResearch);run('providers',loadProviders);run('readiness',loadReadiness);setTimeout(loadFeeds,2500);},
- security:function(){threats();run('dex',loadDex);},
+ security:function(){threats();},
  elite:function(){run('elist',loadElite);},
  agents:function(){run('agents',loadAgents);},
  risk:function(){run('risk',loadRisk);run('limits',loadLimits);}

@@ -23,9 +23,9 @@ STATUS_TEXT = {
     "stale": "Operational earlier, but no successful request for over 24 hours.",
     "not_verified_by_worker": "Token configured, but the Worker has not yet fetched the feed successfully.",
 }
-ENV = {"fmp": "FMP_API_KEY", "tokenomist": "TOKENOMIST_API_KEY", "whale_alert": "WHALE_ALERT_API_KEY", "event_feed": "EVENT_FEED_TOKEN"}
+ENV = {"fmp": "FMP_API_KEY", "tokenomist": "TOKENOMIST_API_KEY", "event_feed": "EVENT_FEED_TOKEN"}
 USED_FOR = {"fmp": ["economic calendar", "earnings calendar", "company profile", "quote", "income statement", "key metrics"],
-            "tokenomist": ["token list", "unlock events"], "whale_alert": ["blockchain status", "transactions (Enterprise REST)"],
+            "tokenomist": ["token list", "unlock events"],
             "event_feed": ["Worker readiness engine calendar (Authorization: Bearer)"]}
 FEED_STALE_SECONDS = 24 * 3600
 
@@ -67,7 +67,7 @@ def _provider_entry(client: ProviderClient, key: str) -> dict[str, Any]:
     if q and q.get("limit"):
         used = q.get("used") or 0
         quota = {"used": used, "limit": q["limit"], "remaining": q["limit"] - used, "resets_at": q.get("resetAt"), "reported_by_provider": True}
-    return {"id": key, "name": {"fmp": "Financial Modeling Prep", "tokenomist": "Tokenomist", "whale_alert": "Whale Alert"}[key],
+    return {"id": key, "name": {"fmp": "Financial Modeling Prep", "tokenomist": "Tokenomist"}[key],
             "capability": snap["capability"], "env": ENV[key], "used_for": USED_FOR[key], "configured": snap["configured"],
             "status": status, "status_text": STATUS_TEXT.get(status, ""), "last_success": snap["last_success"],
             "last_error": snap["last_error"], "data_age_seconds": snap["data_age_seconds"], "latest_data_timestamp": snap["latest_data_timestamp"],
@@ -104,7 +104,7 @@ def _feed_entry(reg: Any) -> dict[str, Any]:
 
 
 def build_health_center(reg: Any) -> dict[str, Any]:
-    items = [_provider_entry(reg.fmp, "fmp"), _provider_entry(reg.tokenomist, "tokenomist"), _provider_entry(reg.whale, "whale_alert"), _feed_entry(reg)]
+    items = [_provider_entry(reg.fmp, "fmp"), _provider_entry(reg.tokenomist, "tokenomist"), _feed_entry(reg)]
     counts: dict[str, int] = {}
     for i in items:
         counts[i["status"]] = counts.get(i["status"], 0) + 1
@@ -112,12 +112,12 @@ def build_health_center(reg: Any) -> dict[str, Any]:
     return {"generated_at": utcnow().isoformat(), "integrations": items, "summary": {"counts": counts, "configured": len(configured),
             "operational": sum(1 for i in configured if i["status"] == "ok"),
             "all_configured_operational": bool(configured) and all(i["status"] == "ok" for i in configured),
-            "missing_credentials": [{"integration": i["id"], "env": i["env"], "required": i["id"] != "whale_alert"} for i in items if not i["configured"]]},
+            "missing_credentials": [{"integration": i["id"], "env": i["env"], "required": True} for i in items if not i["configured"]]},
             "notes": ["State is in-process: it resets on restart and is per instance.", "Statuses come from real provider requests, never from the presence of a secret."]}
 
 
 async def verify_all(reg: Any, only: Optional[list[str]] = None) -> dict[str, Any]:
-    clients = {"fmp": reg.fmp, "tokenomist": reg.tokenomist, "whale_alert": reg.whale}
+    clients = {"fmp": reg.fmp, "tokenomist": reg.tokenomist}
     chosen = {k: c for k, c in clients.items() if (not only or k in only) and c.configured}
     results = await asyncio.gather(*(c.verify() for c in chosen.values()), return_exceptions=True)
     return {k: ({"error": type(r).__name__} if isinstance(r, Exception) else r) for k, r in zip(chosen, results)}
@@ -129,7 +129,7 @@ _TASKS: set = set()
 def schedule_auto_verification(reg: Any) -> list[str]:
     """Start background verification for configured providers that were never verified or whose result is older than their TTL."""
     names = []
-    for key, c in (("fmp", reg.fmp), ("tokenomist", reg.tokenomist), ("whale_alert", reg.whale)):
+    for key, c in (("fmp", reg.fmp), ("tokenomist", reg.tokenomist)):
         if c.needs_verification():
             names.append(key)
             t = asyncio.get_running_loop().create_task(c.verify())

@@ -260,27 +260,8 @@
       if (name === 'alerts') { kids.push(el('section', { class: 'ex-p', id: 'ex-alerts', style: 'margin-bottom:12px' }, el('h2', { text: TITLES.alerts }), R.alerts(data))); continue; }
       try { grid.append(panel(name, R[name](data))); } catch (e) { grid.append(panel(name, unavailable('Could not draw this section: ' + e.message))); }
     }
-    if (v.async_sections.includes('blockchain')) grid.append(el('section', { class: 'ex-p wide', id: 'ex-chain' }, el('h2', { text: 'Blockchain balances' }), el('div', { class: 'empty', text: 'Reading balances from the chain\u2026' })));
     kids.push(grid);
     root.replaceChildren(...kids);
-  }
-  async function loadChain() {
-    const box = $('#ex-chain'); if (!box) return;
-    const card = $('#kpi-blockchain_balances');
-    const setCard = (val, sub) => { if (!card) return; card.querySelector('.ex-kv').textContent = val; card.querySelector('.ex-ks').textContent = sub; };
-    try {
-      const d = await x('/api/executive/blockchain?currency=' + encodeURIComponent(ctl().currency));
-      const body = el('div', {});
-      if (!d.available) { body.append(unavailable(d.reason, 'Blockchain')); setCard('n/a', d.reason); }
-      else {
-        const live = d.networks.filter((n) => n.connected && n.balance != null);
-        setCard(live.length ? live.filter((n) => n.mainnet).map((n) => n.balance + ' ' + n.native).join(' | ') || 'no mainnet balance' : 'not connected', 'book value of treasury wallet ' + usd(d.book_value_usd));
-        body.append(row('Treasury wallet book value (ledger)', usd(d.book_value_usd)), row('Wallet address', d.wallet ? d.wallet.address : 'no wallet created'),
-          table([{ k: 'label', label: 'Network' }, { k: 'mainnet', label: 'Type', fmt: (v) => (v ? 'mainnet' : 'testnet') }, { k: 'balance', label: 'Balance', fmt: (v, r) => (v == null ? (r.error || r.note || 'n/a') : v + ' ' + r.native) }, { k: 'block', label: 'Block' }, { k: 'connected', label: 'RPC', fmt: (v) => badge(v ? 'connected' : 'offline', v ? 'good' : 'warn') }], d.networks, 'No RPC endpoints configured.'),
-          el('h3', { text: 'Pending on-chain transactions' }), table([{ k: 'network', label: 'Network' }, { k: 'kind', label: 'Kind' }, { k: 'value', label: 'Value' }, { k: 'status', label: 'Status', fmt: (v) => badge(v) }, { k: 'summary', label: 'Summary', wrap: true }], d.pending_transactions, 'None pending.'), note(d.note));
-      }
-      box.replaceChildren(el('h2', { text: 'Blockchain balances' }), body);
-    } catch (e) { setCard('n/a', e.message); box.replaceChildren(el('h2', { text: 'Blockchain balances' }), unavailable(e.message, 'Blockchain')); }
   }
   function tabs() {
     const box = $('#ex-tabs'); box.replaceChildren();
@@ -294,7 +275,7 @@
     try {
       if (!st.me) { st.me = await x('/api/executive/roles'); PERM = st.me.permissions; tabs(); }
       st.view = await x('/api/executive/view/' + st.role + '?scope=' + c.scope + '&range=' + c.range + '&currency=' + encodeURIComponent(c.currency));
-      st.retried = false; render(st.view); loadChain();
+      st.retried = false; render(st.view)
     } catch (e) {
       const m = /limited to the (\w+)/.exec(e.message || '');
       if (e.status === 403 && m && ROLES.includes(m[1]) && !st.retried) { st.retried = true; st.role = m[1]; st.me = null; return load(); }

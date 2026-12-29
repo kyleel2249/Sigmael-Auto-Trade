@@ -38,8 +38,6 @@ PROVIDERS: list[dict[str, Any]] = [
      "needs": "quiver", "max_age_s": 86400, "gaps": ["datasets depend on plan", "secondary source"]},
     {"id": "liquid", "name": "Liquid API", "asset_classes": ["crypto"], "exchanges": ["operator-verified base URL only"], "fields": ["not assumed"],
      "needs": "liquid", "max_age_s": 3600, "gaps": ["the existing ETI Liquid client implements a health check only; no market-data fields are consumed", "requires a verified LIQUID_API_BASE_URL"]},
-    {"id": "explorer", "name": "Etherscan-compatible explorer", "asset_classes": ["token", "crypto"], "exchanges": ["operator-configured chain"], "fields": ["ERC-20 transfers"],
-     "needs": "explorer", "max_age_s": 3600 * 6, "gaps": ["recent-transfer window only", "labels supplied by operator; none bundled"]},
     {"id": "fred", "name": "FRED", "asset_classes": ["macro"], "exchanges": [], "fields": ["macro series"], "needs": "fred", "max_age_s": 86400 * 2, "gaps": []},
 ]
 
@@ -49,7 +47,7 @@ def _configured(p: dict[str, Any], s: Settings) -> bool:
     if need is None:
         return True
     return {"alpaca": s.alpaca_configured, "quiver": s.quiver_configured, "liquid": s.liquid_configured,
-            "fred": s.fred_configured, "explorer": bool(getattr(s, "alpha_explorer_api_key", None) and getattr(s, "alpha_explorer_base_url", None))}.get(need, False)
+            "fred": s.fred_configured}.get(need, False)
 
 
 def build_registry(db: Session, settings: Settings) -> dict[str, Any]:

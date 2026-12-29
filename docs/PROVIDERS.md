@@ -14,7 +14,6 @@ the browser, never logged, and never included in error text. Set them as backend
 |---|---|---|---|
 | Calendar + fundamentals | Financial Modeling Prep (Stable API) | `FMP_API_KEY` | economic/earnings calendar, profile, quote, income statement, key metrics |
 | Token unlocks | Tokenomist (API v5) | `TOKENOMIST_API_KEY` | token list, unlock events |
-| Whale transfers | Whale Alert **Enterprise REST** | `WHALE_ALERT_API_KEY` (optional) | blockchain status, transactions |
 | Event feed | ETI backend itself (see below) | `EVENT_FEED_TOKEN` (alias `ETI_EVENT_FEED_TOKEN`) | Worker readiness engine calendar |
 
 ## Event feed: what `EVENT_FEED_TOKEN` is
@@ -34,7 +33,7 @@ counts, latency, and subscription access per endpoint. Statuses:
 `unauthorized` (credential rejected) - `plan_restricted` - `degraded` - `down` (circuit open) - `stale` (no success for 24 h) -
 `not_verified_by_worker` (feed token set, Worker has not fetched yet).
 A present secret never produces `ok`. Configured providers are verified automatically in the background when the page is loaded
-(FMP every 6 h, Whale Alert every 12 h, Tokenomist every 24 h because each verification costs 2 credits); `POST .../health-center/verify`
+(FMP every 6 h, Tokenomist every 24 h because each verification costs 2 credits); `POST .../health-center/verify`
 (API key) verifies immediately. State is in-process (resets on restart, per instance).
 Deployment check: `ETI_BASE_URL=https://<backend> ETI_API_KEY=... python scripts/verify_deployment.py` (exit 0 only when every configured integration is `ok`).
 
@@ -51,11 +50,6 @@ Deployment check: `ETI_BASE_URL=https://<backend> ETI_API_KEY=... python scripts
 - `https://api.tokenomist.ai`, header `x-api-key`; `GET /v5/token/list`, `GET /v5/unlock/events/{tokenId}`. Plans: Pro 1,000 credits/month, Standard 50,000, Elite 500,000; 120 requests/min. ETI stops spending at a 10% reserve (`TOKENOMIST_CREDIT_RESERVE`) and caps itself at 100 requests/min.
 - **Licence: personal / non-commercial, non-redistribution.**
 - Queried per token slug; the "all upcoming" endpoint path was not confirmed. CryptoRank was not evaluated (secondary candidate).
-
-### Whale Alert
-- Enterprise REST (`https://leviathan.whale-alert.io`, `?api_key=`): `GET /status`, `/{blockchain}/status`, `/{blockchain}/height_at_time/{ts}`, `/{blockchain}/transactions` (500 calls/min). ~$699/mo. The $29.95/mo Alerts plan is WebSocket only and is **not** supported by this adapter (a pure `normalize_alert()` exists for a future WebSocket collector); with that plan REST calls are reported `plan_restricted`.
-- Reports transfers, not trades. Flows are classified `exchange_inflow`, `exchange_outflow`, `exchange_to_exchange`, `internal_exchange_transfer`, `wallet_to_wallet`, `mint`/`burn`/...; unattributed flows are excluded from exchange totals; **no buy/sell signal is produced**. Exchange detection relies on `owner_type` containing "exchange", whose full vocabulary is not documented, so treat classification as context until verified against live data.
-- On-chain whale analysis from an explorer (`app/alpha/whales.py`) remains the key-free alternative.
 
 ## Safety rules
 Provider data only informs risk and research. `corroborate()` marks single-provider data as unverified and never allows automation.

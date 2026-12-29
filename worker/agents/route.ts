@@ -140,11 +140,11 @@ function parseAccount(v: unknown): AccountState | undefined {
   for (const k of ["equityUsd", "availableUsd", "positionQuantity", "dailyPnlPct", "drawdownPct", "openRiskPct"] as const) { const n = finite(o[k]); if (n !== undefined) out[k] = n; }
   return out;
 }
-const supplied = (b: Record<string, unknown>): SuppliedData => ({ fundamentals: b.fundamentals, macro: b.macro, news: b.news, onchain: b.onchain, orderFlow: b.orderFlow });
+const supplied = (b: Record<string, unknown>): SuppliedData => ({ fundamentals: b.fundamentals, macro: b.macro, news: b.news, orderFlow: b.orderFlow });
 /** Caller-supplied data always wins over provider data, key by key. */
 export function mergeSupplied(provider: SuppliedData, caller: SuppliedData): SuppliedData {
   const out: SuppliedData = {};
-  for (const k of ["fundamentals", "macro", "news", "onchain", "orderFlow"] as const) { const v = caller[k] !== undefined && caller[k] !== null ? caller[k] : provider[k]; if (v !== undefined) out[k] = v; }
+  for (const k of ["fundamentals", "macro", "news", "orderFlow"] as const) { const v = caller[k] !== undefined && caller[k] !== null ? caller[k] : provider[k]; if (v !== undefined) out[k] = v; }
   return out;
 }
 

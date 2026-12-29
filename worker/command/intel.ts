@@ -2,7 +2,6 @@
  * Global-intelligence API (Cloudflare Workers, no keys, no paid infrastructure).
  *   GET /api/intel/sec?form=13F-HR|4|SC 13D|SC 13G|8-K&count=20   SEC EDGAR "current filings" feed
  *   GET /api/intel/research?count=15                              arXiv quantitative-finance papers
- *   GET /api/intel/dex/latest                                     DexScreener latest token profiles (a subset, not every new token)
  *   GET /api/intel/security/token?chain=1&address=0x...           GoPlus token-security report mapped to findings
  * Rules: every response names its source and fetch time; an upstream failure is an error, never invented data;
  * a missing data point is reported as unknown and is never treated as evidence that a token is safe.
@@ -46,9 +45,8 @@ export function parseArxiv(xml: string) {
   }));
 }
 
-// GoPlus chain ids we support, and DexScreener chain names that map onto them.
+// GoPlus chain ids we support, .
 export const CHAINS: Record<string, string> = { "1": "Ethereum", "56": "BNB Chain", "137": "Polygon", "42161": "Arbitrum", "8453": "Base", "10": "Optimism", "43114": "Avalanche" };
-const DEX_TO_CHAIN: Record<string, string> = { ethereum: "1", bsc: "56", polygon: "137", arbitrum: "42161", base: "8453", optimism: "10", avalanche: "43114" };
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 
 type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFORMATIONAL";
@@ -162,18 +160,6 @@ export async function handleIntel(req: Request, env: IntelEnv): Promise<Response
     } catch (e) { return fail("arXiv", e); }
   }
 
-  if (path === "/api/intel/dex/latest") {
-    const src = "https://api.dexscreener.com/token-profiles/latest/v1";
-    try {
-      const r = await upstream(src);
-      if (!r.ok) return fail("DexScreener", new Error("HTTP " + r.status));
-      const raw = await r.json() as any[];
-      const items = (Array.isArray(raw) ? raw : []).slice(0, 30).map(t => ({ chain: String(t.chainId || ""), address: String(t.tokenAddress || ""), url: t.url || null, description: String(t.description || "").slice(0, 160), checkChain: DEX_TO_CHAIN[String(t.chainId || "")] || null }));
-      return reply({ source: "DexScreener latest token profiles", sourceUrl: src, fetchedAt: nowIso(), count: items.length, items,
-        caveat: "These are tokens that recently published a profile on DexScreener, a subset of new tokens and not a complete launch feed. Only EVM chains can be security-checked here." });
-    } catch (e) { return fail("DexScreener", e); }
-  }
-
   if (path === "/api/intel/security/token") {
     const chain = q.get("chain") || "", address = q.get("address") || "";
     if (!CHAINS[chain]) return reply({ error: "unsupported_chain", chains: CHAINS }, 400);
@@ -191,5 +177,5 @@ export async function handleIntel(req: Request, env: IntelEnv): Promise<Response
         confidence: "Provider-reported static analysis. No independent on-chain verification and no transaction-level simulation was performed; holder and liquidity data may lag." });
     } catch (e) { return fail("GoPlus", e); }
   }
-  return reply({ error: "not_found", routes: ["/api/intel/sec", "/api/intel/research", "/api/intel/dex/latest", "/api/intel/security/token"] }, 404);
+  return reply({ error: "not_found", routes: ["/api/intel/sec", "/api/intel/research", "/api/intel/security/token"] }, 404);
 }

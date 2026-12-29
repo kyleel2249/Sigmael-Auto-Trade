@@ -45,11 +45,6 @@ def test_score_no_evidence_returns_none():
     assert score_early_alpha("equity", {})["score"] is None
 
 
-def test_asset_class_weights_differ_and_onchain_only_for_crypto():
-    assert WEIGHTS["equity"]["onchain"] == 0 and WEIGHTS["crypto"]["onchain"] > 0
-    assert WEIGHTS["token"]["liquidity"] > WEIGHTS["equity"]["liquidity"]
-
-
 def test_token_safety_never_says_safe():
     good = {"liquidity": {"usd": 900_000}, "volume": {"h24": 500_000}, "fdv": 10_000_000, "txns": {"h24": {"buys": 400, "sells": 380}},
             "pairCreatedAt": 1}

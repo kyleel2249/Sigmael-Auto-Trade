@@ -42,7 +42,6 @@ Implemented and tested: a registry where every provider declares **exactly** whi
 | Order books | Binance only |
 | Fundamentals | SEC EDGAR filings only (not a ratios feed) |
 | Financial news / economic calendar | Operator-supplied feed (`ETI_EVENT_FEED_URL`) and FRED macro series; there is no built-in news vendor |
-| On-chain | Etherscan (EVM only) |
 | Broker execution | Alpaca **paper** account only |
 | Exchange execution | Binance **testnet** only; no live path exists |
 

@@ -15,6 +15,7 @@ def test_openapi_has_no_duplicate_operation_ids():
     assert schema["paths"]
 
 
-def test_chain_routes_are_still_served():
+def test_on_chain_routes_are_gone():
     paths = app.openapi()["paths"]
-    assert any(p.startswith("/api/chain/") for p in paths), "chain wallet routes are not mounted"
+    gone = ("/api/chain", "/api/alpha/whales", "/api/analytics/intel/whales", "/api/executive/blockchain", "/wallet", "/funding")
+    assert not [p for p in paths if p.startswith(gone)]

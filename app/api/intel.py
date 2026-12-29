@@ -16,7 +16,6 @@ from app.config import get_settings
 from app.providers import intel as intel_logic
 from app.providers.feed import to_readiness_events
 from app.providers.health import build_health_center, schedule_auto_verification, verify_all
-from app.providers.whale_alert import summarize_flows
 from app.providers.base import ProviderError
 from app.providers.registry import Registry, get_registry
 from app.security.auth import PROTECTED_ENVS, require_api_key
@@ -60,7 +59,7 @@ async def health_center(auto_verify: bool = True, reg: Registry = Depends(get_re
 
 @router.post("/health-center/verify")
 async def health_center_verify(only: Optional[str] = None, reg: Registry = Depends(get_registry), _auth=Depends(require_api_key)):
-    """Verify now (authenticated). `only` is a comma list of: fmp, tokenomist, whale_alert."""
+    """Verify now (authenticated). `only` is a comma list of: fmp, tokenomist."""
     names = [n.strip() for n in only.split(",") if n.strip()] if only else None
     results = await verify_all(reg, names)
     return {"verification": results, **build_health_center(reg)}
@@ -175,15 +174,3 @@ async def fundamentals(symbol: str, period: str = Query("FY", pattern="^(FY|Q1|Q
                       "Figures are as reported by the provider; check units and restatements before relying on them."]}
 
 
-@router.get("/whales/{blockchain}/{symbol}")
-async def whale_flows(blockchain: str, symbol: str, lookback_minutes: int = Query(60, ge=1, le=1440),
-                      min_usd: float = Query(1_000_000, ge=0, allow_inf_nan=False), reg: Registry = Depends(get_registry)):
-    """Recent large transfers (Whale Alert Enterprise REST), classified as exchange inflow/outflow, wallet-to-wallet, internal or mint/burn.
-    Transfers are not trades: no buy/sell signal is produced."""
-    try:
-        res, attempts = await reg.capabilities["whale_activity"].call("recent_transactions", blockchain, symbol, lookback_minutes, min_usd)
-    except ProviderError as e:
-        raise _http(e)
-    return {"blockchain": blockchain.lower(), "symbol": symbol.upper(), "summary": summarize_flows(res.data), "flows": res.data[:200],
-            "provenance": res.provenance(), "failover_attempts": attempts,
-            "corroboration": intel_logic.corroborate([{"provider": res.provider}])}

@@ -1,4 +1,4 @@
-"""ETI external intelligence providers (calendar, token unlocks, whale data).
+"""ETI external intelligence providers (calendar, token unlocks).
 
 Every provider sits behind the same ``ProviderClient`` (retries with jittered backoff, circuit breaker,
 TTL cache, health tracking, secret redaction) and is registered under a *capability*, so a second provider

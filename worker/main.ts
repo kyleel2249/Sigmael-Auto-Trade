@@ -16,7 +16,7 @@ import { agentSchedule, MONITOR_HEARTBEAT } from "./agents/schedule.ts";
  * actual and simulated environments) sit next to the journal in the core chain.
  * Scheduled events run only the six-agent Gold/GBP/EUR autopilot, portfolio and futures position maintenance,
  * mark-to-market/reconciliation, execution journaling, profit accounting and the daily report. Legacy autonomous
- * paper, Alpha, AOTI, universe, token-monitor and precision loops are not scheduled.
+ * paper, Alpha, universe, token-monitor and precision loops are not scheduled.
  */
 import base from "./index.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
@@ -35,8 +35,6 @@ import { withDailyReport } from "./daily/route.ts";
 import { runDailyReportCycle } from "./daily/api.ts";
 import { withPro } from "./pro/route.ts";
 import { withWallet } from "./wallet/route.ts";
-import { withChainView } from "./chain/routes.ts";
-import { withChainBackend } from "./chain/backend.ts";
 import { runFuturesMonitor } from "./futures-monitor.ts";
 
 
@@ -73,7 +71,6 @@ import { runMarkToMarket, runPortfolioReconciliation } from "./operational-monit
 
 import { withAdvancedSmc } from "./analysis/advanced-smc-route.ts";
 import { withForecastEngine } from "./analysis/forecast-route.ts";
-import { withWhaleIntel } from "./analysis/whale-route.ts";
 import { withStrategyLab } from "./analysis/strategy-lab-route.ts";
 import { withCapitalGuardian } from "./analysis/capital-guardian-route.ts";
 import { withExecutionEstimator } from "./analysis/execution-estimator-route.ts";
@@ -97,8 +94,6 @@ const coreLayers: Array<(next: any) => any> = [
   withDailyReport,
   withPro,
   withWallet,
-  withChainView,
-  withChainBackend,
   withJournal,
   withCompany,
   withTreasury,
@@ -108,7 +103,7 @@ const core: any = coreLayers.reduce((next: any, layer) => layer(next), base as a
 
 // Identity, provider status and backup sit in front of the application; the security-headers layer wraps everything (see docs/SECURITY.md).
 const withSmc = (next: any) => ({ fetch: async (request: Request, env: any) => withSmcIntelligence(request, await next.fetch(request, env)) });
-const outerLayers: Array<(next: any) => any> = [withIntelligenceFusion, withAgentSupervisor, withExecutionEstimator, withCapitalGuardian, withStrategyLab, withWhaleIntel, withForecastEngine, withAdvancedSmc, withBitget, withPerp, withWallets, withBackup, withProviders, withIdentity, withBybitAccount, withSmc, withSecurityHeaders];
+const outerLayers: Array<(next: any) => any> = [withIntelligenceFusion, withAgentSupervisor, withExecutionEstimator, withCapitalGuardian, withStrategyLab, withForecastEngine, withAdvancedSmc, withBitget, withPerp, withWallets, withBackup, withProviders, withIdentity, withBybitAccount, withSmc, withSecurityHeaders];
 const app: any = outerLayers.reduce((next: any, layer) => layer(next), core);
 const inner: any = base;
 const MONITOR_CRON = "* * * * *";

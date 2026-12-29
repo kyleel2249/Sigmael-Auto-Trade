@@ -88,15 +88,6 @@ def engine_investor(ctx: dict[str, Any]) -> EngineEvidence:
                           limitations=["disclosures are delayed; investor activity can never override a risk failure"])
 
 
-def engine_onchain(ctx: dict[str, Any]) -> EngineEvidence:
-    oc = ctx.get("onchain")
-    if not oc or oc.get("component") is None:
-        return EngineEvidence("onchain", False, limitations=["no measurable on-chain evidence (needs explorer config and labelled exchange addresses)"])
-    c = oc["component"]
-    return EngineEvidence("onchain", True, "bullish" if c >= 60 else "bearish" if c <= 40 else "neutral", 0.5,
-                          evidence=[f"net exchange flow USD={oc.get('net_exchange_flow_usd')}"], limitations=oc.get("limits", []))
-
-
 def engine_council(ctx: dict[str, Any]) -> EngineEvidence:
     c = ctx.get("council")
     if c is None:
@@ -236,7 +227,7 @@ def engine_risk(ctx: dict[str, Any]) -> EngineEvidence:
 
 
 for _n, _f in (("technical", engine_technical), ("strategy_lab", engine_strategy_lab), ("investor_intel", engine_investor),
-               ("onchain", engine_onchain), ("trading_council", engine_council), ("omnisignal_x", engine_omnisignal), ("macro_regime", engine_macro), ("fundamentals", engine_fundamentals), ("derivatives", engine_derivatives), ("catalysts", engine_catalysts),
+               ("trading_council", engine_council), ("omnisignal_x", engine_omnisignal), ("macro_regime", engine_macro), ("fundamentals", engine_fundamentals), ("derivatives", engine_derivatives), ("catalysts", engine_catalysts),
                ("insider_activity", engine_insider), ("style_screens", engine_style_screens), ("risk", engine_risk)):
     register_engine(_n, _f)
 
@@ -286,8 +277,7 @@ def _bar_age_days(bars: Sequence[dict[str, Any]]) -> Optional[float]:
 
 def validate(db: Session, cand: AlphaCandidate, bars: Sequence[dict[str, Any]], *, settings: Optional[Settings] = None,
              equity: float = 10_000.0, open_positions: int = 0, council: Optional[dict[str, Any]] = None,
-             investor_assessments: Optional[list[dict[str, Any]]] = None, onchain: Optional[dict[str, Any]] = None,
-             dex_pair: Optional[dict[str, Any]] = None, bench_closes: Optional[list[float]] = None,
+             investor_assessments: Optional[list[dict[str, Any]]] = None, dex_pair: Optional[dict[str, Any]] = None, bench_closes: Optional[list[float]] = None,
              omnisignal: Optional[dict[str, Any]] = None, macro: Optional[dict[str, Any]] = None,
              fundamentals: Optional[dict[str, Any]] = None, derivatives: Optional[dict[str, Any]] = None, catalysts: Optional[dict[str, Any]] = None,
              styles: Optional[dict[str, Any]] = None, record: bool = True) -> dict[str, Any]:
@@ -297,8 +287,6 @@ def validate(db: Session, cand: AlphaCandidate, bars: Sequence[dict[str, Any]], 
     f = compute_features(bars, bench_closes)
     stg = classify_stage(f, ac) if f.get("sufficient") else {"stage": None, "reasons": ["insufficient"]}
     comps = components_from_features(f, ac)
-    if onchain and onchain.get("component") is not None:
-        comps["onchain"] = onchain["component"]
     if fundamentals:
         from app.alpha.fundamentals import valuation_component
         comps["valuation"] = valuation_component(fundamentals.get("garp"))
@@ -309,7 +297,7 @@ def validate(db: Session, cand: AlphaCandidate, bars: Sequence[dict[str, Any]], 
     regime = detect_regime(bars) if f.get("sufficient") else {"trend": "unknown", "regimes": ["any"]}
     lab = live_signals(bars, ac if ac != "token" else "crypto") if f.get("sufficient") else []
     ctx = {"asset_class": ac, "features": f, "stage": stg["stage"], "lab": lab, "council": council, "safety": safety,
-           "investor_assessments": investor_assessments or [], "onchain": onchain, "omnisignal": omnisignal, "macro": macro, "fundamentals": fundamentals, "derivatives": derivatives, "catalysts": catalysts, "styles": styles}
+           "investor_assessments": investor_assessments or [], "omnisignal": omnisignal, "macro": macro, "fundamentals": fundamentals, "derivatives": derivatives, "catalysts": catalysts, "styles": styles}
     evidences: list[EngineEvidence] = []
     for name, fn in _ENGINES.items():
         try:

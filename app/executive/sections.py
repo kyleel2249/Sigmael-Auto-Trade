@@ -24,13 +24,13 @@ ROLE_SECTIONS = {
 }
 KPI_SETS = {
     "executive": ("total_assets", "total_liabilities", "net_equity", "trading_capital", "realized_trading_profit", "unrealized_pnl",
-                  "available_operating_funds", "emergency_reserves", "departmental_budgets", "total_expenditure", "blockchain_balances",
+                  "available_operating_funds", "emergency_reserves", "departmental_budgets", "total_expenditure",
                   "pending_withdrawals", "approved_payments", "outstanding_obligations", "cash_flow_forecast"),
     "finance": ("total_assets", "total_liabilities", "net_equity", "available_operating_funds", "emergency_reserves", "departmental_budgets",
-                "total_expenditure", "outstanding_obligations", "approved_payments", "pending_withdrawals", "cash_flow_forecast", "blockchain_balances"),
+                "total_expenditure", "outstanding_obligations", "approved_payments", "pending_withdrawals", "cash_flow_forecast"),
     "trading": ("trading_capital", "realized_trading_profit", "unrealized_pnl", "trades", "win_rate", "trading_costs"),
     "operations": ("pending_withdrawals", "approved_payments", "pending_approvals", "overdue_payments", "available_operating_funds",
-                   "emergency_reserves", "outstanding_obligations", "blockchain_balances"),
+                   "emergency_reserves", "outstanding_obligations"),
     "auditor": ("controls_passed", "controls_warn", "controls_failed", "ledger_entries", "unbooked_payments", "total_assets", "net_equity"),
 }
 
@@ -226,37 +226,6 @@ async def paper_section() -> dict:
             "note": "SIMULATED paper account. It is not company money."}
 
 
-async def blockchain_section(db, settings, book: str) -> dict:
-    import asyncio
-    from sqlalchemy import select
-    from app.chain.models import ChainTransaction
-    from app.chain.networks import NETWORKS, chain_enabled, rpc_url
-    from app.chain.service import ChainError, ChainService
-    if not chain_enabled():
-        return {"available": False, "reason": "The on-chain wallet is disabled (CHAIN_ENABLED is not true).", "book_value_usd": book}
-    svc = ChainService(db, settings)
-    w = svc.wallet()
-    nets = [n for n in NETWORKS.values() if rpc_url(n.key)]
-    status = list(await asyncio.gather(*[svc.network_status(n) for n in nets])) if nets else []
-    tokens = {}
-    if w:
-        for n, s in zip(nets, status):
-            if s.get("connected"):
-                try:
-                    tokens[n.key] = await svc.token_balances(n)
-                except ChainError as e:
-                    tokens[n.key] = [{"error": e.message}]
-    pend = [svc.tx_dict(t) for t in db.scalars(select(ChainTransaction).where(ChainTransaction.status.in_(("signed", "pending"))).order_by(ChainTransaction.id.desc()))]
-    return {"available": True, "wallet": svc.wallet_dict(w) if w else None, "book_value_usd": book,
-            "networks": [{k: s.get(k) for k in ("network", "label", "native", "mainnet", "connected", "configured", "balance", "block", "error", "note", "explorer")} for s in status],
-            "tokens": tokens, "pending_transactions": pend,
-            "note": "Native balances are shown per network; they are not summed or priced. Testnet balances are not company assets."}
-
-
-def wallet_book_value(ledger, currency: str, as_of: date) -> str:
-    return m(bal(calc.natural_balances(reports.trial_balance(ledger, as_of.isoformat(), None, "real", None)["rows"], currency), calc.WALLET))
-
-
 # ---- composition ------------------------------------------------------------------------------------------------------------
 def _kpi(id_: str, label: str, value, kind: str = "money", sub: str = "", tone: str = "", note: str = "", pending: bool = False) -> dict:
     return {"id": id_, "label": label, "value": value, "kind": kind, "sub": sub, "tone": tone, "note": note, "pending_async": pending}
@@ -339,7 +308,6 @@ def compose(role: str, b: dict, st: dict, paper: Optional[dict], as_of: date, sc
         "emergency_reserves": _kpi("emergency_reserves", "Emergency reserves", res["held"], tone="warn" if res["status"] == "underfunded" else "", sub=f"target {res['target']} ({res['coverage_pct']}%)" if res["coverage_pct"] is not None else "no target set"),
         "departmental_budgets": _kpi("departmental_budgets", "Departmental budgets", bud["total_budget"], sub=f"{bud['total_actual']} spent YTD ({bud['utilisation_pct']}%)" if bud["utilisation_pct"] is not None else "no budgets set"),
         "total_expenditure": _kpi("total_expenditure", "Total expenditure", ex["total"], sub=f"{range_key.upper()}: operating {ex['operating']}, trading {ex['trading_costs']}"),
-        "blockchain_balances": _kpi("blockchain_balances", "Blockchain balances", None, kind="text", sub="loading on-chain balances", pending=True),
         "pending_withdrawals": _kpi("pending_withdrawals", "Pending withdrawals", pay["pending_withdrawals"]["count"], kind="count", sub=f"{pay['pending_withdrawals']['total']} {currency} awaiting approval or payment"),
         "approved_payments": _kpi("approved_payments", "Approved payments", pay["approved"]["total"], sub=f"{pay['approved']['count']} awaiting payment; paid MTD {pay['paid_mtd']['total']}"),
         "outstanding_obligations": _kpi("outstanding_obligations", "Outstanding obligations", ob["total"], tone="warn" if _u8(ob["overdue_payables"]) > 0 else "", sub=f"overdue bills {ob['overdue_payables']}"),

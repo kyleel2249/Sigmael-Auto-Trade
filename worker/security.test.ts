@@ -47,9 +47,9 @@ test("end-to-end through main.ts: /api/identity/status, secure headers on API er
 });
 
 // ---- providers ----
-const FULL = { ALPACA_API_KEY: "ak", ALPACA_SECRET_KEY: "as", ETHERSCAN_API_KEY: "ek", SEC_USER_AGENT: "ETI test@example.com", FRED_API_KEY: "fk", ETI_EVENT_FEED_URL: "https://feed.example.com/events" };
+const FULL = { ALPACA_API_KEY: "ak", ALPACA_SECRET_KEY: "as", SEC_USER_AGENT: "ETI test@example.com", FRED_API_KEY: "fk", ETI_EVENT_FEED_URL: "https://feed.example.com/events" };
 test("registry: no provider claims everything; capabilities, credentials and limits are declared", () => {
-  assert.ok(PROVIDERS.length >= 10); const ids = new Set(PROVIDERS.map(p => p.id)); assert.equal(ids.size, PROVIDERS.length);
+  assert.ok(PROVIDERS.length >= 9); const ids = new Set(PROVIDERS.map(p => p.id)); assert.equal(ids.size, PROVIDERS.length);
   for (const p of PROVIDERS) { assert.ok(Object.keys(p.capabilities).length >= 1 && p.limits.length > 10, p.id); assert.ok(Object.keys(p.capabilities).length < CATEGORIES.length - 2, p.id + " claims too much"); }
   assert.ok(!PROVIDERS.some(p => p.capabilities.order_book && p.id === "coingecko"));
   assert.equal(PROVIDERS.filter(p => p.capabilities.exchange_execution).length, 1);
@@ -58,25 +58,25 @@ test("status: unconfigured providers are never probed; freshness, staleness and 
   const calls: string[] = [], f: any = async (u: string) => { calls.push(u); return new Response("{}", { status: 200 }); };
   let t = 1_000_000; const kv = memKV(), env: any = { ETI_EXECUTION_LOG: kv };
   const h = await probeAll(env, kv, f, () => (t += 5));
-  assert.ok(calls.length >= 4 && !calls.some(u => /alpaca|etherscan|stlouisfed|sec\.gov/.test(u)), "keyed providers skipped without keys");
+  assert.ok(calls.length >= 4 && !calls.some(u => /alpaca|stlouisfed|sec\.gov/.test(u)), "keyed providers skipped without keys");
   const rep = report(env, h, t); const alp = rep.providers.find(p => p.id === "alpaca")!; assert.equal(alp.state, "unconfigured"); assert.deepEqual(alp.missing, ["ALPACA_API_KEY", "ALPACA_SECRET_KEY"]);
-  assert.equal(rep.providers.find(p => p.id === "binance_spot")!.state, "ok"); assert.equal(rep.coverage.order_book.status, "covered"); assert.equal(rep.coverage.news.status, "uncovered"); assert.equal(rep.coverage.onchain.status, "uncovered"); assert.equal(rep.coverage.broker_execution.status, "uncovered");
+  assert.equal(rep.providers.find(p => p.id === "binance_spot")!.state, "ok"); assert.equal(rep.coverage.order_book.status, "covered"); assert.equal(rep.coverage.news.status, "uncovered"); assert.equal(rep.coverage.broker_execution.status, "uncovered");
   const bin = PROVIDERS.find(p => p.id === "binance_spot")!; assert.equal(stateOf(bin, env, h.binance_spot, t + bin.staleAfterSec * 1000 + 1), "stale"); assert.equal(stateOf(bin, env, undefined, t), "unknown");
   let hh = applyProbe(emptyHealth(), { at: 10, ok: true, latencyMs: 20, httpStatus: 200, error: null }); hh = applyProbe(hh, { at: 20, ok: false, latencyMs: null, httpStatus: 503, error: "http_503" });
   assert.equal(stateOf(bin, env, hh, 30), "degraded"); hh = applyProbe(hh, { at: 30, ok: false, latencyMs: null, httpStatus: 503, error: "http_503" }); assert.equal(stateOf(bin, env, hh, 40), "down");
   assert.equal(stateOf(bin, env, applyProbe(emptyHealth(), { at: 10, ok: true, latencyMs: 4000, httpStatus: 200, error: null }), 20), "degraded");
 });
 test("probe: with keys it probes keyed providers, maps failures to safe codes, never leaks a credential", async () => {
-  const seen: string[] = []; const f: any = async (u: string, init: any) => { seen.push(u); if (/stlouisfed/.test(u)) return new Response("no", { status: 403 }); if (/etherscan/.test(u)) throw Object.assign(new Error("boom"), { name: "AbortError" }); if (/bybit/.test(u)) return new Response("x", { status: 429 }); return new Response("{}", { status: 200 }); };
+  const seen: string[] = []; const f: any = async (u: string, init: any) => { seen.push(u); if (/stlouisfed/.test(u)) return new Response("no", { status: 403 }); if (/sec\.gov/.test(u)) throw Object.assign(new Error("boom"), { name: "AbortError" }); if (/bybit/.test(u)) return new Response("x", { status: 429 }); return new Response("{}", { status: 200 }); };
   const kv = memKV(); const h = await probeAll({ ...FULL, ETI_EXECUTION_LOG: kv } as any, kv, f, Date.now); const rep = report({ ...FULL } as any, h, Date.now());
-  const st = (id: string) => rep.providers.find(p => p.id === id)!; assert.equal(st("fred").freshness.lastError, "auth_rejected"); assert.equal(st("etherscan").freshness.lastError, "timeout"); assert.equal(st("bybit").freshness.lastError, "rate_limited"); assert.equal(st("alpaca").freshness.lastError, null);
-  const json = JSON.stringify(rep); for (const s of ["fk", "ek", "as", "ak"]) assert.ok(!new RegExp("\\b" + s + "\\b").test(json.replace(/"[A-Z_]+_KEY"/g, "")), "no credential in report: " + s);
+  const st = (id: string) => rep.providers.find(p => p.id === id)!; assert.equal(st("fred").freshness.lastError, "auth_rejected"); assert.equal(st("bybit").freshness.lastError, "rate_limited"); assert.equal(st("alpaca").freshness.lastError, null);
+  const json = JSON.stringify(rep); for (const s of ["fk", "as", "ak"]) assert.ok(!new RegExp("\\b" + s + "\\b").test(json.replace(/"[A-Z_]+_KEY"/g, "")), "no credential in report: " + s);
   assert.ok(seen.some(u => /api_key=fk/.test(u))); assert.equal((await probeProvider(PROVIDERS.find(p => p.id === "event_feed")!, { ETI_EVENT_FEED_URL: "http://insecure.example" }, f, Date.now)), null); // plain http feeds are never contacted
   assert.ok(JSON.parse((await kv.get("providers:health"))!).fred.consecutiveFailures === 1);
 });
 test("providers API: status is readable, probing needs a session and is rate limited", async () => {
   const kv = memKV(), env: any = { ETI_EXECUTION_LOG: kv, ETI_EXECUTION_TOKEN: MASTER }, fetchImpl: any = async () => new Response("{}", { status: 200 });
-  const s = await handleProviders(new Request(O + "/api/providers/status"), env); assert.equal(s.status, 200); assert.ok(((await s.json()) as any).providers.length >= 10);
+  const s = await handleProviders(new Request(O + "/api/providers/status"), env); assert.equal(s.status, 200); assert.ok(((await s.json()) as any).providers.length >= 9);
   assert.equal((await handleProviders(new Request(O + "/api/providers/probe", { method: "POST", headers: { origin: O } }), env, { fetchImpl })).status, 401);
   assert.equal((await handleProviders(new Request(O + "/api/providers/probe", { method: "POST", headers: { origin: "https://evil.example" } }), env, { fetchImpl })).status, 403);
   const ok = await handleProviders(new Request(O + "/api/providers/probe", { method: "POST", headers: { authorization: "Bearer " + MASTER } }), env, { fetchImpl }); assert.equal(ok.status, 200); assert.equal(((await ok.json()) as any).providers.find((p: any) => p.id === "binance_spot").state, "ok");

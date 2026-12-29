@@ -2,7 +2,7 @@
 // Account, position and order routes are not filtered, so an older position on another pair can still be seen and closed.
 import { TRADING_INSTRUMENTS, TRADING_SYMBOLS, normalizePair } from "./trade-desk/instruments.ts";
 
-const ACCOUNT_PREFIXES = ["/api/portfolio", "/api/bitget", "/api/bybit", "/api/perp", "/api/execution", "/api/orders", "/api/auth", "/api/paper", "/api/research", "/api/wallets", "/api/chain", "/api/omnisignal/execute", "/api/omnisignal/manage"];
+const ACCOUNT_PREFIXES = ["/api/portfolio", "/api/bitget", "/api/bybit", "/api/perp", "/api/execution", "/api/orders", "/api/auth", "/api/paper", "/api/research", "/api/wallets", "/api/omnisignal/execute", "/api/omnisignal/manage"];
 const BODY_PREFIXES = ["/api/omnisignal", "/api/analysis"];
 const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });

@@ -1,6 +1,6 @@
 """Sentiment aggregation. Sentiment is evidence, never a trigger.
 
-Items come from real providers (news, filings, social, on-chain...). This module
+Items come from real providers (news, filings, social...). This module
 only scores and sanity-checks them; sources with no data are reported as
 unavailable rather than silently treated as neutral.
 """

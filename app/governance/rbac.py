@@ -31,23 +31,12 @@ _ALL = ROLES
 PERMISSIONS: dict[str, tuple[str, ...]] = {
     "security.read": _ALL,
     "audit.read": ("auditor", "security_admin", "admin"),
-    "fraud.read": ("auditor", "treasurer", "security_admin", "admin"),
-    "fraud.resolve": ("security_admin", "admin"),
     "principal.manage": ("security_admin", "admin"),
-    "approval.read": ("auditor", "trader", "operator", "treasurer", "approver", "security_admin", "admin"),
-    "approval.request": ("trader", "operator", "treasurer", "admin"),
-    "approval.vote": ("approver", "treasurer", "admin"),
-    "allowlist.read": ("auditor", "operator", "treasurer", "approver", "security_admin", "admin"),
-    "allowlist.manage": ("treasurer", "security_admin", "admin"),
-    "limits.read": ("auditor", "operator", "treasurer", "security_admin", "admin"),
-    "limits.manage": ("security_admin", "admin"),
-    "chain.send": ("treasurer", "operator", "admin"),
     "dr.verify": ("auditor", "security_admin", "admin"),
     "dr.backup": ("security_admin", "admin"),
     "dr.restore": ("security_admin", "admin"),
 }
-PRIVILEGED = frozenset({"fraud.resolve", "principal.manage", "approval.vote", "allowlist.manage", "limits.manage", "chain.send",
-                        "dr.backup", "dr.restore"})
+PRIVILEGED = frozenset({"principal.manage", "dr.backup", "dr.restore"})
 NAME_RE = re.compile(r"^[A-Za-z0-9_.@-]{2,64}$")
 MASTER, LOCAL = "master", "local"
 

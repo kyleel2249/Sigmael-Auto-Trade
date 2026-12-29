@@ -2,7 +2,6 @@
  * ETI Wallet page (/wallet), served by the Worker so it shows even when no FastAPI backend (BACKEND_URL) is configured.
  * It shows the paper (simulated) wallet from /api/portfolio/state after starting an automatic paper session.
  * Nothing is invented: when storage is unbound, the session fails or a price is stale the page says so.
- * On-chain wallets, balances and withdrawals belong to the ETI backend and are not shown here.
  * NOTE: this HTML lives in a template literal. Keep the embedded script free of backticks, dollar-brace sequences and backslashes.
  */
 const CSS = `
@@ -19,7 +18,7 @@ button{background:#081d37;color:var(--txt);border:1px solid #102f50;border-radiu
 
 const BODY = `
 <main>
-<nav><a href="/">Dashboard</a><a href="/command">Command Centre</a><a href="/pro">ETI Pro</a><a href="/wallet"><b>Wallet</b></a><a href="/wallet/chain">On-chain wallet</a></nav>
+<nav><a href="/">Dashboard</a><a href="/command">Command Centre</a><a href="/pro">ETI Pro</a><a href="/wallet"><b>Wallet</b></a></nav>
 <h1>Wallet</h1>
 <div class="mut">Paper (simulated) wallet. No real funds are held or moved from this page.</div>
 <h2>Demo trading wallet</h2>
@@ -34,7 +33,6 @@ const BODY = `
 <div id="status" class="note">Loading wallet...</div>
 <div class="grid" id="kpis"></div>
 <div class="card"><b>Open positions</b><div class="scroll"><table><thead><tr><th>Symbol</th><th>Qty</th><th>Entry</th><th>Mark</th><th>Unrealized</th></tr></thead><tbody id="pos"><tr><td colspan="5" class="mut">Loading...</td></tr></tbody></table></div></div>
-<div class="note" style="margin-top:14px">The on-chain wallet, its native coin balances and live node status are on <a href="/wallet/chain">/wallet/chain</a>. Node data is read directly from the blockchain; the wallet itself lives in the ETI backend (/api/chain) and needs CHAIN_ENABLED and a configured backend. Withdrawals are never enabled here.</div>
 <p><button id="reload">Reload</button></p>
 </main>
 `;

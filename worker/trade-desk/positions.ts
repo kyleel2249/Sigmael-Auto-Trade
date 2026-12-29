@@ -14,7 +14,7 @@ import { oandaConfigured, oandaOpenTrades } from "../oanda.ts";
 export type TpslState = "active" | "waiting" | "partial" | "none" | "unknown" | "alert_only";
 export interface Tpsl { state: TpslState; summary: string; trailing: string; lines: string[] }
 export interface OpenPosition {
-  key: string; book: "bitget" | "oanda" | "paper" | "testnet" | "algo" | "aoti" | "sim"; venue: string; symbol: string; side: "long" | "short";
+  key: string; book: "bitget" | "oanda" | "paper" | "testnet" | "algo" | "sim"; venue: string; symbol: string; side: "long" | "short";
   size: number; entry: number; mark: number | null; pnl: number | null; pnlPct: number | null; leverage: number | null; margin: number | null;
   marginMode?: string; liquidation?: number | null; openedAt: number | null; stop: number | null; target: number | null; tpsl: Tpsl;
   strategy: string; agent: string; entryReason: string; exitPlan: string; attribution: string;
@@ -210,25 +210,6 @@ export async function algoPositions(env: any): Promise<OpenPosition[]> {
   }));
 }
 
-/** On-chain token paper positions (AOTI). Exits are fixed rules in the AOTI engine. */
-export async function aotiPositions(env: any): Promise<OpenPosition[]> {
-  if (!env.ETI_PORTFOLIO_DB?.prepare) return [];
-  let found: any[] = [];
-  try { found = (await env.ETI_PORTFOLIO_DB.prepare("SELECT * FROM eti_aoti_positions WHERE status='open' ORDER BY opened_at DESC LIMIT 50").all()).results ?? []; } catch { return []; }
-  return found.map((r) => {
-    const p = JSON.parse(r.payload_json || "{}"), entry = Number(r.entry_price), mark = positive(r.last_price), notional = Number(r.notional_usd) * Number(r.remaining_pct) / 100;
-    const pnl = mark === null || !entry ? null : notional * ((mark - entry) / entry);
-    const armed = p.tpsl?.stop ?? null, trailing = p.takeProfit2xDone && p.takeProfit4xDone ? "Trailing active: 25% below the high" : armed ? "Exits at " + +armed.toPrecision(8) : "Not armed: not far enough in profit";
-    return {
-      key: "aoti:" + r.id, id: String(r.id), book: "aoti" as const, venue: "Token paper (" + r.chain + ")", symbol: r.symbol, side: "long" as const, size: Number(r.quantity) * Number(r.remaining_pct) / 100, entry, mark, pnl,
-      pnlPct: pnl === null || !notional ? null : (pnl / notional) * 100, leverage: 1, margin: notional, openedAt: Number(r.opened_at), stop: armed, target: null,
-      tpsl: { state: armed ? "active" as const : "waiting" as const, summary: armed ? "TPSL armed in the token engine" : "TPSL waiting for enough profit", trailing, lines: ["TPSL trails 10% once past costs; no stop loss", "Take 40% at 2x, 30% at 4x", "Trail the rest 25% below the high", "Time exit after 25 minutes"] },
-      strategy: "AOTI opportunity", agent: "AOTI engine", entryReason: "Passed the AOTI market and security gates.", attribution: "from the engine's own position",
-      exitPlan: "Trailing profit stop, staged take profits, trailing runner or 25-minute time exit. No stop loss.", executions: [`${when(Number(r.opened_at))} · opened ${r.quantity} @ ${entry}`], orders: [], attention: mark === null ? ["No current price"] : [],
-      monitored: "Managed by the token engine cycle", canClose: true, canPartial: false, closeNote: "This engine only supports a full close.",
-    };
-  });
-}
 
 /** Credential-free Demo futures positions (long and short). */
 export async function simPositions(env: any): Promise<OpenPosition[]> {
@@ -251,7 +232,7 @@ export async function otherDemoPositions(env: any, monitorAlive: boolean) {
   const warnings: string[] = [];
   const safe = async (label: string, p: Promise<OpenPosition[]>) => p.catch(() => { warnings.push(label + " positions could not be read"); return [] as OpenPosition[]; });
   const testnet = async () => { const s = openStore(env, "exchange_testnet"); return s ? ledgerPositions(env, (await s.ledger()).ledger, "exchange_testnet", monitorAlive) : []; };
-  const lists = await Promise.all([safe("Testnet", testnet()), safe("Signal engine", algoPositions(env)), safe("Token engine", aotiPositions(env)), safe("Demo futures", simPositions(env))]);
+  const lists = await Promise.all([safe("Testnet", testnet()), safe("Signal engine", algoPositions(env)), safe("Demo futures", simPositions(env))]);
   return { positions: lists.flat(), warnings };
 }
 

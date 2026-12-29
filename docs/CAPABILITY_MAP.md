@@ -1,9 +1,9 @@
 # Capability map: the 31 requested items vs what ETI contains
 
 Built from a file/doc audit on 2026-11-11 (directory listings and docs: `docs/GLOBAL_ALPHA_PYTHON.md`, `READINESS.md`, `PORTFOLIO.md`,
-`app/alpha/coverage.py`, `app/alpha/whales.py`). "Exists" means the module/doc exists; **none of it was run by the author**, and
-the repo's own docs say its providers were exercised against mocks only. An earlier report in this change set called whale
-activity, institutional holdings and multi-account "not built"; that was wrong, they exist as listed below.
+`app/alpha/coverage.py`). "Exists" means the module/doc exists; **none of it was run by the author**, and
+the repo's own docs say its providers were exercised against mocks only. An earlier report in this change set called
+institutional holdings and multi-account "not built"; that was wrong, they exist as listed below.
 
 Columns: **Existing** = pre-existing ETI code. **Added** = added by the `app/analytics` and `app/providers` work (unit-tested only).
 
@@ -15,7 +15,6 @@ Columns: **Existing** = pre-existing ETI code. **Added** = added by the `app/ana
 | 4 | Economic calendar | Worker readiness engine reads `ETI_EVENT_FEED_URL` (no vendor shipped) | FMP adapter + `GET /api/analytics/intel/calendar/feed` in that format | Needs `FMP_API_KEY`, `EVENT_FEED_TOKEN`, and the Worker variables below |
 | 5 | Earnings calendar | `earnings` category in readiness (no data) | `GET /intel/calendar/earnings` (FMP) | Not exported to readiness (date only, no release time) |
 | 6 | Token unlock monitoring | none found | Tokenomist adapter, `GET /intel/unlocks/{token}` | Needs `TOKENOMIST_API_KEY`; per-token only |
-| 7 | Whale activity | `app/alpha/whales.py` (Etherscan-compatible explorer + operator labels) | none | Needs explorer config and verified labels; Whale Alert adapter optional/not built |
 | 8 | Institutional holdings | `app/alpha/sec_sync.py`, `investor_intel.py` (13F, Form 4), Quiver; `docs/INVESTOR_INTELLIGENCE.md` | none | 13F is delayed up to 45 days |
 | 9 | Unusual volume | not found | `GET /unusual-volume` | |
 | 10 | Volatility breakout alerts | not found as alerts | `GET /volatility-breakout` | Alert delivery/subscriptions |

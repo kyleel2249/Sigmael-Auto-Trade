@@ -12,7 +12,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+
 from starlette.requests import Request
 
 from app import __version__
@@ -21,7 +21,6 @@ from app.accounting.domain import (SCOPES, AccountingError, DuplicateConflict, D
 from app.accounting.money import to_units
 from app.accounting.service import get_ledger
 from app.config import Settings, get_settings
-from app.database import get_db
 from app.executive import sections, workflow
 from app.executive.auth import PERMISSIONS, ROLES, Principal, principal
 from app.executive.workflow import ExecError
@@ -91,16 +90,7 @@ async def view(role: str, scope: str = "real", currency: str = "USD", range_key:
     b, st = await asyncio.to_thread(lambda: guard(work))
     paper = await sections.paper_section() if role in ("executive", "trading") else None
     out = sections.compose(role, b, st, paper, day, scope, cur, range_key, settings)
-    return {"role": role, "scope": scope, "currency": cur, "range": range_key, "as_of": day.isoformat(), "generated_at": workflow.now_iso(),
-            "async_sections": ["blockchain"] if role in PERMISSIONS["blockchain.read"] else [], **out}
-
-
-@router.get("/api/executive/blockchain")
-async def blockchain(currency: str = "USD", p: Principal = Depends(principal), db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
-    _need(p, "blockchain.read")
-    cur = guard(lambda: check_currency(currency))
-    book = await asyncio.to_thread(lambda: sections.wallet_book_value(get_ledger(), cur, workflow.today()))
-    return await sections.blockchain_section(db, settings, book)
+    return {"role": role, "scope": scope, "currency": cur, "range": range_key, "as_of": day.isoformat(), "generated_at": workflow.now_iso(),  **out}
 
 
 # ---- payment / withdrawal register --------------------------------------------------------------------------------------------

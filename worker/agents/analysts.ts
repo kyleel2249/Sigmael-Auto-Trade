@@ -193,9 +193,9 @@ export function macroIntelligence(ctx: Ctx): AgentReport {
 
 // ---------------------------------------------------------------- 6. CRYPTO
 export function cryptoIntelligence(ctx: Ctx): AgentReport {
-  const book = ctx.market.depth ? bookStats(ctx.market.depth) : null, oc = obj(ctx.supplied.onchain);
+  const book = ctx.market.depth ? bookStats(ctx.market.depth) : null;
   const flow = obj(ctx.supplied.orderFlow) ?? (ctx.market.orderFlow as unknown as Record<string, unknown> | undefined) ?? null;
-  if (!book && !oc && !flow) return noData("crypto", "No order book, trade-flow or on-chain data available.", ["order book", "public trade tape", "onchain metrics"], ctx.now);
+  if (!book && !flow) return noData("crypto", "No order book or trade-flow data available.", ["order book", "public trade tape"], ctx.now);
   const votes: Vote[] = [], evidence: Evidence[] = [], warnings: string[] = [];
   if (book) {
     evidence.push({ label: "spread_bps", value: book.spreadBps }, { label: "bid_depth_usd_1pct", value: book.bidUsd1pct }, { label: "ask_depth_usd_1pct", value: book.askUsd1pct }, { label: "book_imbalance", value: book.imbalance });
@@ -215,20 +215,9 @@ export function cryptoIntelligence(ctx: Ctx): AgentReport {
   }
   const v = ctx.market.candles.map((k) => k[5]);
   if (v.length >= 41) evidence.push({ label: "volume_ratio_10_vs_prior_30", value: mean(v.slice(-11, -1)) / mean(v.slice(-41, -11)) });
-  if (oc) {
-    const nf = finite(oc.exchangeNetflow7dPct); if (nf !== undefined) votes.push({ label: "exchange_netflow_7d", vote: clamp(-nf / 10, -1, 1), weight: 1.5, note: "inflow to exchanges is bearish" });
-    const aa = finite(oc.activeAddresses30dChangePct); if (aa !== undefined) votes.push({ label: "active_addresses_30d", vote: clamp(aa / 25, -1, 1), weight: 1 });
-    const st = finite(oc.stablecoinSupply30dChangePct); if (st !== undefined) votes.push({ label: "stablecoin_supply_30d", vote: clamp(st / 10, -1, 1), weight: 1 });
-    const tv = finite(oc.tvl30dChangePct); if (tv !== undefined) votes.push({ label: "tvl_30d", vote: clamp(tv / 25, -1, 1), weight: 1 });
-    const t10 = finite(oc.top10HolderPct); if (t10 !== undefined && t10 > 60) warnings.push(`Top-10 holders control ${t10}% of supply.`);
-    if (oc.contractAudit === "unaudited") warnings.push("Contract reported as unaudited.");
-    if (oc.hasMintAuthority === true) warnings.push("Token retains mint authority.");
-    const lk = finite(oc.liquidityLockedPct); if (lk !== undefined && lk < 50) warnings.push(`Only ${lk}% of liquidity is locked.`);
-    warnings.push("On-chain inputs are caller-supplied and not independently verified by ETI.");
-  }
   const sc = score(votes), stance = votes.length ? stanceOf(sc, 0.2) : "neutral";
-  let conf = clamp(Math.abs(sc) * 0.7, 0, 0.7); if (!oc) conf = Math.min(conf, 0.25);
-  return makeReport("crypto", { stance, confidence: conf, summary: `Crypto ${stance}: ${oc ? "on-chain + liquidity" : flow ? "public trade flow + order-book liquidity" : "order-book liquidity only (no on-chain data supplied)"}.`, evidence: [...evidence, ...voteEvidence(votes)], warnings, missingInputs: oc ? [] : ["onchain metrics"] }, ctx.now);
+  let conf = clamp(Math.abs(sc) * 0.7, 0, 0.7); conf = Math.min(conf, 0.25);
+  return makeReport("crypto", { stance, confidence: conf, summary: `Crypto ${stance}: ${flow ? "public trade flow + order-book liquidity" : "order-book liquidity only"}.`, evidence: [...evidence, ...voteEvidence(votes)], warnings }, ctx.now);
 }
 
 // ----------------------------------------------------------------- 7. NEWS

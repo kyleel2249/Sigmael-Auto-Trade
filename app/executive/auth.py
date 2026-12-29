@@ -29,7 +29,6 @@ PERMISSIONS = {
     "reserve.policy": ("executive", "finance"),
     "reserve.transfer": ("finance",),
     "audit.read": ("executive", "finance", "auditor"),
-    "blockchain.read": ("executive", "finance", "operations", "auditor"),
 }
 MIN_ROLE_KEY_LEN = 16
 _ACTOR_RE = re.compile(r"^[A-Za-z0-9 _.@:+-]{1,64}$")

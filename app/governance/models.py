@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import DDL, Boolean, DateTime, Integer, String, Text, UniqueConstraint, event
+from sqlalchemy import DDL, Boolean, DateTime, Integer, String, Text, event
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -48,74 +48,6 @@ class GovAudit(Base):
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64), unique=True)
     kid: Mapped[str] = mapped_column(String(8))
-
-
-class GovApproval(Base):
-    __tablename__ = "gov_approvals"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    action: Mapped[str] = mapped_column(String(48), index=True)
-    params: Mapped[str] = mapped_column(Text)                          # canonical JSON the approvers actually reviewed
-    digest: Mapped[str] = mapped_column(String(64), index=True)        # sha256(action + params); execution must match it
-    reason: Mapped[Optional[str]] = mapped_column(String(240), nullable=True)
-    requester: Mapped[str] = mapped_column(String(64))
-    required: Mapped[int] = mapped_column(Integer, default=2)
-    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
-    expires_at: Mapped[datetime] = mapped_column(DateTime)
-    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
-    executed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
-
-
-class GovApprovalVote(Base):
-    __tablename__ = "gov_approval_votes"
-    __table_args__ = (UniqueConstraint("approval_id", "approver", name="uq_gov_vote"),)
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    approval_id: Mapped[int] = mapped_column(Integer, index=True)
-    approver: Mapped[str] = mapped_column(String(64))
-    decision: Mapped[str] = mapped_column(String(8))                    # approve | reject
-    comment: Mapped[Optional[str]] = mapped_column(String(240), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
-
-
-class GovAllowEntry(Base):
-    __tablename__ = "gov_allowlist"
-    __table_args__ = (UniqueConstraint("network", "address", name="uq_gov_allow"),)
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    network: Mapped[str] = mapped_column(String(24), index=True)
-    address: Mapped[str] = mapped_column(String(96), index=True)
-    label: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)   # pending | cooling | revoked
-    created_by: Mapped[str] = mapped_column(String(64))
-    approval_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
-    activates_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
-
-
-class GovLimit(Base):
-    __tablename__ = "gov_limits"
-    __table_args__ = (UniqueConstraint("role", "network", name="uq_gov_limit"),)
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    role: Mapped[str] = mapped_column(String(24))                       # a role, or "*" for the default
-    network: Mapped[str] = mapped_column(String(24))
-    per_tx_wei: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
-    daily_wei: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
-    approval_above_wei: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
-    updated_by: Mapped[str] = mapped_column(String(64), default="system")
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
-
-
-class GovFraudAlert(Base):
-    __tablename__ = "gov_fraud_alerts"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
-    verdict: Mapped[str] = mapped_column(String(10))                    # review | block
-    score: Mapped[int] = mapped_column(Integer)
-    actor: Mapped[str] = mapped_column(String(64))
-    subject: Mapped[str] = mapped_column(String(128), default="")
-    rules: Mapped[str] = mapped_column(Text, default="[]")
-    status: Mapped[str] = mapped_column(String(12), default="open", index=True)   # open | resolved
-    resolved_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    resolution: Mapped[Optional[str]] = mapped_column(String(240), nullable=True)
 
 
 # --------------------------------------------------------------------------- immutability

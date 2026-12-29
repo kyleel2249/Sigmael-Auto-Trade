@@ -41,13 +41,6 @@ export function securityAnalyst(ctx: Ctx): SecurityReport {
     if (dev > 0.015) flag("provider_price_disagreement", "critical", `Providers disagree by ${(dev * 100).toFixed(2)}% (${ctx.market.provider} vs ${crossCheck.provider}).`);
     else if (dev > 0.005) flag("provider_price_disagreement", "high", `Providers disagree by ${(dev * 100).toFixed(2)}% (${ctx.market.provider} vs ${crossCheck.provider}).`);
   }
-  const oc = ctx.supplied.onchain as Record<string, unknown> | undefined;
-  if (oc && typeof oc === "object") {
-    if (oc.hasMintAuthority === true) flag("mint_authority", "high", "Token contract retains mint authority (supply can be inflated).");
-    if (oc.contractAudit === "unaudited") flag("unaudited_contract", "medium", "Contract reported as unaudited.");
-    const lk = finite(oc.liquidityLockedPct); if (lk !== undefined && lk < 20) flag("liquidity_unlocked", "high", `Only ${lk}% of liquidity locked (rug-pull risk).`);
-    const t10 = finite(oc.top10HolderPct); if (t10 !== undefined && t10 > 80) flag("extreme_concentration", "high", `Top-10 holders control ${t10}% of supply.`);
-  }
   const ig = ctx.integrity;
   if (ig.liveFlagSet) flag("bitget_live_configured", "low", "Bitget live execution is configured; real orders still require master authorization, a disabled kill switch, verified Worker egress, complete server-side credentials and successful exchange validation.");
   if (Object.keys(ctx.market.failures).length) flag("provider_degraded", "low", "Some market-data requests failed: " + Object.entries(ctx.market.failures).map(([k, v]) => `${k}=${v}`).join(", "));
@@ -56,7 +49,7 @@ export function securityAnalyst(ctx: Ctx): SecurityReport {
     stance: "neutral", confidence: SEVERITY_RANK[severity] / 4,
     summary: flags.length ? `Security severity ${severity}: ${flags.map((f) => f.id).join(", ")}.` : "No manipulation, feed or configuration anomalies detected by the implemented checks.",
     evidence: flags.map((f) => ({ label: f.id, value: f.severity, note: f.detail })),
-    warnings: ["Heuristic anomaly screen only; absence of flags is not proof of safety. Order-flow forensics, wallet clustering and exchange-internal data are not available."],
+    warnings: ["Heuristic anomaly screen only; absence of flags is not proof of safety. Order-flow forensics, exchange-internal data are not available."],
   }, ctx.now);
   return { ...base, severity, flags };
 }

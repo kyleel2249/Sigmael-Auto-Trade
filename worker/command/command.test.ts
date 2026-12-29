@@ -64,7 +64,7 @@ test("security route validates input before touching the network", async () => {
 
 test("an upstream failure is reported as an error, never as invented data", async () => {
   globalThis.fetch = (async () => new Response("blocked", { status: 403 })) as typeof fetch;
-  for (const p of ["/api/intel/sec", "/api/intel/research", "/api/intel/dex/latest", "/api/intel/security/token?chain=1&address=0x" + "b".repeat(40)]) {
+  for (const p of ["/api/intel/sec", "/api/intel/research", "/api/intel/security/token?chain=1&address=0x" + "b".repeat(40)]) {
     const r = await get(p); const b = await r.json() as any;
     assert.equal(r.status, 502, p); assert.equal(b.error, "upstream_unavailable"); assert.equal(b.items, undefined); assert.equal(b.level, undefined);
   }
@@ -86,12 +86,6 @@ test("SEC and research routes pass through parsed items with source, time and ca
   assert.equal(sec.count, 2); assert.match(sec.caveat, /not real-time/); assert.ok(sec.fetchedAt);
   const res = await (await get("/api/intel/research")).json() as any;
   assert.equal(res.items[0].category, "q-fin.TR"); assert.match(res.caveat, /not peer reviewed/);
-});
-
-test("DexScreener route maps EVM chains to checkable ids and marks others as not checkable", async () => {
-  globalThis.fetch = (async () => new Response(JSON.stringify([{ chainId: "bsc", tokenAddress: "0x" + "d".repeat(40), url: "u", description: "d" }, { chainId: "solana", tokenAddress: "So111", url: "u2" }]), { status: 200 })) as typeof fetch;
-  const d = await (await get("/api/intel/dex/latest")).json() as any;
-  assert.equal(d.items[0].checkChain, "56"); assert.equal(d.items[1].checkChain, null); assert.match(d.caveat, /subset/);
 });
 
 test("route wrapper serves /command and /api/intel and delegates everything else untouched", async () => {
@@ -120,7 +114,7 @@ test("every static element id the script looks up exists in the page (no dead pa
   const used = [...script.matchAll(/\$\('([A-Za-z0-9_-]+)'\)/g)].map(m => m[1]);
   const missing = [...new Set(used)].filter(id => !ids.has(id) && !dynamic.has(id));
   assert.deepEqual(missing, []);
-  for (const k of ["health", "market", "signal", "kpi", "history", "sec", "research", "providers", "readiness", "feeds", "token", "threats", "dex", "elist", "eprof", "agents", "agrun", "risk", "limits"]) assert.ok(ids.has("b-" + k), "panel body b-" + k);
+  for (const k of ["health", "market", "signal", "kpi", "history", "sec", "research", "providers", "readiness", "feeds", "token", "threats", "elist", "eprof", "agents", "agrun", "risk", "limits"]) assert.ok(ids.has("b-" + k), "panel body b-" + k);
 });
 
 test("the page makes no fabricated-data claims: no hard-coded performance figures and soon-items are disabled", () => {

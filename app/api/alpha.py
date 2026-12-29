@@ -17,7 +17,7 @@ from app.alpha.macro import load_macro
 from app.alpha.performance import evaluate_discovery
 from app.alpha.coverage import build_registry
 from app.alpha.db_models import (AlphaAuditLog, AlphaCandidate, AlphaResearchRun, AlphaStrategyRun, AlphaStrategyState,
-                                 AlphaTradePlan, TraderQualification, WalletLabel)
+                                 AlphaTradePlan, TraderQualification)
 from app.alpha.derivatives import load_derivatives, recent_listings
 from app.alpha.discovery import DiscoveryEngine, candidate_dict, leaderboard
 from app.alpha.execution import AlphaExecutor, audit
@@ -29,11 +29,9 @@ from app.alpha.research_job import alpha_research_job, make_bars_fn
 from app.alpha.sec_sync import latest_holdings, sync_13f
 from app.alpha.strategy_lab import compatibility, detect_regime, run_competition, combination_test
 from app.alpha.strategy_library import LIBRARY
-from app.alpha.whales import add_wallet_label, analyze_transfers, attribute
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.integrations.edgar.client import EdgarClient
-from app.integrations.explorer.client import ExplorerClient
 from app.knowledge.registry import get_trader, list_traders
 from app.prediction_ledger.evaluation import compute_metrics
 from app.prediction_ledger.service import scored_rows
@@ -381,48 +379,6 @@ async def sync_13f_route(req: Sync13F, db: Session = Depends(get_db), s: Setting
 async def overlap(ciks: list[str] = Query(default=[]), db: Session = Depends(get_db)):
     data = {c: latest_holdings(db, c) for c in ciks if c.isdigit()}
     return overlap_report({k: v for k, v in data.items() if v})
-
-
-# ------------------------------------------------------------------ on-chain
-class WalletLabelReq(BaseModel):
-    chain: str = Field(min_length=2, max_length=32)
-    address: str = Field(min_length=10, max_length=96)
-    label: str = Field(min_length=2, max_length=160)
-    entity_type: Literal["exchange", "fund", "treasury", "protocol", "individual", "unknown"]
-    source: str = Field(min_length=5, max_length=300)
-    confidence: float = Field(gt=0, le=1)
-    verified: bool = False
-
-
-@router.post("/whales/labels")
-async def wallet_label(req: WalletLabelReq, db: Session = Depends(get_db), who: Access = Depends(require_alpha_role("analyst"))):
-    audit(db, f"api:{who.role}", "wallet_label_requested", {"chain": req.chain, "entity_type": req.entity_type, "key_id": who.key_id})
-    try:
-        r = add_wallet_label(db, req.chain, req.address, req.label, req.entity_type, req.source, req.confidence, req.verified)
-    except ValueError as e:
-        raise HTTPException(422, str(e)) from None
-    return attribute(db, r.chain, r.address)
-
-
-@router.get("/whales/labels")
-async def wallet_labels(db: Session = Depends(get_db)):
-    return {"labels": [attribute(db, r.chain, r.address) | {"chain": r.chain} for r in db.query(WalletLabel).limit(500)]}
-
-
-@router.get("/whales/analysis")
-async def whale_analysis(chain: str, contract: str = Query(min_length=10, max_length=96), price_usd: float = Query(gt=0),
-                         threshold_usd: float = Query(100_000, gt=0), db: Session = Depends(get_db), s: Settings = Depends(get_settings),
-                         who: Access = Depends(require_alpha_role("analyst"))):  # spends the operator's explorer quota, so it is not anonymous
-    client = ExplorerClient(s.alpha_explorer_base_url, s.alpha_explorer_api_key)
-    if not client.configured:
-        return {"status": "not_configured", "detail": "ALPHA_EXPLORER_BASE_URL and ALPHA_EXPLORER_API_KEY are required"}
-    try:
-        tx = await client.token_transfers(contract)
-    except Exception as exc:  # noqa: BLE001
-        raise _upstream(exc, "Explorer") from None
-    addrs = {str(t.get(k, "")).lower() for t in tx for k in ("from", "to")}
-    labels = {a: attribute(db, chain, a) for a in addrs if a}
-    return analyze_transfers(tx, price_usd=price_usd, threshold_usd=threshold_usd, labels={a: v for a, v in labels.items() if v["label"]})
 
 
 # ------------------------------------------------------------------ macro & fundamentals (outbound quota: key required)

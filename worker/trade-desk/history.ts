@@ -87,11 +87,6 @@ export async function tradeHistory(env: any, mode: "live" | "demo", deps: { fetc
         for (const t of (kv ? (await new KVPaperStore(kv).load())?.closed ?? [] : []) as any[]) trades.push({ ref: t.id, venue: "Signal engine paper", symbol: t.symbol, side: t.direction ? (t.direction > 0 ? "buy" : "sell") : null, entry: num(t.entry), exit: num(t.exit), qty: num(t.qty), openedAt: t.openedAt, closedAt: t.closedAt,
           gross: num(t.pnl) !== null && num(t.fees) !== null ? t.pnl + t.fees : null, fees: num(t.fees), funding: null, net: num(t.pnl), agent: "Signal engine bot", strategy: t.engine, reason: t.reason ?? "Not recorded" });
       }),
-      guard("Token engine", async () => {
-        if (!env.ETI_PORTFOLIO_DB?.prepare) return;
-        const found = (await env.ETI_PORTFOLIO_DB.prepare("SELECT * FROM eti_aoti_positions WHERE status='closed' ORDER BY closed_at DESC LIMIT 1000").all()).results ?? [];
-        for (const r of found) { const p = JSON.parse(r.payload_json || "{}"); trades.push({ ref: "aoti:" + r.id, venue: "Token paper", symbol: r.symbol, side: "buy", entry: num(r.entry_price), exit: num(r.last_price), qty: num(r.quantity), openedAt: num(r.opened_at), closedAt: Number(r.closed_at), gross: null, fees: null, funding: null, net: num(r.realized_pnl_usd), agent: "Token opportunity bot", strategy: "AOTI", reason: p.exitReason ?? p.reason ?? "Not recorded" }); }
-      }),
     ]);
   }
   return { at: Date.now(), trades: trades.sort((a, b) => b.closedAt - a.closedAt), warnings };

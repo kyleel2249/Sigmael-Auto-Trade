@@ -1,4 +1,4 @@
-"""Route-level tests for the Health Center, fundamentals and whale routes (TestClient, real app, fake provider HTTP).
+"""Route-level tests for the Health Center, fundamentals routes (TestClient, real app, fake provider HTTP).
 
 These prove routing, auth wiring, status honesty and secret hygiene. They are NOT evidence of live provider connectivity.
 """
@@ -28,7 +28,7 @@ class Routes:
 
 
 def registry(**kw):
-    for k in ("fmp_api_key", "tokenomist_api_key", "whale_alert_api_key"):
+    for k in ("fmp_api_key", "tokenomist_api_key"):
         kw.setdefault(k, "")
     return Registry(ProviderSettings(_env_file=None, **kw))
 
@@ -49,7 +49,7 @@ class HealthCenterRoutes(unittest.TestCase):
 
     def test_routes_and_page_registered(self):
         paths = client.get("/openapi.json").json()["paths"]
-        for p in (f"{BASE}/health-center", f"{BASE}/health-center/verify", f"{BASE}/fundamentals/{{symbol}}", f"{BASE}/whales/{{blockchain}}/{{symbol}}"):
+        for p in (f"{BASE}/health-center", f"{BASE}/health-center/verify", f"{BASE}/fundamentals/{{symbol}}"):
             self.assertIn(p, paths)
         page = client.get("/static/integration_health.html")
         self.assertEqual(page.status_code, 200)
@@ -64,7 +64,7 @@ class HealthCenterRoutes(unittest.TestCase):
         self.use(registry())
         j = client.get(f"{BASE}/health-center", params={"auto_verify": "false"}).json()
         self.assertEqual({i["id"]: i["status"] for i in j["integrations"]},
-                         {"fmp": "unconfigured", "tokenomist": "unconfigured", "whale_alert": "unconfigured", "event_feed": "unconfigured"})
+                         {"fmp": "unconfigured", "tokenomist": "unconfigured", "event_feed": "unconfigured"})
         self.assertFalse(j["summary"]["all_configured_operational"])
         self.assertEqual(j["auto_verification_scheduled"], [])
 
@@ -121,24 +121,6 @@ class HealthCenterRoutes(unittest.TestCase):
         reg3 = self.use(registry(fmp_api_key="k"))
         reg3.fmp._transport = Routes(FMP_OK)
         self.assertEqual(client.get(f"{BASE}/fundamentals/A%3BB").status_code, 422)
-
-    def test_whale_route(self):
-        reg = self.use(registry(whale_alert_api_key="WAKEY"))
-        sub = {"symbol": "USDT", "unit_price_usd": 1.0, "transaction_type": "transfer",
-               "inputs": [{"amount": "2000000", "owner": "whale-1", "owner_type": "unknown"}], "outputs": [{"amount": "2000000", "owner": "binance", "owner_type": "exchange"}]}
-        reg.whale._transport = Routes({"/ethereum/height_at_time/": (200, {"height": 10}), "/ethereum/transactions": (200, {"transactions": [{"hash": "0x1", "timestamp": 1700000000, "sub_transactions": [sub]}]})})
-        r = client.get(f"{BASE}/whales/ethereum/usdt", params={"min_usd": 1000000})
-        self.assertEqual(r.status_code, 200)
-        j = r.json()
-        self.assertEqual(j["flows"][0]["kind"], "exchange_inflow")
-        self.assertIsNone(j["summary"]["signal"])
-        self.assertNotIn("WAKEY", r.text)
-        reg.whale._transport = Routes({"/ethereum/height_at_time/": (403, None)})
-        reg.whale._cache.clear()
-        self.assertEqual(client.get(f"{BASE}/whales/ethereum/usdt").status_code, 502)
-        self.use(registry())
-        self.assertEqual(client.get(f"{BASE}/whales/ethereum/usdt").status_code, 503)
-        self.assertEqual(client.get(f"{BASE}/whales/..%2Fx/usdt").status_code, 404)
 
 
 if __name__ == "__main__":

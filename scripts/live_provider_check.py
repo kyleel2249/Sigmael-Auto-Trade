@@ -32,7 +32,6 @@ async def main() -> int:
         probe = await client.probe()
         report[name] = {ep: {**r, "class": classify(r)} for ep, r in probe.items()}
         failed |= any(v["class"] == "FAIL" for v in report[name].values())
-    report["whale_alert"] = {"_": {"status": "not_built", "class": "NOT BUILT"}}
     print(json.dumps(report, indent=2, default=str))
     print("\nprovider health:", json.dumps(reg.status(), indent=2, default=str))
     return 1 if failed else 0

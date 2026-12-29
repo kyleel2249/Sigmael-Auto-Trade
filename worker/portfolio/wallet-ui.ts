@@ -2,7 +2,7 @@
  * Dashboard Wallet section (paper wallet). Injected into the dashboard HTML by worker/wallet/inject.ts, and kept free of
  * backticks, dollar-brace sequences and backslashes so it can also be interpolated into a template literal.
  * Reads /api/portfolio/state (the persistent ledger), starting an automatic paper session first when none exists.
- * Nothing is invented: unavailable storage, a failed session or stale prices are shown as such. On-chain wallets need the ETI backend.
+ * Nothing is invented: unavailable storage, a failed session or stale prices are shown as such.
  */
 export const WALLET_CSS = `
 .wl{margin-top:14px}.wl h2{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
@@ -21,7 +21,7 @@ export const WALLET_HTML = `
 <div id="wlMsg" class="wlmsg">Loading the paper wallet…</div>
 <div class="wlk" id="wlKpis"></div>
 <div style="overflow-x:auto"><table><thead><tr><th>Asset / position</th><th>Quantity</th><th>Entry</th><th>Mark</th><th>Unrealized P/L</th></tr></thead><tbody id="wlRows"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>
-<div class="wlmsg" style="margin-top:8px">Simulated paper wallet: no real funds are held or moved. On-chain wallets and balances come from the ETI backend (needs CHAIN_ENABLED) and are not shown here. Withdrawals are never enabled.</div>
+<div class="wlmsg" style="margin-top:8px">Simulated paper wallet: no real funds are held or moved.</div>
 </section>
 `;
 

@@ -1,7 +1,7 @@
 # ETI analytics: implementation matrix
 
 See **[CAPABILITY_MAP.md](CAPABILITY_MAP.md)** for how the 31 requested items map onto existing ETI code (its rows for calendars,
-token unlocks and whale activity are superseded by [PROVIDERS.md](PROVIDERS.md)).
+token unlocks are superseded by [PROVIDERS.md](PROVIDERS.md)).
 
 Status key: **UNIT** = offline unit tests (synthetic data or fake transport). **ROUTE** = also exercised through FastAPI's
 TestClient against the real app with fake market/provider HTTP. **NOT RUN LIVE** = never executed against a live provider or
@@ -32,10 +32,9 @@ grid <= 60 combinations) and run in a worker thread. The intel router is mounted
 | Fundamentals | GET `/intel/fundamentals/{symbol}` | FMP profile/quote/income/key-metrics | BLOCKED (live); ROUTE incl. section independence |
 | Event risk | GET `/intel/event-risk` | FMP | BLOCKED (live); UNIT + ROUTE |
 | Token unlocks | GET `/intel/unlocks/{token_id}` | Tokenomist | BLOCKED (live); UNIT + ROUTE |
-| Whale transfers | GET `/intel/whales/{blockchain}/{symbol}` | Whale Alert Enterprise REST | BLOCKED (needs the Enterprise plan + key); UNIT + ROUTE |
 | Strategy marketplace | none | | NOT BUILT |
 
-New environment variables: `FMP_API_KEY`, `TOKENOMIST_API_KEY`, `WHALE_ALERT_API_KEY` (optional), `EVENT_FEED_TOKEN`, `TOKENOMIST_CREDIT_RESERVE`.
+New environment variables: `FMP_API_KEY`, `TOKENOMIST_API_KEY`, `EVENT_FEED_TOKEN`, `TOKENOMIST_CREDIT_RESERVE`.
 
 ## Verification status (honest)
 - GitHub Actions `test` job (real dependency install, compileall, full pytest, `import app.main`): passed on PR #8 (analytics + providers, unit tests only). PR #9 added route-level tests which exposed a real defect (provider failures flattened to `upstream`); fixed on `main` in 5a2fdc9. CI results after later merges were not observed by the analytics author: confirm the latest `main` run is green.

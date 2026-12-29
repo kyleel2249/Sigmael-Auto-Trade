@@ -3,13 +3,13 @@
  * (streaming, polling, delayed), what credentials that needs and what it cannot do. A category with no usable provider is
  * reported as uncovered rather than silently filled with another source's data.
  */
-export const CATEGORIES = ["prices", "historical_ohlcv", "order_book", "fundamentals", "news", "economic_calendar", "onchain", "broker_execution", "exchange_execution"] as const;
+export const CATEGORIES = ["prices", "historical_ohlcv", "order_book", "fundamentals", "news", "economic_calendar", "broker_execution", "exchange_execution"] as const;
 export type Category = typeof CATEGORIES[number];
 export type Level = "full" | "partial";
 export type Delivery = "streaming" | "polling" | "delayed" | "on_demand";
 export interface Capability { level: Level; delivery: Delivery; note: string }
 export interface ProviderDef {
-  id: string; label: string; kind: "market_data" | "exchange" | "broker" | "fundamental" | "macro" | "onchain" | "feed";
+  id: string; label: string; kind: "market_data" | "exchange" | "broker" | "fundamental" | "macro" | "feed";
   capabilities: Partial<Record<Category, Capability>>;
   /** Worker env names that must all be present for the provider to be usable. Empty = public endpoints. */
   needs: string[];
@@ -38,9 +38,6 @@ export const PROVIDERS: ProviderDef[] = [
   { id: "dexscreener", label: "DEX Screener (DEX pairs)", kind: "market_data", needs: [], staleAfterSec: 1800,
     capabilities: { prices: cap("partial", "polling", "DEX pair prices; thin pools can be stale or manipulated") },
     probe: () => ({ url: "https://api.dexscreener.com/token-profiles/latest/v1" }), limits: "No order book, no OHLCV adapter in ETI." },
-  { id: "etherscan", label: "Etherscan (on-chain)", kind: "onchain", needs: ["ETHERSCAN_API_KEY"], staleAfterSec: 3600,
-    capabilities: { onchain: cap("partial", "on_demand", "EVM address and transfer data; no Solana or Bitcoin") },
-    probe: env => ({ url: "https://api.etherscan.io/v2/api?chainid=1&module=proxy&action=eth_blockNumber&apikey=" + encodeURIComponent(String(env.ETHERSCAN_API_KEY)) }), limits: "Per-key rate limit." },
   { id: "sec_edgar", label: "SEC EDGAR (filings)", kind: "fundamental", needs: ["SEC_USER_AGENT"], staleAfterSec: 86400,
     capabilities: { fundamentals: cap("partial", "delayed", "filings and insider forms for US issuers, published after the fact; not a ratios feed") },
     probe: env => ({ url: "https://data.sec.gov/submissions/CIK0000320193.json", headers: { "user-agent": String(env.SEC_USER_AGENT) } }), limits: "SEC requires a descriptive User-Agent and ~10 requests/second at most." },

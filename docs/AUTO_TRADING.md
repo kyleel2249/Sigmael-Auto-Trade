@@ -24,7 +24,7 @@ Live execution remains disabled unless the Worker has complete Bitget credential
 
 ## Retired automation
 
-The broad-symbol paper scanner, universe rotation, Global Alpha, AOTI, precision trading and other legacy autonomous loops are not scheduled. Historical data is retained. New orders from retired actors and instruments outside the three portfolios are rejected.
+The broad-symbol paper scanner, universe rotation, Global Alpha, precision trading and other legacy autonomous loops are not scheduled. Historical data is retained. New orders from retired actors and instruments outside the three portfolios are rejected.
 
 ## Operational checks
 

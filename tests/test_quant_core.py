@@ -232,7 +232,7 @@ def test_crypto_models():
     r = estimate_fair_value("TOK", "crypto", 2.0, {
         "protocol_revenue": {"annual_protocol_revenue_usd": 50e6, "peer_ps_multiple": 20.0,
                              "circulating_supply": 400e6, "unlock_dilution_pct": 0.1},
-        "nvt": {"daily_onchain_tx_volume_usd": 5e6, "target_nvt": 2.5, "circulating_supply": 400e6}})
+        "tvl_multiple": {"tvl_usd": 1e9, "peer_mcap_to_tvl": 1.0, "circulating_supply": 400e6},})
     assert r.supported and r.fair_value > 0
 
 

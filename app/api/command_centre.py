@@ -29,8 +29,7 @@ ID = r"^[A-Za-z0-9_.-]{1,64}$"
 
 # Feature routers hosted by this module so main.py (edited by several sessions) does not need to change.
 # Each is isolated: a defect in one is logged and cannot take the command centres down.
-for _mod_name, _label in (("app.api.chain", "chain wallet"), ("app.api.chain_broker", "chain broker wallet"),
-                          ("app.api.executive", "executive command centre"), ("app.api.trading_terminal", "trading terminal")):
+for _mod_name, _label in (("app.api.executive", "executive command centre"), ("app.api.trading_terminal", "trading terminal")):
     try:
         _mod = __import__(_mod_name, fromlist=["router"])
         router.include_router(_mod.router)
@@ -87,19 +86,9 @@ async def intelligence_command_centre(request: Request):
     return _page(request, "intelligence_centre.html")
 
 
-@router.get("/wallet", response_class=HTMLResponse)
-async def eti_wallet_page(request: Request):
-    return _page(request, "wallet.html")
-
-
 @router.get("/security", response_class=HTMLResponse)
 async def security_compliance_page(request: Request):
     return _page(request, "security.html")
-
-
-@router.get("/funding", response_class=HTMLResponse)
-async def broker_funding_page(request: Request):
-    return _page(request, "funding.html")
 
 
 def _mode(settings: Settings) -> dict[str, Any]:

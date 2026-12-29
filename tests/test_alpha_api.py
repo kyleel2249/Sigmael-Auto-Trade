@@ -14,7 +14,7 @@ client = TestClient(app)
 READ_ROUTES = ["/api/alpha/overview", "/api/alpha/coverage", "/api/alpha/leaderboard", "/api/alpha/candidates/rejected", "/api/alpha/plans",
                "/api/alpha/predictions", "/api/alpha/strategies", "/api/alpha/strategies/runs",
                "/api/alpha/investors/profiles", "/api/alpha/investors/audit", "/api/alpha/investors/qualifications", "/api/alpha/investors/activity",
-               "/api/alpha/whales/labels", "/api/alpha/research/runs", "/api/alpha/audit-log", "/api/alpha/investors/13f/overlap"]
+               "/api/alpha/research/runs", "/api/alpha/audit-log", "/api/alpha/investors/13f/overlap"]
 
 
 @pytest.fixture(autouse=True)
@@ -59,8 +59,7 @@ MUTATING = [("/api/alpha/scan", {"kind": "crypto"}), ("/api/alpha/validate", {"c
             ("/api/alpha/strategies/combination", {"a": "turtle_donchian", "b": "seykota_ema"}),
             ("/api/alpha/investors/qualify", {"name": "Test", "years_documented": 20}),
             ("/api/alpha/investors/profile-update", {"trader_id": "ed_thorp", "field": "philosophy", "new_value": "x", "reason": "because", "sources": [{"url": "u", "published": "2020-01-01"}]}),
-            ("/api/alpha/investors/13f/sync", {"cik": "1067983"}), ("/api/alpha/research/run", None),
-            ("/api/alpha/whales/labels", {"chain": "eth", "address": "0x" + "a" * 40, "label": "L", "entity_type": "exchange", "source": "https://s.example", "confidence": 0.5})]
+            ("/api/alpha/investors/13f/sync", {"cik": "1067983"}), ("/api/alpha/research/run", None)]
 
 
 @pytest.mark.parametrize("path,body", MUTATING)
@@ -78,9 +77,6 @@ def test_api_key_unlocks_qualification_and_validation_rules(locked):
     bad = client.post("/api/alpha/investors/profile-update", headers=h, json={"trader_id": "ed_thorp", "field": "id", "new_value": "x", "reason": "because",
                                                                               "sources": [{"url": "u", "published": "2020-01-01"}]})
     assert bad.status_code == 422
-    lab = client.post("/api/alpha/whales/labels", headers=h, json={"chain": "eth", "address": "0x" + "b" * 40, "label": "Someone", "entity_type": "individual",
-                                                                   "source": "https://rumor.example", "confidence": 0.9, "verified": False})
-    assert lab.status_code == 422
 
 
 def test_global_alpha_execute_is_retired():
@@ -105,9 +101,6 @@ def test_candidate_detail_and_leaderboard_roundtrip():
     ids = [x["candidate_id"] for x in client.get("/api/alpha/leaderboard").json()["candidates"]]
     assert cid in ids or d["status"] in ("REJECTED", "INVALIDATED")
 
-
-def test_whale_analysis_requires_key(locked):
-    assert client.get("/api/alpha/whales/analysis", params={"chain": "eth", "contract": "0x" + "a" * 40, "price_usd": 1}).status_code == 401
 
 def test_macro_and_fundamentals_routes_are_key_protected_and_validate(locked):
     assert client.get("/api/alpha/macro").status_code == 401

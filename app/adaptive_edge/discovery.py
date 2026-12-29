@@ -74,7 +74,7 @@ class EdgeDiscoveryEngine:
             "category": "fundamental",
             "title": "Token unlock supply shock",
             "claim": "Large scheduled unlocks associate with negative abnormal returns in window [-3,+10]",
-            "data": ["unlock_calendar", "onchain", "prices"],
+            "data": ["unlock_calendar", "prices"],
             "markets": ["crypto"],
         },
         {

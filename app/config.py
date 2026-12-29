@@ -147,8 +147,6 @@ class Settings(BaseSettings):
     alpha_role_keys: Optional[str] = None
     # Base URL of the deployed Worker that serves GET /api/omnisignal (Swift/Gainz/OMNISIGNAL X). Empty = engine unavailable.
     omnisignal_base_url: Optional[str] = None
-    alpha_explorer_base_url: Optional[str] = None  # Etherscan-compatible endpoint chosen by the operator
-    alpha_explorer_api_key: Optional[str] = None
     sec_user_agent: str = "EliteTradingIntelligence/1.0 (set SEC_USER_AGENT to a contact address)"
 
     data_max_age_seconds: int = 300

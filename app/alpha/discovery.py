@@ -72,12 +72,12 @@ def subscores(f: dict[str, Any], comps: dict[str, Optional[float]], early: dict[
         if safety and safety.get("verdict") in ("HIGH_RISK", "BLOCKED"):
             risk = max(risk, 90.0)
     return {"early_alpha": early.get("score"), "technical": tech, "fundamental": None, "institutional": comps.get("institutional"),
-            "investor_following": None, "onchain": comps.get("onchain"), "liquidity": comps.get("liquidity"), "risk": risk,
+            "investor_following": None, "liquidity": comps.get("liquidity"), "risk": risk,
             "independent_validation": None, "early_alpha_coverage": early.get("coverage"), "early_alpha_band": early.get("band")}
 
 
 RANK_W = {"early_alpha": .30, "technical": .20, "fundamental": .10, "institutional": .10, "investor_following": .05,
-          "onchain": .05, "liquidity": .10, "independent_validation": .25}
+          "liquidity": .10, "independent_validation": .25}
 
 
 def overall_rank(sub: dict[str, Any]) -> Optional[float]:
@@ -286,7 +286,7 @@ class DiscoveryEngine:
         liq = float((pr.get("liquidity") or {}).get("usd") or 0)
         buys, sells = float(tx.get("buys") or 0), float(tx.get("sells") or 0)
         comps = {c: None for c in ("accumulation", "volume_anomaly", "momentum", "relative_strength", "catalyst",
-                                   "institutional", "onchain", "liquidity", "valuation", "regime")}
+                                   "institutional", "liquidity", "valuation", "regime")}
         if buys + sells > 0:
             comps["accumulation"] = max(0.0, min(100.0, (buys / max(sells, 1.0) - 0.8) / 0.8 * 100))
         if vol.get("h24") and liq:
@@ -300,7 +300,7 @@ class DiscoveryEngine:
         rejection = [f["message"] for f in safety["flags"] if f["level"] == "HARD"]
         status = discovery_status(early.get("score"), None, bool(rejection))
         sub = {"early_alpha": early.get("score"), "technical": None, "fundamental": None, "institutional": None,
-               "investor_following": None, "onchain": None, "liquidity": comps["liquidity"],
+               "investor_following": None, "liquidity": comps["liquidity"],
                "risk": 90.0 if safety["verdict"] in ("HIGH_RISK", "BLOCKED") else 60.0 if safety["verdict"] == "CAUTION" else 45.0,
                "independent_validation": None, "early_alpha_coverage": early.get("coverage"), "early_alpha_band": early.get("band")}
         upsert_candidate(self.db, candidate_id=cid, asset_class="token", symbol=base.get("symbol") or addr[:8], provider="dexscreener",

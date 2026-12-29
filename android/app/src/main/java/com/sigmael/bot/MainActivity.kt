@@ -267,15 +267,15 @@ private fun SigmaelApp() {
                         else ScrollPage(Modifier.fillMaxWidth().weight(1f)) { AgentsScreen(connection, dashboard) }
                     }
                     Destination.ASSETS -> Column(page) {
-                        Sections(listOf("Assets", "Holdings", "Paper wallet", "On-chain", "Phone"), assetsPage) { assetsPage = it }
+                        Sections(listOf("Assets", "Holdings", "Paper wallet", "Phone"), assetsPage) { assetsPage = it }
                         when (assetsPage) {
                             0, 1 -> {
                                 val openTrade = { tradeTab = TradeTab.POSITIONS; newOrder = false; selected = Destination.TRADE }
                                 if (assetsPage == 0) SigmaAssetsPage(updateLabel, onUpdate = { startUpdate() }, onOpenTrade = openTrade, onVaultClosed = { vaultEdits++ }, modifier = Modifier.fillMaxWidth().weight(1f))
                                 else AssetsScreen(tradeDesk, updateLabel, onUpdate = { startUpdate() }, onOpenTrade = { symbol -> tradeDesk.select(symbol); openTrade() }, modifier = Modifier.fillMaxWidth().weight(1f))
                             }
-                            4 -> ScrollPage(Modifier.fillMaxWidth().weight(1f)) { PhoneDirectSection(tradeDesk) }
-                            else -> WebPage(Modifier.fillMaxWidth().weight(1f), if (assetsPage == 3) "/wallet/chain" else "/wallet")
+                            3 -> ScrollPage(Modifier.fillMaxWidth().weight(1f)) { PhoneDirectSection(tradeDesk) }
+                            else -> WebPage(Modifier.fillMaxWidth().weight(1f), "/wallet")
                         }
                     }
                     Destination.INTEL -> Column(page) {

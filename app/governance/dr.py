@@ -23,11 +23,11 @@ from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from app.governance import audit, keys
-from app.governance.models import (GovAllowEntry, GovApproval, GovApprovalVote, GovAudit, GovFraudAlert, GovLimit, GovPrincipal)
+from app.governance.models import (GovAudit, GovPrincipal)
 
 MIN_ITER = 600_000
 MIN_PASSPHRASE = 14
-TABLES = [GovPrincipal, GovAudit, GovApproval, GovApprovalVote, GovAllowEntry, GovLimit, GovFraudAlert]
+TABLES = [GovPrincipal, GovAudit]
 
 
 class DRError(Exception):

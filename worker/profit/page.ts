@@ -21,7 +21,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:7px 8px;border-bottom:1p
 .wrap{overflow-x:auto}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <header><div><h1>Profit management</h1><div class="mut">Realized, confirmed, net of fees. Never unrealized.</div></div>
-<nav><a href="/">Home</a><a href="/treasury">Treasury</a><a href="/company">Company</a><a href="/journal">Journal</a><a href="/wallet/chain">Wallet</a></nav></header>
+<nav><a href="/">Home</a><a href="/treasury">Treasury</a><a href="/company">Company</a><a href="/journal">Journal</a><a href="/wallet">Wallet</a></nav></header>
 <main>
 <div class="row"><label>Books <select id="env"><option value="simulated">Simulated (paper/testnet)</option><option value="actual">Actual funds</option></select></label>
 <label>Report period <input id="period" value="" placeholder="YYYY-Qn, YYYY-MM or all" size="18"></label>

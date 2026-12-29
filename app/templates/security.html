@@ -3,7 +3,7 @@
 {% block content %}
 <style>#main .grid > *{min-width:0}#main td,#main th{overflow-wrap:anywhere;word-break:break-word}#main .scroll table{width:100%}#main input{max-width:100%}</style>
 <h1>Security &amp; compliance</h1>
-<div class="sub">Role-based access, MFA step-up, multi-signature approvals, a tamper-evident audit log, withdrawal allowlist, transaction limits, fraud detection and encrypted disaster recovery. Privileged actions need the one-time code below (kept in memory only, never stored).</div>
+<div class="sub">Role-based access, MFA step-up, a tamper-evident audit log and encrypted disaster recovery. Privileged actions need the one-time code below (kept in memory only, never stored).</div>
 
 <section class="panel" style="margin-top:12px" aria-labelledby="h-id">
   <h2 id="h-id">Your access <span class="chip" id="me-chip">loading…</span></h2>
@@ -16,23 +16,6 @@
 </section>
 
 <section class="panel" style="margin-top:12px" aria-labelledby="h-po"><h2 id="h-po">Security posture <button class="btn sm" id="b-posture" type="button">Refresh</button></h2><div id="posture"></div></section>
-
-<div class="grid" style="margin-top:12px">
-  <section class="panel s6" aria-labelledby="h-ap"><h2 id="h-ap">Multi-signature approvals</h2>
-    <form class="form" id="f-appr"><label>Sealed quote id (from a previewed send)<input name="quote_id" autocomplete="off" required></label><label>Reason<input name="reason" maxlength="240"></label><button class="btn sm primary" type="submit">Request approval</button></form>
-    <div id="approvals"></div></section>
-  <section class="panel s6" aria-labelledby="h-al"><h2 id="h-al">Withdrawal allowlist <span class="chip" id="al-chip"></span></h2>
-    <form class="form" id="f-allow"><label>Network<input name="network" value="ethereum_sepolia" required></label><label>Address<input name="address" required autocomplete="off"></label><label>Label<input name="label" maxlength="64"></label><button class="btn sm primary" type="submit">Propose destination</button></form>
-    <div id="allowlist"></div></section>
-</div>
-
-<div class="grid" style="margin-top:12px">
-  <section class="panel s6" aria-labelledby="h-li"><h2 id="h-li">Transaction limits</h2>
-    <form class="form" id="f-limit"><label>Role (or *)<input name="role" value="*"></label><label>Network (or *)<input name="network" value="*"></label>
-      <label>Per-transaction (wei)<input name="per_tx_wei" inputmode="numeric"></label><label>24h total (wei)<input name="daily_wei" inputmode="numeric"></label><label>No approval at or below (wei)<input name="approval_above_wei" inputmode="numeric"></label><button class="btn sm primary" type="submit">Save limit</button></form>
-    <div id="limits"></div></section>
-  <section class="panel s6" aria-labelledby="h-fr"><h2 id="h-fr">Fraud alerts &amp; account signals</h2><div id="fraud"></div></section>
-</div>
 
 <div class="grid" style="margin-top:12px">
   <section class="panel s6" aria-labelledby="h-au"><h2 id="h-au">Audit log <span class="chip" id="au-chip"></span> <button class="btn sm" id="b-verify" type="button">Verify chain</button></h2><div id="audit"></div></section>
@@ -61,14 +44,12 @@
     $('#mfa-code').value = '';                 // a TOTP code is single-use: clear it after every call
     return d;
   }
-  const tag = (s) => el('span', { class: 'chip ' + (s === 'pass' || s === 'approved' || s === 'executed' ? 'pos' : s === 'fail' || s === 'rejected' || s === 'block' ? 'neg' : ''), text: s });
+  const tag = (s) => el('span', { class: 'chip ' + (s === 'pass' ? 'pos' : s === 'fail' ? 'neg' : ''), text: s });
   function tbl(cols, rows, empty) {
     if (!rows.length) return el('p', { class: 'sub', text: empty || 'Nothing yet.' });
     return el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, cols.map((c) => el('th', { text: c[0] })))),
       el('tbody', {}, rows.map((r) => el('tr', {}, cols.map((c) => { const v = c[1](r); return el('td', {}, v instanceof Node ? v : document.createTextNode(v == null ? '' : String(v))); }))))));
   }
-  const act = (label, fn, kind) => el('button', { class: 'btn sm ' + (kind || ''), type: 'button', onclick: (e) => busy(e.currentTarget, async () => { try { await fn(); await all(); } catch (x) { toast(x.message, 'bad'); } }) }, label);
-
   async function loadMe() {
     try {
       const m = await call('/me');
@@ -82,29 +63,6 @@
     $('#posture').replaceChildren(el('p', { class: 'sub', text: Object.entries(p.summary).map((x) => x[1] + ' ' + x[0]).join(' · ') + ' · environment: ' + p.environment }),
       tbl([['Control', (c) => c.title], ['Status', (c) => tag(c.status)], ['Evidence', (c) => c.detail]], p.checks));
   }
-  async function loadApprovals() {
-    const d = await call('/approvals');
-    $('#approvals').replaceChildren(tbl([['#', (a) => a.id], ['Action', (a) => a.action], ['By', (a) => a.requester], ['Signed', (a) => a.approvals + '/' + a.required], ['Status', (a) => tag(a.status)],
-      ['', (a) => a.status === 'pending' ? el('span', {}, act('Approve', () => call('/approvals/' + a.id + '/vote', { method: 'POST', body: { decision: 'approve' } }), 'ok'), ' ', act('Reject', () => call('/approvals/' + a.id + '/vote', { method: 'POST', body: { decision: 'reject' } }), 'danger')) : '']], d.approvals, 'No approval requests.'));
-  }
-  async function loadAllow() {
-    const d = await call('/allowlist');
-    $('#al-chip').textContent = d.cooldown_hours + 'h cooling-off';
-    $('#allowlist').replaceChildren(tbl([['Network', (e) => e.network], ['Address', (e) => e.address], ['Status', (e) => tag(e.usable ? 'usable' : e.status)], ['Usable from', (e) => e.activates_at || ''],
-      ['', (e) => el('span', {}, e.status === 'pending' ? act('Activate (approved #' + e.approval_id + ')', () => call('/allowlist/' + e.id + '/activate', { method: 'POST', body: { approval_id: e.approval_id } })) : '', ' ',
-        e.status !== 'revoked' ? act('Revoke', () => call('/allowlist/' + e.id, { method: 'DELETE' }), 'danger') : '')]], d.entries, 'No destinations proposed.'));
-  }
-  async function loadLimits() {
-    const d = await call('/limits');
-    $('#limits').replaceChildren(tbl([['Role', (l) => l.role], ['Network', (l) => l.network], ['Per tx', (l) => l.per_tx_wei || '—'], ['24h', (l) => l.daily_wei || '—'], ['No-approval ≤', (l) => l.approval_above_wei || '—'],
-      ['', (l) => act('Delete', () => call('/limits/' + l.id, { method: 'DELETE' }), 'danger')]], d.limits, 'No governance limits set (chain policy caps still apply).'));
-  }
-  async function loadFraud() {
-    const d = await call('/fraud/alerts');
-    $('#fraud').replaceChildren(tbl([['When', (a) => a.created_at.slice(0, 19)], ['Verdict', (a) => tag(a.verdict)], ['Score', (a) => a.score], ['Subject', (a) => a.subject], ['Rules', (a) => a.rules.map((r) => r.rule).join(', ')],
-      ['', (a) => a.status === 'open' ? act('Resolve', async () => { const t = window.prompt('Resolution note'); if (!t) throw new Error('A resolution note is required'); await call('/fraud/alerts/' + a.id + '/resolve', { method: 'POST', body: { resolution: t } }); }) : 'resolved']], d.alerts, 'No fraud alerts.'),
-      d.account_signals.length ? tbl([['Account signal', (s) => s.signal], ['Severity', (s) => s.severity], ['Detail', (s) => s.detail]], d.account_signals) : el('p', { class: 'sub', text: 'No account-takeover signals in the last 24h.' }));
-  }
   async function loadAudit() {
     const [d, h] = await Promise.all([call('/audit?limit=30'), call('/audit/head')]);
     $('#au-chip').textContent = 'head #' + h.seq + ' ' + h.hash.slice(0, 12);
@@ -113,13 +71,8 @@
   async function loadDr() { const d = await call('/dr/status'); $('#dr-status').textContent = 'Last backup: ' + (d.last.backup || 'never') + ' · last drill: ' + (d.last.drill || 'never') + ' · KDF ' + d.kdf_iterations + ' iterations'; }
   const section = (fn, id) => fn().catch((e) => { const n = $(id); if (n) n.replaceChildren(el('p', { class: 'sub neg', text: e.message })); });
   async function all() {
-    await Promise.all([loadMe(), section(loadPosture, '#posture'), section(loadApprovals, '#approvals'), section(loadAllow, '#allowlist'), section(loadLimits, '#limits'),
-      section(loadFraud, '#fraud'), section(loadAudit, '#audit'), section(loadDr, '#dr-status')]);
+    await Promise.all([loadMe(), section(loadPosture, '#posture'), section(loadAudit, '#audit'), section(loadDr, '#dr-status')]);
   }
-  const form = (id, fn) => $(id).addEventListener('submit', (e) => { e.preventDefault(); busy(e.submitter || e.target.querySelector('button'), async () => { try { await fn(Object.fromEntries(new FormData(e.target))); await all(); } catch (x) { toast(x.message, 'bad'); } }); });
-  form('#f-appr', (d) => call('/approvals', { method: 'POST', body: { action: 'chain.send', quote_id: d.quote_id.trim(), reason: d.reason || null } }).then(() => toast('Approval requested', 'ok')));
-  form('#f-allow', (d) => call('/allowlist', { method: 'POST', body: { network: d.network.trim(), address: d.address.trim(), label: d.label || null } }).then(() => toast('Proposed: now collect approver votes', 'ok')));
-  form('#f-limit', (d) => call('/limits', { method: 'PUT', body: { role: d.role.trim() || '*', network: d.network.trim() || '*', per_tx_wei: d.per_tx_wei || null, daily_wei: d.daily_wei || null, approval_above_wei: d.approval_above_wei || null } }).then(() => toast('Limit saved', 'ok')));
   $('#b-posture').addEventListener('click', (e) => busy(e.currentTarget, loadPosture));
   $('#b-verify').addEventListener('click', (e) => busy(e.currentTarget, async () => { const v = await call('/audit/verify'); toast(v.ok ? 'Audit chain intact (' + v.rows + ' rows)' : 'CHAIN BROKEN at #' + v.broken_at + ': ' + v.reason, v.ok ? 'ok' : 'bad'); }));
   $('#b-enroll').addEventListener('click', (e) => busy(e.currentTarget, async () => {

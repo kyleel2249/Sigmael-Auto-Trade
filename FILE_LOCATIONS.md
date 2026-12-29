@@ -2,7 +2,7 @@
 
 NEW
   app/alpha/: __init__, features, scoring, token_safety, db_models, providers, discovery, strategy_library, strategy_lab,
-              predictions (adapter to app/prediction_ledger), investor_intel, whales, coverage, fusion, execution, sec_sync,
+              predictions (adapter to app/prediction_ledger), investor_intel, coverage, fusion, execution, sec_sync,
               research_job, context, omnisignal_bridge, fundamentals, macro
   app/api/alpha.py
   app/integrations/edgar/filings.py, app/integrations/explorer/{__init__,client}.py
