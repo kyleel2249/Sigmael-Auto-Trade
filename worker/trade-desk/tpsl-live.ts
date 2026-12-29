@@ -1,4 +1,5 @@
 import { serverExecutionOff } from "../server-execution.ts";
+import { chargedEntry } from "./profit-gate.ts";
 import { newestKeys } from "./guard.ts";
 /**
  * Keeps every live position on a trailing profit stop and removes fixed stop-loss orders.
@@ -46,7 +47,7 @@ async function bitgetSweep(env: any, c: TpslConfig, deps: { fetchImpl?: typeof f
     if (isUta(env)) { await utaProtect(env, productType, held, plans, c, deps, out); continue; }
     for (const p of held) {
       const symbol = String(p.symbol), side: Side = String(p.holdSide).toLowerCase() === "short" ? "short" : "long";
-      const entry = n(p.openPriceAvg), mark = n(p.markPrice), size = n(p.total), hedge = p.posMode === "hedge_mode";
+      const entry = chargedEntry(p), mark = n(p.markPrice), size = n(p.total), hedge = p.posMode === "hedge_mode";
       if (!(entry > 0) || !(mark > 0)) continue;
       const mine = plans.filter((o) => o.symbol === symbol && (!o.posSide || o.posSide === "net" || o.posSide === side));
       const trailing = mine.filter((o) => o.planType === "moving_plan");
@@ -90,7 +91,7 @@ async function utaProtect(env: any, productType: string, held: any[], plans: any
   const now = (deps.now ?? Date.now)(), http = deps.fetchImpl ?? fetch, killed = env.ETI_KILL_SWITCH === "true";
   for (const p of held) {
     const symbol = String(p.symbol), side: Side = String(p.holdSide).toLowerCase() === "short" ? "short" : "long", d = side === "long" ? 1 : -1;
-    const entry = n(p.openPriceAvg), mark = n(p.markPrice);
+    const entry = chargedEntry(p), mark = n(p.markPrice);
     if (!(entry > 0) || !(mark > 0)) continue;
     const stops = plans.filter((o) => o.symbol === symbol && o.planType === "moving_plan" && (!o.posSide || o.posSide === side));
     const profit = stops.find((o) => beyondFloor(n(o.stopLoss), entry, side, c));

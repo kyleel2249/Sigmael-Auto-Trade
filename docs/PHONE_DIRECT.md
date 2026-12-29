@@ -19,7 +19,7 @@ All live trades are sent by the Android app on the phone's own connection. Cloud
 
 ## Limits
 - Agents and new trailing stops need the phone on, online and the foreground service running. Android may stop it; turn off battery optimisation for the app. After a reboot, open the app.
-- A losing position has no stop loss. Use **Stop agents and close all** to exit.
+- A losing position has no stop loss, and the app will not close it ([profit-only closing](PROFIT_ONLY_CLOSING.md)). **Stop agents and close all** stops the agents, cancels orders and closes only positions in net profit; close a losing one on Bitget.
 - Demo mode still runs on the server.
 
 - On a Unified Trading Account the app uses `/api/v3` (`BitgetDirect`, `uta = true` by default).

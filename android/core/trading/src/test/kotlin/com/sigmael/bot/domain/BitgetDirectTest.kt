@@ -11,6 +11,7 @@ class BitgetDirectTest {
     private class Fake(private val dropOrder: Boolean = false, private val position: Boolean = false, private val tickerTs: Long = 5000) : BitgetTransport {
         val calls = mutableListOf<Triple<String, String, String?>>()
         var headers: Map<String, String> = emptyMap()
+        var positions: String? = null
 
         override fun send(method: String, url: String, headers: Map<String, String>, body: String?): HttpReply {
             val path = url.removePrefix("https://api.bitget.com")
@@ -21,7 +22,7 @@ class BitgetDirectTest {
                 "market/contracts" in path -> """[{"volumePlace":"2","sizeMultiplier":"0.01","minTradeNum":"0.01","minTradeUSDT":"5","pricePlace":"2","priceEndStep":"1","minLever":"1","maxLever":"100"}]"""
                 "market/ticker" in path -> """[{"lastPr":"2000","ts":"$tickerTs"}]"""
                 "account/account?" in path -> """{"marginMode":"crossed","posMode":"one_way_mode"}"""
-                "all-position" in path -> if (position) """[{"symbol":"XAUUSDT","holdSide":"long","total":"0.02","openPriceAvg":"2000","markPrice":"2001","posMode":"one_way_mode","marginCoin":"USDT"}]""" else "[]"
+                "all-position" in path -> positions ?: if (position) """[{"symbol":"XAUUSDT","holdSide":"long","total":"0.02","openPriceAvg":"2000","markPrice":"2001","posMode":"one_way_mode","marginCoin":"USDT"}]""" else "[]"
                 "orders-plan-pending" in path -> """{"entrustedList":[]}"""
                 "place-order" in path -> { if (dropOrder) throw IOException("dropped"); """{"orderId":"42"}""" }
                 else -> "{}"
@@ -31,12 +32,23 @@ class BitgetDirectTest {
     }
 
     private val keys = BitgetKeys("k", "s", "p")
+
+    @Test fun `a position that is not in net profit is never closed`() {
+        val fake = Fake()
+        fake.positions = """[{"symbol":"XAUUSDT","holdSide":"long","total":"0.05","openPriceAvg":"2000","markPrice":"2001"}]"""
+        val client = BitgetDirect(keys, fake, false) { 1000 }
+        val position = DirectPosition("XAUUSDT", true, 0.05, 2000.0, 2001.0, 0.0, false, "USDT")
+        assertTrue(runCatching { client.close(position) }.exceptionOrNull() is BitgetDirectException)
+        assertTrue(runCatching { client.closePart(position, 0.5, "eti0123456789abcdef") }.exceptionOrNull() is BitgetDirectException)
+        assertFalse(fake.calls.any { it.first == "POST" })
+    }
     private fun order(quantity: Double = 0.0299, takeProfit: Double? = null) =
         DirectOrder("XAUUSDT", true, 2000.0, quantity, takeProfit, 3, "isolated", "eti0123456789abcdef")
 
     @Test fun `a partial close only reduces and is rounded down to the contract step`() {
         val fake = Fake()
         val position = DirectPosition("XAUUSDT", true, 0.05, 2000.0, 2001.0, 0.0, false, "USDT")
+        fake.positions = """[{"symbol":"XAUUSDT","holdSide":"long","total":"0.05","openPriceAvg":"2000","markPrice":"2020"}]"""
         BitgetDirect(keys, fake, false) { 1000 }.closePart(position, 0.5, "eti0123456789abcdef")
         val body = JSONObject(fake.calls.single { it.first == "POST" }.third!!)
         assertEquals("0.02", body.getString("size"))

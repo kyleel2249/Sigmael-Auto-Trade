@@ -1,4 +1,5 @@
 import { bitgetWriteBlocked, SERVER_EXECUTION_OFF_MESSAGE } from "../server-execution.ts";
+import { lossRefusal, positionsRefusal, PROFIT_ONLY } from "./profit-gate.ts";
 import { agentSchedule, MONITOR_HEARTBEAT } from "../agents/schedule.ts";
 import { tpslConfig } from "./tpsl.ts";
 import { recentTpslActions } from "./tpsl-live.ts";
@@ -22,7 +23,7 @@ import { workforce } from "./workforce.ts";
 import { orderAction, pendingOrders } from "./pending.ts";
 import { orderHistory, reconciliationRecords } from "./orders.ts";
 import { liveBlockers, readControl } from "./control.ts";
-import { closeOandaTrade, oandaConfigured } from "../oanda.ts";
+import { closeOandaTrade, oandaConfigured, oandaOpenTrades } from "../oanda.ts";
 import { bitgetPositions, closeAlgo, ledgerPositions, oandaPositions, otherDemoPositions } from "./positions.ts";
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
@@ -163,6 +164,25 @@ async function send(env: any, path: string, payload: Record<string, unknown>): P
 const cancelAudited = (env: any, path: string, payload: Record<string, unknown>) =>
   audited(env, { action: "cancel", broker: "bitget", symbol: payload.symbol, side: "", type: "cancel", brokerOrderId: payload.orderId, clientOrderId: actionId("cancel"), executionSource: manual("Cancel order") }, () => send(env, path, payload));
 
+/** A refusal response when closing now would not be a net profit, or when Bitget cannot be read. */
+async function closeRefusal(env: any, symbol: string, productType: string, holdSide: string | undefined): Promise<Response | null> {
+  const market = productType === "USDT-FUTURES" ? "usdt-futures" : productType === "USDC-FUTURES" ? "usdc-futures" : "coin-futures";
+  try {
+    const refusal = positionsRefusal(symbol, list(await getPositions(env, market)), holdSide, env);
+    return refusal ? reply({ error: PROFIT_ONLY, message: refusal }, 409) : null;
+  } catch { return reply({ error: "position_unverified", message: "Bitget could not be read, so nothing was closed." }, 503); }
+}
+
+async function oandaRefusal(env: any, id: string): Promise<Response | null> {
+  try {
+    const { trades, prices } = await oandaOpenTrades(env);
+    const t = trades.find((x) => String(x.id) === id);
+    if (!t) return reply({ error: "no_such_position", message: "OANDA reports no such open trade." }, 409);
+    const refusal = lossRefusal(String(t.instrument), Number(t.price), prices[t.instrument] ?? 0, Number(t.currentUnits) >= 0 ? "long" : "short", env);
+    return refusal ? reply({ error: PROFIT_ONLY, message: refusal }, 409) : null;
+  } catch { return reply({ error: "position_unverified", message: "OANDA could not be read, so nothing was closed." }, 503); }
+}
+
 /**
  * Market order for part of a position, sized from what Bitget reports right now and rounded down to the contract's step.
  * It can only reduce, and it leaves the position's TPSL orders alone.
@@ -180,6 +200,8 @@ async function partialClose(env: any, symbol: string, productType: string, holdS
   } catch { return reply({ error: "position_unverified", message: "Bitget could not be read, so nothing was closed." }, 503); }
   if (unresolved) return reply({ error: "unresolved_order", message: "An earlier partial close of " + symbol + " has no definite answer. Reconcile it under Pending orders first." }, 409);
   if (!position) return reply({ error: "no_such_position", message: "Bitget reports no such open position." }, 409);
+  const refusal = positionsRefusal(symbol, [position], holdSide, env);
+  if (refusal) return reply({ error: PROFIT_ONLY, message: refusal }, 409);
   if (!contract) return reply({ error: "position_unverified", message: "Bitget contract rules could not be read, so nothing was closed." }, 503);
   const places = Math.max(0, Math.min(12, n(contract.volumePlace))), step = 10 ** places;
   const size = Math.floor(n(position.total) * fraction * step + 1e-7) / step;
@@ -325,7 +347,7 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
   if (body?.action === "close-oanda") {
     const id = String(body.id);
     if (!oandaConfigured(env) || !/^[0-9]{1,30}$/.test(id)) return reply({ error: "invalid_trade" }, 400);
-    return oneAtATime(env, "manual:oanda:" + id, () => audited(env, { broker: "oanda", symbol: "OANDA trade " + id, side: "close", type: "market", clientOrderId: actionId("oanda"), reduceOnly: true, fullClose: fraction >= 1, executionSource: manual(fraction >= 1 ? "Close position" : "Partial close") }, async () => {
+    return oneAtATime(env, "manual:oanda:" + id, async () => (await oandaRefusal(env, id)) ?? audited(env, { broker: "oanda", symbol: "OANDA trade " + id, side: "close", type: "market", clientOrderId: actionId("oanda"), reduceOnly: true, fullClose: fraction >= 1, executionSource: manual(fraction >= 1 ? "Close position" : "Partial close") }, async () => {
       try { await closeOandaTrade(env, id, fraction); return reply({ ok: true }); }
       catch (e) {
         const message = e instanceof Error ? e.message : "OANDA did not answer";
@@ -341,7 +363,7 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
   const holdSide = body.holdSide === "long" || body.holdSide === "short" ? body.holdSide : undefined;
   const lock = "manual:bitget:" + symbol + ":" + (holdSide ?? "all");
   if (body.action === "partial") return oneAtATime(env, lock, () => partialClose(env, symbol, productType, String(body.holdSide), fraction));
-  if (body.action === "close") return oneAtATime(env, lock, () => audited(env, { broker: "bitget", productType, symbol, side: holdSide === "short" ? "buy" : holdSide === "long" ? "sell" : "close", type: "market", clientOrderId: actionId("close"), reduceOnly: true, fullClose: true, executionSource: manual("Close position") },
+  if (body.action === "close") return oneAtATime(env, lock, async () => (await closeRefusal(env, symbol, productType, holdSide)) ?? audited(env, { broker: "bitget", productType, symbol, side: holdSide === "short" ? "buy" : holdSide === "long" ? "sell" : "close", type: "market", clientOrderId: actionId("close"), reduceOnly: true, fullClose: true, executionSource: manual("Close position") },
     () => send(env, "/api/v2/mix/order/close-positions", { symbol, productType, ...(holdSide ? { holdSide } : {}) })));
   if (body.action === "cancel" && /^[0-9]{5,30}$/.test(String(body.orderId))) return cancelAudited(env, "/api/v2/mix/order/cancel-order", { symbol, productType, orderId: String(body.orderId) });
   return reply({ error: "invalid_action" }, 400);

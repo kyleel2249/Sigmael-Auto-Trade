@@ -41,7 +41,7 @@ object EntryStopPolicy {
     /** What a new Live entry really carries on the exchange. Every screen and log uses this, so none can overstate it. */
     val entryProtection: String
         get() = if (ATTACH_STOP_LOSS_AT_ENTRY) "Stop-loss and take-profit are attached on the exchange."
-        else "The entry carries a take-profit. A stop is added only once the price has moved into net profit, so until then a losing position stays open until you close it or it is liquidated."
+        else "The entry carries a take-profit. A stop is added only once the price has moved into net profit, so until then a losing position stays open until you close it on Bitget or it is liquidated; the app closes only in net profit."
 
     /** What open Live positions are left with when the app stops managing them. */
     val openPositionProtection: String

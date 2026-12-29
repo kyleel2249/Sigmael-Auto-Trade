@@ -52,6 +52,8 @@ test("OANDA closes an existing long position through the reduce-only position-cl
   if(url.includes("/instruments")&&!url.includes("/candles"))return Response.json({instruments:[{name:"EUR_USD",tradeUnitsPrecision:0,minimumTradeSize:"1",maximumOrderUnits:"100000"}]});
   if(url.endsWith("/openPositions"))return Response.json({positions:[{instrument:"EUR_USD",long:{units:"1000"},short:{units:"0"}}]});
   if(url.endsWith("/openOrders"))return Response.json({orders:[]});
+  if(url.endsWith("/openTrades"))return Response.json({trades:[{id:"1",instrument:"EUR_USD",price:"1.1000",currentUnits:"1000"}]});
+  if(url.includes("/pricing"))return Response.json({prices:[{instrument:"EUR_USD",bids:[{price:"1.1200"}],asks:[{price:"1.1202"}]}]});
   if(url.endsWith("/positions/EUR_USD/close")){closeRequest={method:init.method,body:JSON.parse(init.body)};return Response.json({longOrderFillTransaction:{id:"close-fill-1"}});}
   throw new Error("unexpected OANDA endpoint "+url);
  }) as any;

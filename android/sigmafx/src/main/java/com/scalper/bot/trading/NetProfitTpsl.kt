@@ -30,6 +30,12 @@ object NetProfitTpsl {
 
     fun price(side: String, entry: Double, pct: Double): Double = entry * (1.0 + dir(side) * pct / 100.0)
 
+    /** True when a market close at [mark] is past all costs and the funding already accrued. Unknown prices are false. */
+    fun closesInProfit(side: String, entry: Double, size: Double, fundingPaid: Double, mark: Double?): Boolean {
+        if (mark == null || !(mark > 0.0) || !(entry > 0.0) || !(size > 0.0)) return false
+        return pct(side, entry, mark) - kotlin.math.abs(fundingPaid) / size / entry * 100.0 >= MIN_STOP_PCT
+    }
+
     fun takeProfitPct(tpPercent: Double): Double = max(tpPercent, MIN_TP_PCT)
 
     /** The price the market must reach before a stop can be placed: the chosen one, or the automatic one. */

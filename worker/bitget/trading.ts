@@ -1,4 +1,5 @@
 import { blockingUnknown } from "../trade-desk/unknown.ts";
+import { positionsRefusal, PROFIT_ONLY } from "../trade-desk/profit-gate.ts";
 import { bitgetWriteBlocked, serverExecutionOff, SERVER_EXECUTION_OFF_MESSAGE } from "../server-execution.ts";
 /**
  * Explicitly confirmed Bitget live order adapter (Classic V2 account endpoints).
@@ -124,6 +125,18 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
   if(await kv.get(keyPrefix+":id:"+clientOid))return response({ok:false,error:"duplicate_client_order_id",message:"This clientOrderId is already recorded; check Bitget order history before retrying."},409);
   const pending={outcome:"unknown",broker:demo?"bitget_demo":"bitget",environment:demo?"bitget_demo":"live",mode:demo?"demo":"live",symbol,side,type,quantity:qty,referencePrice:Number.isFinite(referencePrice)?referencePrice:null,estimatedNotional,clientOrderId:clientOid,market,at,executionSource:source,stage:"pending",brokerContacted:false,...(body?.reduceOnly===true?{reduceOnly:true}:{}),...(body?.tradeSide==="close"?{tradeSide:"close"}:{})};
   if(!reduceOnly&&tradeSide!=="close"){const blocked=await blockingUnknown(env,demo?"bitget_demo":"bitget",{fetchImpl:deps.fetchImpl,now});if(blocked)return response({ok:false,error:"execution_unknown_pending",message:blocked,broker_contacted:false},409);}
+  // Profit-only closing: every futures close is checked against what Bitget holds right now.
+  if(futures&&(reduceOnly||tradeSide==="close")){
+    // A close order names the opposite side in one-way mode and the position side in classic hedge mode.
+    let held:any;
+    try { held=await bitgetGetSigned(env as any,"/api/v2/mix/position/all-position",{productType,marginCoin:market==="coin-futures"?undefined:marginCoin},{fetchImpl:deps.fetchImpl,now:deps.now}); }
+    catch { return response({ok:false,error:"position_unverified",message:"Bitget could not be read, so nothing was closed.",broker_contacted:false},503); }
+    const rows=(Array.isArray(held)?held:held?.list??[]).filter((p:any)=>String(p.symbol)===symbol&&Number(p.total)>0);
+    const hedge=rows.some((p:any)=>p.posMode==="hedge_mode");
+    const holdSide=hedge?(side==="buy"?"long":"short"):(side==="sell"?"long":"short");
+    const refusal=positionsRefusal(symbol,rows,holdSide,env);
+    if(refusal)return response({ok:false,error:PROFIT_ONLY,message:refusal,broker_contacted:false},409);
+  }
   // Reserve before any exchange call. Keep an indeterminate reservation if a network response is lost.
   await kv.put(keyPrefix+":id:"+clientOid,"pending",{expirationTtl:90*86400});
   await kv.put(keyPrefix+":rec:"+at+":"+clientOid,json(pending),{expirationTtl:90*86400});

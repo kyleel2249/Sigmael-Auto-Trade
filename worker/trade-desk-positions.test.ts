@@ -69,7 +69,7 @@ test("UTA partial close sells part of the long through /api/v3", async () => {
   const uta = (async (input: any, init?: any) => {
     const u = new URL(String(input.url ?? input)), ok = (data: unknown) => new Response(JSON.stringify({ code: "00000", data }));
     if (init?.method === "POST") { posted.push({ path: u.pathname, body: JSON.parse(init.body) }); return ok({ orderId: "1" }); }
-    if (u.pathname === "/api/v3/position/current-position") return ok({ list: [{ symbol: "BTCUSDT", posSide: "long", total: "0.5", holdMode: "hedge_mode", marginMode: "isolated" }] });
+    if (u.pathname === "/api/v3/position/current-position") return ok({ list: [{ symbol: "BTCUSDT", posSide: "long", total: "0.5", avgPrice: "100", markPrice: "110", holdMode: "hedge_mode", marginMode: "isolated" }] });
     if (u.pathname === "/api/v3/account/settings") return ok({ holdMode: "hedge_mode" });
     if (u.pathname.endsWith("/market/contracts")) return ok([{ volumePlace: "3", minTradeNum: "0.001" }]);
     return ok([]);

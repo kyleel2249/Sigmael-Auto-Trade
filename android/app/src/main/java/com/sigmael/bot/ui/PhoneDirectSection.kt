@@ -137,7 +137,7 @@ fun PhoneDirectSection(state: TradeDeskState) {
     if (confirmClose) AlertDialog(
         onDismissRequest = { confirmClose = false },
         title = { Text("Close everything?") },
-        text = { Text("Stops the phone agents, cancels pending orders and market-closes all Gold, GBP and EUR positions.") },
+        text = { Text("Agents stop and resting orders are cancelled. Only positions in net profit after fees and charges are closed; close a losing one on Bitget.") },
         confirmButton = { TextButton(onClick = { confirmClose = false; run { phone.closeAll().also { reload() } } }) { Text("Close all") } },
         dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Cancel") } }
     )
