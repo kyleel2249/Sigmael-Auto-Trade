@@ -21,7 +21,7 @@ Risk, security, audit, market-data, liquidity and execution checks are shared co
 - The internal-paper ledger supports long-only day-trading tests. Short-only scalping requires the explicitly enabled Bitget live-futures route; it is never converted into a paper buy or spot sell.
 - Live execution requires the Worker live flag, verified Bitget egress, complete credentials, account readiness, execution audit storage, risk approval and a disabled kill switch.
 - Each portfolio is protected against duplicate symbol/slot processing, duplicate open orders and overlapping positions. Existing exchange positions and orders are reconciled before opening exposure.
-- Protective-order and risk checks remain mandatory. A critical data-integrity failure blocks entries; risk limits are advisory unless `ETI_RISK_MANAGER_MODE=enforce`.
+- Protective-order and risk checks remain mandatory. A critical data-integrity failure blocks entries; risk limits are advisory and never block a trade.
 - Historical records and off-scope legacy positions are retained for audit and close-only reconciliation; they do not authorize new trades.
 
 ## Scope enforcement

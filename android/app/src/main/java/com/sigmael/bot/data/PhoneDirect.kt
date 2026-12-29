@@ -52,8 +52,8 @@ class PhoneDirect(context: Context) {
         get() = prefs.getFloat("maxNotional", 100f)
         set(value) = prefs.edit().putFloat("maxNotional", value).apply()
     var maxDailyOrders: Int
-        get() = prefs.getInt("maxDaily", 10)
-        set(value) = prefs.edit().putInt("maxDaily", value).apply()
+        get() = prefs.getInt("maxAgentOrdersPerDay", 0) // 0 = no limit
+        set(value) = prefs.edit().putInt("maxAgentOrdersPerDay", value).apply()
     val needsService get() = enabled && (agentsOn || watching)
 
     private fun secretKey(): SecretKey {
@@ -206,7 +206,7 @@ class PhoneDirect(context: Context) {
                     !once && !agentsOn -> "agents were stopped"
                     symbol in open -> "already has a position or order"
                     open.size >= MAX_AGENT_POSITIONS -> "position limit reached"
-                    ordersToday() >= maxDailyOrders -> "daily order limit reached"
+                    maxDailyOrders > 0 && ordersToday() >= maxDailyOrders -> "daily order limit reached"
                     else -> null
                 }
                 if (refusal != null) { lines += "$symbol skipped: $refusal"; continue }

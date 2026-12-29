@@ -63,7 +63,7 @@ fun PhoneDirectSection(state: TradeDeskState) {
     Section("Phone-direct trading") {
         Text("Live orders are signed on this phone and go straight to Bitget. Your keys stay encrypted on this device.", fontSize = 12.sp, color = Color.LightGray)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (state.phoneEnabled) "ON · max %.0f USDT per order · %d agent orders a day".format(phone.maxNotional, phone.maxDailyOrders) else "OFF", fontSize = 12.sp, color = Color.White, modifier = Modifier.weight(1f))
+            Text(if (state.phoneEnabled) "ON · max %.0f USDT per order · %s".format(phone.maxNotional, if (phone.maxDailyOrders > 0) "${phone.maxDailyOrders} agent orders a day" else "no daily order limit") else "OFF", fontSize = 12.sp, color = Color.White, modifier = Modifier.weight(1f))
             Switch(checked = state.phoneEnabled, enabled = !busy, onCheckedChange = { on ->
                 when {
                     on && !phone.hasKeys -> editing = true
@@ -132,7 +132,7 @@ fun BitgetKeysDialog(state: TradeDeskState, onClose: () -> Unit, onRemoved: () -
                 Secret("API secret", secret) { secret = it }
                 Secret("Passphrase", passphrase) { passphrase = it }
                 OutlinedTextField(notional, { notional = it }, label = { Text("Max USDT per order") }, singleLine = true)
-                OutlinedTextField(daily, { daily = it }, label = { Text("Max agent orders per day") }, singleLine = true)
+                OutlinedTextField(daily, { daily = it }, label = { Text("Max agent orders per day (0 = no limit)") }, singleLine = true)
                 if (problem.isNotBlank()) Text(problem, fontSize = 12.sp, color = Negative)
                 if (phone.hasKeys) TextButton(onClick = { phone.forgetKeys(); state.refreshPhone(); onRemoved() }) { Text("Remove keys") }
             }
@@ -141,10 +141,10 @@ fun BitgetKeysDialog(state: TradeDeskState, onClose: () -> Unit, onRemoved: () -
             TextButton(onClick = {
                 val keys = BitgetKeys(key.trim(), secret.trim(), passphrase.trim())
                 val cap = notional.toFloatOrNull()?.takeIf { it.isFinite() && it > 0 }
-                val count = daily.toIntOrNull()?.takeIf { it > 0 }
+                val count = daily.toIntOrNull()?.takeIf { it >= 0 }
                 val replacing = key.isNotBlank() || secret.isNotBlank() || passphrase.isNotBlank() || !phone.hasKeys
                 if (cap == null || count == null || (replacing && !keys.complete)) {
-                    problem = "Fill in all three key fields and positive limits."
+                    problem = "Fill in all three key fields, a positive order size and a daily limit of 0 or more."
                     onInvalid()
                 } else {
                     phone.maxNotional = cap

@@ -47,9 +47,11 @@ export const DEFAULT_VARS: Readonly<Record<string, string>> = Object.freeze({
   "SEC_USER_AGENT": "Sigmael Auto Trade ( contact: davinatirzah@gmail.com)",
 });
 
-/** Overlay the real bindings on the defaults. Every binding that exists (even an empty string) wins. */
+/** Overlay the real bindings on the defaults. Every binding that exists (even an empty string) wins,
+ * except the Risk Manager mode: it sizes and warns, and no setting lets it decide whether a trade executes. */
 export function withDefaultVars<T extends object>(env: T): T {
   const merged: any = { ...DEFAULT_VARS };
   for (const [key, value] of Object.entries(env)) if (value !== undefined) merged[key] = value;
+  if (merged.ETI_RISK_MANAGER_MODE !== undefined) merged.ETI_RISK_MANAGER_MODE = "advisory";
   return merged as T;
 }
