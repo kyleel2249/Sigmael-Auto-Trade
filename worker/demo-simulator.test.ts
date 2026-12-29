@@ -39,11 +39,11 @@ test("a short closes with profit when price falls, and the account reflects fees
 test("partial close keeps the remainder open and a close order cannot flip the position", async () => {
   const env = storage();
   await placeDemoSimulatedOrder(env, order(), 1700000000000);
-  await closeDemoPosition(env, "XAUUSDT", 0.5, price(2500), 1700000001000);
+  await closeDemoPosition(env, "XAUUSDT", 0.5, price(2400), 1700000001000);
   assert.equal((await demoState(env)).positions[0].quantity, 1);
   const wrongSide = await placeDemoSimulatedOrder(env, order({ clientOrderId: "demo-close-001", side: "sell", reduceOnly: true }), 1700000002000);
   assert.equal(wrongSide.status, 409);
-  const close = await placeDemoSimulatedOrder(env, order({ clientOrderId: "demo-close-002", side: "buy", quantity: 50, tradeSide: "close" }), 1700000003000);
+  const close = await placeDemoSimulatedOrder(env, order({ clientOrderId: "demo-close-002", side: "buy", quantity: 50, referencePrice: 2400, tradeSide: "close" }), 1700000003000);
   assert.equal(close.status, 201);
   assert.equal((await demoState(env)).positions.length, 0);
 });
