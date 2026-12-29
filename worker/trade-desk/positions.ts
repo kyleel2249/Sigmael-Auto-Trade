@@ -8,14 +8,15 @@ import { KVPaperStore, PaperEngine, DEFAULT_PAPER_CONFIG } from "../algo/paper.t
 import { loadMinuteBars } from "../algo/market-inputs.ts";
 import { bitgetGetSigned, getFills, getPositions } from "../bitget/api.ts";
 import { openStore } from "../portfolio/store.ts";
-import { demoPositions } from "../demo-simulator.ts";
+import { demoCloseFloor, demoPositions } from "../demo-simulator.ts";
+import { closeFloor } from "../profit/close-guard.ts";
 import { oandaConfigured, oandaOpenTrades } from "../oanda.ts";
 
 export type TpslState = "active" | "waiting" | "partial" | "none" | "unknown" | "alert_only";
 export interface Tpsl { state: TpslState; summary: string; trailing: string; lines: string[] }
 export interface OpenPosition {
   key: string; book: "bitget" | "oanda" | "paper" | "testnet" | "algo" | "sim"; venue: string; symbol: string; side: "long" | "short";
-  size: number; entry: number; mark: number | null; pnl: number | null; pnlPct: number | null; leverage: number | null; margin: number | null;
+  size: number; entry: number; mark: number | null; closeAt?: number | null; pnl: number | null; pnlPct: number | null; leverage: number | null; margin: number | null;
   marginMode?: string; liquidation?: number | null; openedAt: number | null; stop: number | null; target: number | null; tpsl: Tpsl;
   strategy: string; agent: string; entryReason: string; exitPlan: string; attribution: string;
   executions: string[]; orders: string[]; attention: string[]; monitored: string | null;
@@ -117,7 +118,7 @@ export async function bitgetPositions(env: any, deps: { fetchImpl?: typeof fetch
       : (fills as any[]).filter((f) => f.symbol === p.symbol && (!openedAt || f.ts >= openedAt - 60_000)).map((f) => `${when(f.ts)} · ${f.side}${f.tradeSide ? " (" + f.tradeSide + ")" : ""} ${f.qty} @ ${f.price} · fee ${f.fee} ${f.feeCoin}`);
     out.push({
       key: `bitget:${productType}:${p.symbol}:${side}`, book: "bitget", venue: "Bitget " + productType, productType, symbol: p.symbol, side, size,
-      entry: Number(p.openPriceAvg), mark, pnl, pnlPct: pnl !== null && margin ? (pnl / margin) * 100 : null, leverage: num(p.leverage), margin, marginMode: p.marginMode, liquidation: liq, openedAt,
+      entry: Number(p.openPriceAvg), mark, closeAt: closeFloor(p, side, env), pnl, pnlPct: pnl !== null && margin ? (pnl / margin) * 100 : null, leverage: num(p.leverage), margin, marginMode: p.marginMode, liquidation: liq, openedAt,
       stop: positive(p.stopLoss), target: positive(p.takeProfit), tpsl, ...attribution,
       exitPlan: "Bitget closes the position when a TPSL order triggers. No exit has happened for the open size.",
       executions, orders: tpsl.lines.map((l) => "TPSL · " + l), attention,
@@ -217,7 +218,7 @@ export async function simPositions(env: any): Promise<OpenPosition[]> {
   return held.map((p) => {
     const cost = p.entryPrice * p.quantity, lines = [p.stop ? "TPSL exits at " + +p.stop.toPrecision(8) : "TPSL waiting: arms only in profit", p.takeProfit ? "Take profit at " + +p.takeProfit.toPrecision(8) : "No take profit"];
     return {
-      key: "sim:" + p.symbol, id: p.clientOrderId, book: "sim" as const, venue: "Demo futures (simulated)", symbol: p.symbol, side: p.direction, size: p.quantity, entry: p.entryPrice, mark: p.markPrice, pnl: p.unrealizedPnl,
+      key: "sim:" + p.symbol, id: p.clientOrderId, book: "sim" as const, venue: "Demo futures (simulated)", symbol: p.symbol, side: p.direction, size: p.quantity, entry: p.entryPrice, mark: p.markPrice, closeAt: demoCloseFloor(p), pnl: p.unrealizedPnl,
       pnlPct: cost ? (p.unrealizedPnl / (cost / p.leverage)) * 100 : null, leverage: p.leverage, margin: cost / p.leverage, openedAt: Date.parse(p.openedAt), stop: p.stop, target: p.takeProfit,
       tpsl: { state: p.stop ? "active" as const : "waiting" as const, summary: lines.join(" · "), trailing: p.stop ? "Exits at " + +p.stop.toPrecision(8) : "Not armed: not far enough in profit", lines },
       strategy: p.strategyId, agent: p.agentId, entryReason: "Simulated fill at the public market price.", attribution: "from the simulator's own position",

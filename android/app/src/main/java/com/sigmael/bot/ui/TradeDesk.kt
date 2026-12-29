@@ -470,7 +470,7 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
                         Action(if (state.mode == DeskMode.LIVE) "Open short" else "Sell", Negative, !state.busy, Modifier.weight(1f)) { state.review(false) }
                     }
                     Text(
-                        if (state.mode == DeskMode.LIVE) "No stop loss is used. A trailing take profit arms only in profit; a losing position stays open until you close it or it is liquidated."
+                        if (state.mode == DeskMode.LIVE) "No stop loss is used. A trailing take profit arms only in profit; a losing position stays open unless you close it in Bitget, or it is liquidated."
                         else "Paper sell closes paper holdings; it cannot open a short.",
                         fontSize = 11.sp, color = Muted
                     )

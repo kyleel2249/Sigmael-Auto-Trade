@@ -84,7 +84,16 @@ data class DirectPendingOrder(val symbol: String, val orderId: String, val buy: 
 /** A ticker older than this is never used to price or check an order. */
 const val MAX_PRICE_AGE_MS = 10_000L
 
-data class DirectPosition(val symbol: String, val long: Boolean, val size: Double, val entry: Double, val mark: Double, val pnl: Double, val hedge: Boolean, val marginCoin: String, val marginMode: String = "crossed", val liquidationPrice: Double? = null)
+data class DirectPosition(val symbol: String, val long: Boolean, val size: Double, val entry: Double, val mark: Double, val pnl: Double, val hedge: Boolean, val marginCoin: String, val marginMode: String = "crossed", val liquidationPrice: Double? = null, val funding: Double = 0.0) {
+    /** Accrued funding spread over the position, against the trade. Counted whatever its sign, so a floor is never understated. */
+    private val fundingPerUnit get() = if (size > 0) (if (long) 1 else -1) * funding / size else 0.0
+
+    /** Entry price moved by funding, so a trailing stop covers it. Same rule as the Worker's. */
+    val chargedEntry get() = entry + fundingPerUnit
+
+    /** The app closes this position only at this price or better. Null when the entry is unknown. */
+    val closeFloor get() = if (entry > 0) Tpsl.floor(entry, long) + fundingPerUnit else null
+}
 
 /** The Worker's TPSL rules (trailing profit stop only), with its default callback, cost and minimum profit. */
 object Tpsl {
@@ -234,7 +243,8 @@ class BitgetDirect(
             p.optString("symbol"), !p.optString("holdSide").equals("short", true), size,
             p.optString("openPriceAvg").toDoubleOrNull() ?: 0.0, p.optString("markPrice").toDoubleOrNull() ?: 0.0,
             p.optString("unrealizedPL").toDoubleOrNull() ?: 0.0, p.optString("posMode") == "hedge_mode", p.optString("marginCoin", "USDT"), p.optString("marginMode", "crossed"),
-            p.optString("liquidationPrice", p.optString("liqPrice")).toDoubleOrNull()?.takeIf { it > 0 }
+            p.optString("liquidationPrice", p.optString("liqPrice")).toDoubleOrNull()?.takeIf { it > 0 },
+            p.optString("totalFundingFee", p.optString("totalFee")).toDoubleOrNull()?.let { kotlin.math.abs(it) } ?: 0.0
         )
     }
 
@@ -442,7 +452,7 @@ class BitgetDirect(
             if (covered >= p.size * 0.999) return@mapNotNull null
             try {
                 val rules = rules(p.symbol)
-                val activation = Tpsl.activation(p.entry, p.long)
+                val activation = Tpsl.activation(p.chargedEntry, p.long)
                 val trigger = rules.price(if (p.long) maxOf(activation, p.mark * 1.0005) else minOf(activation, p.mark * 0.9995), up = p.long).toPlainString()
                 signed("POST", "/api/v2/mix/order/place-tpsl-order", body = JSONObject()
                     .put("symbol", p.symbol).put("productType", "usdt-futures").put("marginCoin", p.marginCoin)
@@ -464,7 +474,7 @@ class BitgetDirect(
         return held.filter { it.entry > 0 && it.mark > 0 }.mapNotNull { p ->
             val side = if (p.long) "long" else "short"
             val direction = if (p.long) 1 else -1
-            if ((p.mark - Tpsl.activation(p.entry, p.long)) * direction < 0) return@mapNotNull null
+            if ((p.mark - Tpsl.activation(p.chargedEntry, p.long)) * direction < 0) return@mapNotNull null
             val current = stops.firstOrNull { o ->
                 val stop = o.optString("stopLoss").toDoubleOrNull()
                 o.optString("symbol") == p.symbol && o.optString("posSide") == side && stop != null && Tpsl.beyondFloor(stop, p.entry, p.long)

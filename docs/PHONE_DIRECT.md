@@ -15,11 +15,11 @@ All live trades are sent by the Android app on the phone's own connection. Cloud
 - Manual LIVE orders are signed on the phone and sent to Bitget. Keys are encrypted with Android Keystore and are never sent to the Worker.
 - Agents (LIVE mode → Start auto-trade): the phone reads Bitget, sends market data, balances, positions and pending orders to `POST /api/agents/phone-plan`, and the Worker runs the same agent gates and returns sized order intents. The endpoint cannot place orders and stores nothing; the signal history it scores is kept on the phone and sent with each request. The phone signs and sends.
 - At most one position or order per contract and three in total. Agent size is the Worker's risk-based size (by default at most 20% of equity and no more than available balance). A manual order is limited only by your balance and Bitget's own rules.
-- TPSL: the phone places a trailing order (0.5% callback, armed beyond breakeven and 0.35% costs) and never cancels a stop you set yourself.
+- TPSL: the phone places a trailing order (0.5% callback, armed beyond breakeven, 0.35% costs and accrued funding). It removes any stop loss on the losing side of breakeven, including one you set yourself, and keeps your take profit.
 
 ## Limits
 - Agents and new trailing stops need the phone on, online and the foreground service running. Android may stop it; turn off battery optimisation for the app. After a reboot, open the app.
-- A losing position has no stop loss. Use **Stop agents and close all** to exit.
+- A losing position has no stop loss, and the app will not close it. **Stop agents and close profits** closes only positions in net profit; to cut a loss, close the position in Bitget.
 - Demo mode still runs on the server.
 
 - On a Unified Trading Account the app uses `/api/v3` (`BitgetDirect`, `uta = true` by default).

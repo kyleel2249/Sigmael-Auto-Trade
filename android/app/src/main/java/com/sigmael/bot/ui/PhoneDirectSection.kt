@@ -121,24 +121,24 @@ fun PhoneDirectSection(state: TradeDeskState) {
             }
             positions.forEach { p ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${p.symbol} ${if (p.long) "LONG" else "SHORT"} ${p.size}\nentry ${p.entry} · PnL %.2f".format(p.pnl), fontSize = 12.sp, color = if (p.pnl >= 0) Positive else Negative, modifier = Modifier.weight(1f))
+                    Text("${p.symbol} ${if (p.long) "LONG" else "SHORT"} ${p.size}\nentry ${p.entry} · PnL %.2f".format(p.pnl) + (p.closeFloor?.let { "\ncloses at %.8g or better".format(it) } ?: ""), fontSize = 12.sp, color = if (p.pnl >= 0) Positive else Negative, modifier = Modifier.weight(1f))
                     listOf(0.25, 0.5).forEach { part ->
                         TextButton(enabled = !busy, onClick = { run { phone.closePart(p, part).also { reload() } } }) { Text("${(part * 100).toInt()}%") }
                     }
                     TextButton(enabled = !busy, onClick = { run { phone.close(p).also { reload() } } }) { Text("Close") }
                 }
             }
-            Action("Stop agents and close all", Negative, !busy, Modifier.fillMaxWidth()) { confirmClose = true }
+            Action("Stop agents and close profits", Negative, !busy, Modifier.fillMaxWidth()) { confirmClose = true }
         }
-        Text("Trailing stops are placed only while this phone is running and online. A losing position has no stop loss.", fontSize = 11.sp, color = Negative)
+        Text("Trailing stops are placed only while this phone is running and online. A losing position has no stop loss and this app will not close it: use Bitget to cut a loss.", fontSize = 11.sp, color = Negative)
         if (note.isNotBlank()) Text(note, fontSize = 12.sp, color = Accent)
     }
 
     if (confirmClose) AlertDialog(
         onDismissRequest = { confirmClose = false },
-        title = { Text("Close everything?") },
-        text = { Text("Stops the phone agents, cancels pending orders and market-closes all Gold, GBP and EUR positions.") },
-        confirmButton = { TextButton(onClick = { confirmClose = false; run { phone.closeAll().also { reload() } } }) { Text("Close all") } },
+        title = { Text("Close positions in profit?") },
+        text = { Text("Stops the phone agents, cancels pending orders and closes the Gold, GBP and EUR positions that are in net profit. Losing positions stay open; close those in Bitget.") },
+        confirmButton = { TextButton(onClick = { confirmClose = false; run { phone.closeAll().also { reload() } } }) { Text("Stop and close profits") } },
         dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Cancel") } }
     )
 

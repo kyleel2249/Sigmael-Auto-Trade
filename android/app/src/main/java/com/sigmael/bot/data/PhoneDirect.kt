@@ -151,15 +151,17 @@ class PhoneDirect(context: Context) {
     }
 
     suspend fun close(position: DirectPosition): String = trading.withLock {
-        io { api -> guardian(api).close(position, 1.0, newId()); "Profit-only close sent for ${position.symbol}." }
+        io { api -> closeNote(position.symbol, guardian(api).close(position, 1.0, newId())) }
     }
 
     suspend fun closePart(position: DirectPosition, fraction: Double): String = trading.withLock {
         io { api ->
-            guardian(api).close(position, fraction, newId())
-            "Profit-only close of ${(fraction * 100).toInt()}% of ${position.symbol} sent."
+            closeNote("${(fraction * 100).toInt()}% of ${position.symbol}", guardian(api).close(position, fraction, newId()))
         }
     }
+
+    private fun closeNote(what: String, limit: String) =
+        "Close sent for $what at $limit or better. Anything that does not fill at that price stays open."
 
     /** Stops the phone agents, cancels pending orders and closes every Gold, GBP and EUR position that is in net profit. */
     suspend fun closeAll(): String = trading.withLock {
@@ -177,7 +179,7 @@ class PhoneDirect(context: Context) {
             api.positions().filter { TradeRules.isAllowedPortfolioSymbol(it.symbol) }.forEach { p ->
                 runCatching { guard.close(p, 1.0, newId()) }.onFailure { failures += "${p.symbol}: ${it.message}" }
             }
-            if (failures.isEmpty()) "Agents stopped, orders cancelled and profit-only closes sent."
+            if (failures.isEmpty()) "Agents stopped, orders cancelled and profit-only closes sent. A close that does not fill leaves the position open: check the list."
             else "Agents stopped. Still open or unconfirmed:\n" + failures.joinToString("\n")
         }
     }

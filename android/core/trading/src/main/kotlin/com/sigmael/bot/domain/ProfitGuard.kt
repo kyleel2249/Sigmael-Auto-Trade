@@ -52,8 +52,8 @@ class ProfitGuard(
         else -> JSONArray()
     }
 
-    /** Closes [fraction] of a position (1.0 = all), only at a net-profit price. */
-    fun close(position: DirectPosition, fraction: Double, clientOid: String) {
+    /** Closes [fraction] of a position (1.0 = all), only at a net-profit price. Returns the order's limit price. */
+    fun close(position: DirectPosition, fraction: Double, clientOid: String): String {
         if (!(fraction > 0.0 && fraction <= 1.0)) throw BitgetDirectException("Choose a part between 0 and 100%.")
         val side = if (position.long) "long" else "short"
         val row = objects(api.rawPositions()).firstOrNull {
@@ -87,6 +87,25 @@ class ProfitGuard(
             else body.put("side", closeSide).put("reduceOnly", "YES")
             signed("POST", "/api/v2/mix/order/place-order", body = body)
         }
+        return limit.toPlainString()
+    }
+
+    private fun restoreTakeProfit(order: JSONObject, position: DirectPosition): String {
+        val target = order.optString("takeProfit").takeIf { (it.toDoubleOrNull() ?: 0.0) > 0 } ?: return ""
+        val side = if (position.long) "long" else "short"
+        val body = JSONObject().put("category", product).put("symbol", position.symbol).put("type", "tpsl")
+            .put("tpslMode", order.optString("tpslMode").ifBlank { "full" }).put("posSide", side)
+            .put("marginMode", position.marginMode).put("takeProfit", target)
+            .put("clientOid", "etitp" + java.util.UUID.randomUUID().toString().replace("-", "").take(20))
+        order.optString("qty").takeIf { body.getString("tpslMode") == "partial" && it.isNotBlank() }?.let { body.put("qty", it) }
+        order.optString("tpTriggerBy").takeIf { it.isNotBlank() }?.let { body.put("tpTriggerBy", it) }
+        order.optString("tpOrderType").takeIf { it == "market" }?.let { body.put("tpOrderType", it) }
+        return try {
+            signed("POST", "/api/v3/trade/place-strategy-order", body = body)
+            "; take profit at $target kept"
+        } catch (e: BitgetDirectException) {
+            "; take profit at $target NOT restored: ${e.message}"
+        }
     }
 
     /** Cancels every stop that sits on the losing side of the profit floor. Profit stops and take profits stay. */
@@ -118,7 +137,8 @@ class ProfitGuard(
                             .put("orderIdList", JSONArray().put(JSONObject().put("orderId", o.getString("orderId"))))
                     )
                 }
-                "Stop loss removed on $symbol"
+                // A combined order carries the take profit too: put that part back.
+                "Stop loss removed on $symbol" + if (uta) restoreTakeProfit(o, p) else ""
             } catch (e: BitgetDirectException) {
                 "Stop loss NOT removed on $symbol: ${e.message}"
             }

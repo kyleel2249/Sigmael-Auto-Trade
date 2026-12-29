@@ -9,6 +9,13 @@ export function lossRefusal(symbol: string, entry: number, mark: number, side: S
 import { getPositions } from "../bitget/api.ts";
 import { tpslConfig, tpslFloor, type Side } from "../trade-desk/tpsl.ts";
 
+/** The price a futures position closes at or beyond: breakeven, charges, minimum profit and accrued funding. */
+export function closeFloor(position: any, side: Side, env: any = {}): number | null {
+  const entry = Number(position.openPriceAvg), size = Number(position.total ?? position.size);
+  if (!(entry > 0) || !(size > 0)) return null;
+  return tpslFloor(entry, side, tpslConfig(env)) + ((side === "long" ? 1 : -1) * Math.abs(Number(position.totalFundingFee ?? position.totalFee) || 0)) / size;
+}
+
 export type ProfitClose = { ok: true; price: string } | { ok: false; message: string };
 const rows = (v: any): any[] => (Array.isArray(v) ? v : Array.isArray(v?.list) ? v.list : []);
 
@@ -22,8 +29,7 @@ export async function profitClose(env: any, order: { symbol: string; market: str
     const side: Side = String(p.holdSide ?? p.posSide).toLowerCase() === "short" ? "short" : "long";
     const d = side === "long" ? 1 : -1, entry = Number(p.openPriceAvg), size = Number(p.total ?? p.size), mark = Number(p.markPrice);
     if (!(entry > 0) || !(size > 0) || !(mark > 0)) return { ok: false, message: "Position data incomplete; not closed." };
-    const funding = Math.abs(Number(p.totalFundingFee ?? p.totalFee) || 0);
-    const floor = tpslFloor(entry, side, tpslConfig(env)) + (d * funding) / size;
+    const floor = closeFloor(p, side, env)!;
     const res = await (deps.fetchImpl ?? fetch)("https://api.bitget.com/api/v2/mix/market/contracts?productType=" + order.market + "&symbol=" + order.symbol, { signal: AbortSignal.timeout(8000) });
     const contract = ((await res.json()) as any)?.data?.[0];
     if (!contract) return { ok: false, message: "Contract rules unavailable; not closed." };

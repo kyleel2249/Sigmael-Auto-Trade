@@ -94,6 +94,12 @@ export async function demoState(env: DemoEnv, priceOf?: PriceOf) {
   };
 }
 
+/** The market price beyond which closing a Demo position nets a profit after both fees and slippage. */
+export function demoCloseFloor(p: { direction: "long" | "short"; entryPrice: number; entryFee: number; quantity: number }) {
+  const d = p.direction === "long" ? 1 : -1;
+  return (p.entryPrice + (d * p.entryFee) / p.quantity) / ((1 - (d * SLIPPAGE_BPS) / 10_000) * (1 - d * FEE_RATE));
+}
+
 /** Closes all or part of a simulated position at `price`, only for a net profit. Returns null when nothing is held. */
 async function settle(kv: KV, symbol: string, price: number, reason: string, now: number, quantity?: number, oid?: string) {
   const p = await readPosition(kv, symbol);

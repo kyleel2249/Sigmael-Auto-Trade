@@ -152,4 +152,40 @@ class BitgetDirectTest {
         client.cancel(order.symbol, order.orderId)
         assertEquals("7", JSONObject(bodies.single()).getString("orderId"))
     }
+
+    private fun unified(funding: String, mark: String, stops: String, calls: MutableList<Pair<String, String?>>) = BitgetTransport { _, url, _, body ->
+        val path = url.removePrefix("https://api.bitget.com")
+        calls += path to body
+        val data = when {
+            "public/time" in path -> """{"serverTime":"5000"}"""
+            "market/contracts" in path -> """[{"volumePlace":"2","sizeMultiplier":"0.01","minTradeNum":"0.01","minTradeUSDT":"5","pricePlace":"2","priceEndStep":"1","minLever":"1","maxLever":"100"}]"""
+            "current-position" in path -> """{"list":[{"symbol":"XAUUSDT","posSide":"long","total":"2","avgPrice":"2000","markPrice":"$mark","holdMode":"hedge_mode","totalFundingFee":"$funding"}]}"""
+            "unfilled-strategy-orders" in path -> """{"list":$stops}"""
+            else -> "{}"
+        }
+        HttpReply(200, """{"code":"00000","data":$data}""")
+    }
+
+    @Test fun `accrued funding raises the close floor and delays the trailing stop`() {
+        val calls = mutableListOf<Pair<String, String?>>()
+        // Without funding the stop arms at about 2019.1; 20 USDT over 2 units moves that about 10 higher.
+        val client = BitgetDirect(keys, unified("-20", "2022", "[]", calls)) { 1000 }
+        val position = client.positions().single()
+        assertEquals(20.0, position.funding, 1e-9)
+        assertEquals(Tpsl.floor(2000.0, true) + 10.0, position.closeFloor!!, 1e-9)
+        assertTrue(client.enforceTpsl().isEmpty())
+        assertFalse(calls.any { "place-strategy-order" in it.first })
+        assertEquals(1, BitgetDirect(keys, unified("0", "2022", "[]", mutableListOf())) { 1000 }.enforceTpsl().size)
+    }
+
+    @Test fun `removing a stop loss keeps the take profit that shared its order`() {
+        val calls = mutableListOf<Pair<String, String?>>()
+        val combined = """[{"symbol":"XAUUSDT","posSide":"long","orderId":"7","stopLoss":"1900","takeProfit":"2100","tpslMode":"full"}]"""
+        val transport = unified("0", "2001", combined, calls)
+        val notes = ProfitGuard(keys, BitgetDirect(keys, transport) { 1000 }, transport).removeStopLosses()
+        assertEquals(listOf("Stop loss removed on XAUUSDT; take profit at 2100 kept"), notes)
+        val replaced = JSONObject(calls.last { "place-strategy-order" in it.first }.second!!)
+        assertEquals("2100", replaced.getString("takeProfit"))
+        assertFalse(replaced.has("stopLoss"))
+    }
 }
