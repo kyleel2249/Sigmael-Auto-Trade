@@ -12,6 +12,11 @@ import { isUta } from "../bitget/uta.ts";
 import { oandaConfigured, oandaOpenTrades, setOandaTradeOrders } from "../oanda.ts";
 import { beyondFloor, tpslActivation, tpslConfig, tpslFloor, type Side, type TpslConfig } from "./tpsl.ts";
 
+/** Entry moved against the trade by accrued funding, so the trailing floor covers it. */
+const chargedEntry = (p: any) => {
+  const entry = Number(p.openPriceAvg) || 0, size = Number(p.total) || 0, funding = Math.abs(Number(p.totalFundingFee ?? p.totalFee) || 0);
+  return entry > 0 && size > 0 ? entry + (String(p.holdSide).toLowerCase() === "short" ? -1 : 1) * (funding / size) : entry;
+};
 const PRODUCTS = [["usdt-futures", "USDT-FUTURES"], ["usdc-futures", "USDC-FUTURES"], ["coin-futures", "COIN-FUTURES"]] as const;
 const STOP_LOSS_PLANS = ["loss_plan", "pos_loss"];
 const rows = (v: any): any[] => (Array.isArray(v) ? v : Array.isArray(v?.entrustedList) ? v.entrustedList : Array.isArray(v?.list) ? v.list : []);
@@ -46,7 +51,7 @@ async function bitgetSweep(env: any, c: TpslConfig, deps: { fetchImpl?: typeof f
     if (isUta(env)) { await utaProtect(env, productType, held, plans, c, deps, out); continue; }
     for (const p of held) {
       const symbol = String(p.symbol), side: Side = String(p.holdSide).toLowerCase() === "short" ? "short" : "long";
-      const entry = n(p.openPriceAvg), mark = n(p.markPrice), size = n(p.total), hedge = p.posMode === "hedge_mode";
+      const entry = chargedEntry(p), mark = n(p.markPrice), size = n(p.total), hedge = p.posMode === "hedge_mode";
       if (!(entry > 0) || !(mark > 0)) continue;
       const mine = plans.filter((o) => o.symbol === symbol && (!o.posSide || o.posSide === "net" || o.posSide === side));
       const trailing = mine.filter((o) => o.planType === "moving_plan");
@@ -90,7 +95,7 @@ async function utaProtect(env: any, productType: string, held: any[], plans: any
   const now = (deps.now ?? Date.now)(), http = deps.fetchImpl ?? fetch, killed = env.ETI_KILL_SWITCH === "true";
   for (const p of held) {
     const symbol = String(p.symbol), side: Side = String(p.holdSide).toLowerCase() === "short" ? "short" : "long", d = side === "long" ? 1 : -1;
-    const entry = n(p.openPriceAvg), mark = n(p.markPrice);
+    const entry = chargedEntry(p), mark = n(p.markPrice);
     if (!(entry > 0) || !(mark > 0)) continue;
     const stops = plans.filter((o) => o.symbol === symbol && o.planType === "moving_plan" && (!o.posSide || o.posSide === side));
     const profit = stops.find((o) => beyondFloor(n(o.stopLoss), entry, side, c));

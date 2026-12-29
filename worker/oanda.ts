@@ -1,3 +1,4 @@
+import { lossRefusal } from "./profit/close-guard.ts";
 import { serverExecutionOff, SERVER_EXECUTION_OFF_MESSAGE } from "./server-execution.ts";
 import { beyondFloor, tpslConfig } from "./trade-desk/tpsl.ts";
 import { unresolvedUnknown, unknownMessage } from "./trade-desk/unknown.ts";
@@ -150,6 +151,12 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
    const closingLong=side==="sell",held=closingLong?longUnits:Math.abs(shortUnits);
    if(!(held>0))return respond({ok:false,error:"no_matching_oanda_position_to_close",broker_contacted:false},409);
    if(units>held)return respond({ok:false,error:"oanda_close_quantity_exceeds_position",heldUnits:held,broker_contacted:false},400);
+   // Profit-only closing: every open trade this order could reduce must be in net profit.
+   const open=await oandaOpenTrades(env,deps);
+   for(const t of open.trades.filter((x:any)=>x.instrument===instrument&&(Number(x.currentUnits)>0)===closingLong)){
+    const refusal=lossRefusal(instrument,Number(t.price),open.prices[instrument]??0,closingLong?"long":"short",env);
+    if(refusal)return respond({ok:false,error:"close_not_in_net_profit",message:refusal,broker_contacted:false},409);
+   }
   }
  }catch(e){return respond({ok:false,error:"oanda_open_exposure_check_failed",message:e instanceof Error?e.message:"open exposure check failed",broker_contacted:false},503);}
  const closing=body?.tradeSide==="close";

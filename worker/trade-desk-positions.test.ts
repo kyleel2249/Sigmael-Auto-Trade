@@ -69,7 +69,7 @@ test("UTA partial close sells part of the long through /api/v3", async () => {
   const uta = (async (input: any, init?: any) => {
     const u = new URL(String(input.url ?? input)), ok = (data: unknown) => new Response(JSON.stringify({ code: "00000", data }));
     if (init?.method === "POST") { posted.push({ path: u.pathname, body: JSON.parse(init.body) }); return ok({ orderId: "1" }); }
-    if (u.pathname === "/api/v3/position/current-position") return ok({ list: [{ symbol: "BTCUSDT", posSide: "long", total: "0.5", holdMode: "hedge_mode", marginMode: "isolated" }] });
+    if (u.pathname === "/api/v3/position/current-position") return ok({ list: [{ symbol: "BTCUSDT", posSide: "long", total: "0.5", avgPrice: "100", markPrice: "110", holdMode: "hedge_mode", marginMode: "isolated" }] });
     if (u.pathname === "/api/v3/account/settings") return ok({ holdMode: "hedge_mode" });
     if (u.pathname.endsWith("/market/contracts")) return ok([{ volumePlace: "3", minTradeNum: "0.001" }]);
     return ok([]);
@@ -80,6 +80,23 @@ test("UTA partial close sells part of the long through /api/v3", async () => {
   });
   assert.equal(posted[0].path, "/api/v3/trade/place-order");
   assert.deepEqual([posted[0].body.side, posted[0].body.posSide, posted[0].body.qty], ["sell", "long", "0.125"]);
+  assert.deepEqual([posted[0].body.orderType, posted[0].body.timeInForce], ["limit", "ioc"]);
+});
+
+test("a full close that would lose is refused and nothing is sent", async () => {
+  let posts = 0;
+  const bitget = (async (input: any, init?: any) => {
+    const u = new URL(String(input.url ?? input)), ok = (data: unknown) => new Response(JSON.stringify({ code: "00000", data }));
+    if (init?.method === "POST") { posts++; return ok({ orderId: "1" }); }
+    if (u.pathname === "/api/v3/position/current-position") return ok({ list: [{ symbol: "BTCUSDT", posSide: "long", total: "0.5", avgPrice: "100", markPrice: "90", holdMode: "hedge_mode", marginMode: "isolated" }] });
+    if (u.pathname.endsWith("/market/contracts")) return ok([{ pricePlace: "2", priceEndStep: "1" }]);
+    return ok([]);
+  }) as typeof fetch;
+  await withFetch(bitget, async () => {
+    const r = await call({ ...env(), BITGET_ACCOUNT_MODE: "uta", ETI_SERVER_EXECUTION: "true" }, { action: "close", symbol: "BTCUSDT", holdSide: "long" });
+    assert.equal(r.status, 409);
+  });
+  assert.equal(posts, 0);
 });
 
 test("partial close needs the API token and a part, not the whole", async () => {

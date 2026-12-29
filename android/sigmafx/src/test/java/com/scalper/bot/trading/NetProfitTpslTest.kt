@@ -1,5 +1,6 @@
 package com.scalper.bot.trading
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -65,5 +66,13 @@ class NetProfitTpslTest {
         )!!.restoredPositions().single()
         assertEquals(1.254, back.profitStopPrice!!, 1e-9)
         assertEquals(1.255, back.wantedStopPrice!!, 1e-9)
+    }
+
+    @Test fun aMarketCloseNeedsNetProfitAfterFunding() {
+        assertTrue(NetProfitTpsl.closesInProfit("LONG", 100.0, 1.0, 0.0, 101.0))
+        assertTrue(NetProfitTpsl.closesInProfit("SHORT", 100.0, 1.0, 0.0, 99.0))
+        assertFalse(NetProfitTpsl.closesInProfit("LONG", 100.0, 1.0, 0.0, 100.1))
+        assertFalse(NetProfitTpsl.closesInProfit("LONG", 100.0, 1.0, 2.0, 101.0))
+        assertFalse(NetProfitTpsl.closesInProfit("LONG", 100.0, 1.0, 0.0, null))
     }
 }

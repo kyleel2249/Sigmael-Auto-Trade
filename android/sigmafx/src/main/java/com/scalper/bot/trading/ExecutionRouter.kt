@@ -763,6 +763,10 @@ object ExecutionRouter {
         entry: LedgerEntry, position: ExchangePosition, why: String, isDirect: Boolean, creds: VenueCredentials?, token: String?, retried: Boolean
     ): Pair<DirectStatus, String> {
         if (entry.exchange != "bitget") return DirectStatus.NOT_SENT to "only Bitget positions can be closed"
+        val mark = MarketRepository.lastPrice(entry.symbol, entry.exchange)
+        if (!NetProfitTpsl.closesInProfit(entry.side, position.entryPrice, position.size, position.fundingPaid, mark)) {
+            return DirectStatus.NOT_SENT to "not in net profit after fees and charges"
+        }
         val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol)
             ?: return DirectStatus.NOT_SENT to "instrument rules unavailable"
         val size = OrderMath.format(position.size, instrument.qtyStep)
@@ -908,6 +912,7 @@ object ExecutionRouter {
         val mark = MarketRepository.lastPrice(entry.symbol, entry.exchange) ?: return false
         val movePct = (if (entry.side == "SHORT") -1.0 else 1.0) * (mark / position.entryPrice - 1.0) * 100.0
         val level = TakeProfitLadder.due(movePct, entry.tpPercent, levels, entry.tpLevel) ?: return false
+        if (!NetProfitTpsl.closesInProfit(entry.side, position.entryPrice, position.size, position.fundingPaid, mark)) return false
         val qty = TakeProfitLadder.quantity(entry.initialSize ?: position.size, position.size, levels, instrument.qtyStep, instrument.minQty) ?: return false
         val size = OrderMath.format(qty, instrument.qtyStep)
         val clientOid = "p$level-" + entry.clientOrderId.take(36)

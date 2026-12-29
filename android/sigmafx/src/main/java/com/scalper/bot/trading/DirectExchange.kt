@@ -52,7 +52,9 @@ data class ExchangePosition(
     val symbol: String, val side: String, val size: Double, val entryPrice: Double,
     val stopLoss: Double?, val takeProfit: Double?, val notionalUsd: Double,
     /** Bitget's own liquidation price for the position, when it reports one. */
-    val liquidationPrice: Double? = null
+    val liquidationPrice: Double? = null,
+    /** Funding accrued on the position, treated as a cost whatever its sign. */
+    val fundingPaid: Double = 0.0
 ) {
     /** Protected only when the exchange itself reports a stop-loss on the position. A take-profit alone is not protection. */
     val isProtected: Boolean get() = stopLoss != null
@@ -121,7 +123,8 @@ object ExchangePositions {
             val symbol = p.optString("symbol").takeIf { it.isNotEmpty() } ?: continue
             val entry = pos(p.optString("openPriceAvg")) ?: 0.0
             val mark = pos(p.optString("markPrice")) ?: entry
-            out += ExchangePosition(symbol, side, size, entry, pos(p.optString("stopLoss")), pos(p.optString("takeProfit")), size * mark, pos(p.optString("liquidationPrice")))
+            out += ExchangePosition(symbol, side, size, entry, pos(p.optString("stopLoss")), pos(p.optString("takeProfit")), size * mark, pos(p.optString("liquidationPrice")),
+                fundingPaid = kotlin.math.abs(p.optString("totalFee").toDoubleOrNull() ?: 0.0))
         }
         return out
     }

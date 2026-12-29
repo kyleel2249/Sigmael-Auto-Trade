@@ -1,3 +1,10 @@
+/** Why closing at `mark` would not leave a net profit, or null when it would. For venues closed at market. */
+export function lossRefusal(symbol: string, entry: number, mark: number, side: Side, env: any = {}): string | null {
+  if (!(entry > 0) || !(mark > 0)) return `${symbol} could not be priced, so it was not closed.`;
+  const floor = tpslFloor(entry, side, tpslConfig(env));
+  return (mark - floor) * (side === "long" ? 1 : -1) >= 0 ? null : `${symbol} held: not yet in net profit. Closes at ${+floor.toPrecision(8)} or better.`;
+}
+
 /** A futures close is sent only as a limit IOC at breakeven plus charges, funding and minimum profit, or better. */
 import { getPositions } from "../bitget/api.ts";
 import { tpslConfig, tpslFloor, type Side } from "../trade-desk/tpsl.ts";
