@@ -8,7 +8,7 @@ const creds = { BITGET_API_KEY: "k", BITGET_API_SECRET: "s", BITGET_API_PASSPHRA
 
 test("server execution is off by default; when restored, the live flag can still close it", () => {
   assert.deepEqual(liveBlockers(withDefaultVars({ ...creds })), ["server execution is off (live trades run from the Android app)"]);
-  const server = { ...creds, ETI_SERVER_EXECUTION: "true" };
+  const server = { ...creds, ETI_SERVER_EXECUTION: "true", ETI_PHONE_ONLY: "false" };
   assert.deepEqual(liveBlockers(withDefaultVars(server)), []);
   assert.equal(liveBlockers(withDefaultVars({ ...server, ETI_BITGET_LIVE_ENABLED: "false" })).length, 1);
 });

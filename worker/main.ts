@@ -28,6 +28,7 @@ import { scheduleAgentAutopilot } from "./agents/autopilot.ts";
 import { withFutures } from "./agents/futures-route.ts";
 import { withCommand } from "./command/route.ts";
 import { scheduledAutopilotEnv } from "./trade-desk/control.ts";
+import { phoneOnly } from "./phone/only.ts";
 import { withPrecision } from "./precision/route.ts";
 import { withGainz } from "./gainz/route.ts";
 
@@ -149,14 +150,14 @@ export default {
           }
 
     // Run the six portfolio-bound agents on the one-minute and fifteen-minute schedules.
-    if (agentSchedule(env) === "auto") scheduleAgentAutopilot(event.cron, await scheduledAutopilotEnv(env), app, ctx);
+    if (agentSchedule(env) === "auto" && !phoneOnly(env)) scheduleAgentAutopilot(event.cron, await scheduledAutopilotEnv(env), app, ctx);
     if (event.cron === MONITOR_CRON) {
       if (env.ETI_EXECUTION_LOG) ctx.waitUntil(env.ETI_EXECUTION_LOG.put(MONITOR_HEARTBEAT, JSON.stringify({ at: new Date().toISOString() }), { expirationTtl: 86400 }).catch(() => undefined));
-      ctx.waitUntil(runFuturesMonitor(env).catch(() => undefined));
+      if (!phoneOnly(env)) ctx.waitUntil(runFuturesMonitor(env).catch(() => undefined));
       ctx.waitUntil(runJournalCycle(env).then(() => undefined, () => undefined)); // journal backfill (throttled inside) and prediction evaluation
       ctx.waitUntil(runProfitCycle(env as any).then(() => undefined, e => console.error("profit cycle failed", e instanceof Error ? e.message : e))); // recognise confirmed simulated results and allocate (throttled inside)
-      ctx.waitUntil(runPortfolioCycle(env).then(() => undefined, e => console.error("portfolio cycle failed", e instanceof Error ? e.message : e))); // match resting paper orders and exits on every closed 1m bar; sync testnet fills
-      ctx.waitUntil(runPerpCycle(env).then(() => undefined, e => console.error("futures cycle failed", e instanceof Error ? e.message : e))); // match resting futures paper orders and liquidations; sync futures testnet fills
+      if (!phoneOnly(env)) ctx.waitUntil(runPortfolioCycle(env).then(() => undefined, e => console.error("portfolio cycle failed", e instanceof Error ? e.message : e))); // match resting paper orders and exits on every closed 1m bar; sync testnet fills
+      if (!phoneOnly(env)) ctx.waitUntil(runPerpCycle(env).then(() => undefined, e => console.error("futures cycle failed", e instanceof Error ? e.message : e))); // match resting futures paper orders and liquidations; sync futures testnet fills
       return;
     }
     ctx.waitUntil(runProviderProbe(env).then(() => undefined, () => undefined)); // refresh provider status and data freshness

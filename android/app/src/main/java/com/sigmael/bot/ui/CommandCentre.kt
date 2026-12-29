@@ -1,5 +1,6 @@
 package com.sigmael.bot.ui
 
+import com.sigmael.bot.data.APP_USER_AGENT
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.os.Build
@@ -41,6 +42,7 @@ fun CommandCentre(
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.userAgentString = settings.userAgentString + " " + APP_USER_AGENT
                 // Without a chrome client, window.confirm() returns false and Close/Stop would do nothing.
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {

@@ -301,7 +301,8 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
             agents = next
             agentError = null
             phoneAgents = phone.agentsOn
-            AgentService.set(app, next.enabled || phone.needsService)
+            val demoOpen = try { api.tick() } catch (e: CancellationException) { throw e } catch (e: Exception) { if (next.enabled) 0 else return }
+            AgentService.set(app, next.enabled || phone.needsService || demoOpen > 0)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

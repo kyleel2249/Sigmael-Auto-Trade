@@ -43,7 +43,11 @@ class AgentService : Service() {
         if (poll?.isActive != true) poll = scope.launch {
             val api = TradeApiClient()
             val phone = PhoneDirect(applicationContext)
+            var demoOpen = 0
             while (isActive) {
+                // Demo exits and resting fills run only when this phone asks. A failed check keeps the last count.
+                demoOpen = try { api.tick() } catch (e: CancellationException) { throw e } catch (e: Exception) { demoOpen }
+                if (demoOpen > 0) holdAwake()
                 runCatching { TradeAlerts.check(applicationContext) }
                 val phoneNote = if (phone.needsService) { holdAwake(); phoneCycle(phone, api) } else null
                 phoneNote?.let { manager.notify(ID, notification(it)) }
@@ -55,6 +59,11 @@ class AgentService : Service() {
                     val status = api.agentStatus()
                     if (!status.enabled && phoneNote != null) {
                         delay(65_000) // only guarding this phone's own trades
+                        continue
+                    }
+                    if (!status.enabled && demoOpen > 0) {
+                        manager.notify(ID, notification("Watching $demoOpen Demo position(s) and order(s)"))
+                        delay(65_000)
                         continue
                     }
                     if (!status.enabled) {

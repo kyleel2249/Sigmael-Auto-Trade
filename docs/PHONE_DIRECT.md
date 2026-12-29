@@ -20,7 +20,8 @@ All live trades are sent by the Android app on the phone's own connection. Cloud
 ## Limits
 - Agents and new trailing stops need the phone on, online and the foreground service running. Android may stop it; turn off battery optimisation for the app. After a reboot, open the app.
 - A losing position has no stop loss, and the app will not close it. **Stop agents and close profits** closes only positions in net profit; to cut a loss, close the position in Bitget.
-- Demo mode still runs on the server.
+- Demo positions are recorded on the server but change only when the app asks (`ETI_PHONE_ONLY`). Demo take-profit and trailing exits and resting orders are checked while the app's auto-trade service runs (about once a minute), not while the phone is off.
+- Browsers can view but not trade. Turning the agents off works from anywhere.
 
 - On a Unified Trading Account the app uses `/api/v3` (`BitgetDirect`, `uta = true` by default).
 

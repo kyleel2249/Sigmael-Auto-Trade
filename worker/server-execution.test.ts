@@ -11,7 +11,7 @@ const noNetwork = { fetchImpl: (async () => { throw new Error("must not reach th
 
 test("the deployed default is off, and a dashboard variable turns it back on", () => {
   assert.equal(serverExecutionOff(withDefaultVars({})), true);
-  assert.equal(serverExecutionOff(withDefaultVars({ ETI_SERVER_EXECUTION: "true" })), false);
+  assert.equal(serverExecutionOff(withDefaultVars({ ETI_SERVER_EXECUTION: "true", ETI_PHONE_ONLY: "false" })), false);
   assert.equal(serverExecutionOff(withDefaultVars({ ETI_SERVER_EXECUTION: "" })), true);
   assert.ok(liveBlockers(withDefaultVars({})).some((b) => b.startsWith("server execution is off")));
 });

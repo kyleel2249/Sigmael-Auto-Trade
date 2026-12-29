@@ -32,6 +32,9 @@ data class LeverageRange(val min: Int, val max: Int)
  * Demo orders and server agent control. Live orders never go through the Worker: see [PhoneDirect].
  * No sign-in or token is needed; the paper session cookie lives in memory only.
  */
+/** Identifies this app to the server, which refuses orders from anything else. */
+const val APP_USER_AGENT = "SigmaelApp/1"
+
 class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     private val base = baseUrl.trimEnd('/')
     private val origin = URL(base).let { it.protocol + "://" + it.authority }
@@ -62,6 +65,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Cache-Control", "no-cache")
             connection.setRequestProperty("Origin", origin)
+            connection.setRequestProperty("User-Agent", APP_USER_AGENT) // the server takes orders only from this app
             cookie?.let { connection.setRequestProperty("Cookie", it) }
             if (body != null) {
                 connection.doOutput = true
@@ -242,6 +246,13 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             if (!reply.ok) throw TradeException(reply.error())
             "Bitget Demo accepted order (ID " + reply.json.optString("brokerOrderId", "unknown") + "). Confirm fill in Bitget Demo history."
         }
+
+    /** Has the server run Demo exits and resting fills. Returns how many Demo positions and orders are still open. */
+    suspend fun tick(): Int = io("Demo check failed: network unavailable.") {
+        val reply = request("/api/phone/tick", JSONObject())
+        if (!reply.ok) throw TradeException(reply.error())
+        reply.json.optInt("open")
+    }
 
     /** The agents' decisions for phone-direct trading. Never places an order. */
     fun phonePlan(body: JSONObject): JSONObject {

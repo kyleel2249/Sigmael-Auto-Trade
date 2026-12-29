@@ -1,4 +1,6 @@
 import { phonePlan } from "./phone/plan.ts";
+import { phoneOnly } from "./phone/only.ts";
+import { demoVenueWrites, phoneTick } from "./phone/tick.ts";
 import { serverExecutionOff } from "./server-execution.ts";
 import { handleDemo, marketPrice, sweepDemoPositions } from "./demo-simulator.ts";
 import { agentSchedule } from "./agents/schedule.ts";
@@ -108,6 +110,7 @@ export default {
     const testing = await handleTesting(request, full(env));
     if (testing) return testing;
     if (path.startsWith("/api/demo/")) return handleDemo(request, full(env));
+    if (path === "/api/phone/tick") return phoneTick(request, full(env));
     if (path === "/api/agents/phone-plan") return phonePlan(request, full(env), env, (r, scoped) => main.fetch(r, scoped));
     if (path === "/api/trade-desk/notifications") return tradeNotifications(request, full(env));
     if (path === "/notifications.js") return asset(NOTIFY_JS, "application/javascript");
@@ -150,9 +153,9 @@ export default {
     if (!style || !kv) return main.scheduled(event, env, ctx);
     if (event.cron === "* * * * *") ctx.waitUntil(collectAlerts(full(env)));
     // TPSL only: every live position gets its trailing profit stop, and stop-loss orders are removed.
-    if (event.cron === "* * * * *") ctx.waitUntil(enforceLiveTpsl(full(env)).catch(() => undefined));
-    // Simulated stop and take-profit exits. Nothing here can reach an exchange.
-    if (event.cron === "* * * * *") ctx.waitUntil(sweepDemoPositions(full(env), marketPrice(full(env))).catch((e) => console.error("demo", e instanceof Error ? e.message : e)));
+    if (event.cron === "* * * * *" && !(phoneOnly(full(env)) && demoVenueWrites(full(env)))) ctx.waitUntil(enforceLiveTpsl(full(env)).catch(() => undefined));
+    // Simulated stop and take-profit exits. With phone-only execution the app drives these (/api/phone/tick).
+    if (event.cron === "* * * * *" && !phoneOnly(full(env))) ctx.waitUntil(sweepDemoPositions(full(env), marketPrice(full(env))).catch((e) => console.error("demo", e instanceof Error ? e.message : e)));
     if (event.cron === "* * * * *") ctx.waitUntil(sessionsTick(full(env)).catch((e) => console.error("session", e instanceof Error ? e.message : e)));
     const off = { ...env, ETI_AGENT_AUTOPILOT_ENABLED: "false" };
     let control = null;

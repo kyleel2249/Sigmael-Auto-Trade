@@ -1,4 +1,5 @@
 /** Outermost Worker layer: routes signed Bitget traffic through the gateway and reports whether the connection works. */
+import { refuseOutsideApp } from "./phone/only.ts";
 import entry from "./entry.ts";
 import { spotCandles } from "./analysis/spot.ts";
 import { verifyBitgetConnectivity, bitgetCreds } from "./bitget/api.ts";
@@ -46,6 +47,8 @@ export default {
       try { return Response.json(await spotCandles(withDefaultVars(env)), { headers: { "cache-control": "no-store" } }); }
       catch (error) { return Response.json({ error: (error as Error).message }, { status: 503 }); }
     }
+    const refused = await refuseOutsideApp(request, withDefaultVars(env));
+    if (refused) return refused;
     const response = await entry.fetch(request, env);
     // The trade page and the phone both list liveBlockers, so a broken connection shows on each.
     if (path !== "/api/autotrade" || request.method !== "GET" || !response.ok) return response;
