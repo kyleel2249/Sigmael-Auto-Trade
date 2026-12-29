@@ -85,7 +85,7 @@ export const EXECUTION_PRECONDITIONS = ["kill_switch", "account_state", "data_fr
 /**
  * Independent of every analyst opinion: it sees only the proposal, raw market data, account state,
  * security severity and event hazards. By default it only sizes the position and records warnings; only the
- * EXECUTION_PRECONDITIONS can stop an order. ETI_RISK_MANAGER_MODE=enforce makes every limit binding.
+ * EXECUTION_PRECONDITIONS can stop an order. The deployed Worker always runs it in advisory mode.
  */
 export function riskManager(i: RiskInput): RiskDecision {
   const p: RiskParams = { ...DEFAULT_RISK_PARAMS, ...(i.params ?? {}) }, checks: RiskCheck[] = [];

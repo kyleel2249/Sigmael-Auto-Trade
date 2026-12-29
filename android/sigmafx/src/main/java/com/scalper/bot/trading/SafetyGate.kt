@@ -53,12 +53,8 @@ object SafetyGate {
     /** Restores a latched suspension after a restart. */
     fun restore() {
         TradingSettings.latchedReason?.let { reason ->
-            if (reason.startsWith("Order failures:")) {
-                _suspension.value = SuspensionState(SuspendKind.LATCHED, reason, System.currentTimeMillis())
-            } else {
-                // Discard legacy policy latches (loss limits, stop/protection requirements and strategy vetoes).
-                TradingSettings.latchedReason = null
-            }
+            // Discard legacy policy latches (order failures, loss limits, protection requirements and strategy vetoes).
+            TradingSettings.latchedReason = null
         }
     }
 
@@ -101,7 +97,8 @@ object SafetyGate {
             val rAge = c.reconcileAgeMs
             checks += SafetyCheck("Position sync", !c.hasLivePositions || (rAge != null && rAge <= 90_000L), true, false,
                 "open positions have not been reconciled with the exchange recently")
-            checks += SafetyCheck("Order failures", c.consecutiveOrderFailures < MAX_ORDER_FAILURES, true, true,
+            // Reported only: earlier failures never block the next order.
+            checks += SafetyCheck("Order failures", true, false, false,
                 "${c.consecutiveOrderFailures} consecutive order failures")
         }
         val realized = dailyRealized(c.mode)
