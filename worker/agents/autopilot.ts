@@ -35,6 +35,8 @@ export interface AgentAutopilotEnv extends ExecutionEnv {
   ETI_BITGET_DEMO_EGRESS_VERIFIED?: string;
   ETI_AGENT_AUTOPILOT_EXECUTION_MODE?: string;
   ETI_AGENT_AUTOPILOT_LEVERAGE?: string;
+  ETI_AGENT_TRADE_AMOUNT_USD?: string;
+  ETI_AGENT_EQUITY_USD?: string;
   ETI_AGENT_AUTOPILOT_MARGIN_MODE?: string;
 }
 type App = { fetch(request: Request, env: any): Promise<Response> | Response };
@@ -261,6 +263,10 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       const body: Record<string, unknown> = { symbol, interval, strategy: pairStrategy, provider: "bitget", market: "futures" };
       if (phone) { const own = phone.accountFor(symbol); if (own) body.account = own; }
       else if (exchangeMode) body.execution = { broker: demoMode ? "bitget_demo" : "bitget", marketDataProvider: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
+      const ownAmount = Number(env.ETI_AGENT_TRADE_AMOUNT_USD), ownEquity = Number(env.ETI_AGENT_EQUITY_USD);
+      if (ownEquity > 0) body.tradeEquityUsd = ownEquity;
+      // A phone trades at its own Bitget leverage; server orders stay within the 1-20 clamp.
+      if (ownAmount > 0) { body.tradeAmountUsd = ownAmount; body.tradeLeverage = phone ? Math.max(1, Number(env.ETI_AGENT_AUTOPILOT_LEVERAGE) || 1) : envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20); }
       if (account) body.account = {
         equityUsd: account.equityUsd, availableUsd: account.availableUsd,
         positionQuantity: account.positionQuantity, dailyPnlPct: account.dailyPnlPct,

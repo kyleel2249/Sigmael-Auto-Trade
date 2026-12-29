@@ -5,14 +5,17 @@ import { serverExecutionOff } from "../server-execution.ts";
 
 export const CONTROL_KEY = "autotrade:control";
 export type Style = "scalping" | "day_trading";
-export interface Control { enabled: boolean; mode: "demo" | "live"; symbols: string[]; styles: Style[]; leverage: number; marginMode: "isolated" | "crossed"; updatedAt: string }
+export interface Control { enabled: boolean; mode: "demo" | "live"; symbols: string[]; styles: Style[]; leverage: number; marginMode: "isolated" | "crossed"; updatedAt: string; tradeAmountUsd?: number; equityUsd?: number }
 
 export function parseControl(v: any): Control | null {
   if (!v || (v.mode !== "demo" && v.mode !== "live")) return null;
   const symbols = [...TRADING_SYMBOLS];
   const styles: Style[] = ["scalping", "day_trading"];
   const leverage = Math.max(1, Math.floor(Number(v.leverage) || 1));
-  return { enabled: v.enabled === true, mode: v.mode, symbols, styles, leverage, marginMode: v.marginMode === "crossed" ? "crossed" : "isolated", updatedAt: String(v.updatedAt ?? "") };
+  // Owner-chosen amounts. Zero, blank or invalid means automatic sizing.
+  const own = (x: unknown) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : undefined);
+  const tradeAmountUsd = own(v.tradeAmountUsd), equityUsd = own(v.equityUsd);
+  return { ...(tradeAmountUsd ? { tradeAmountUsd } : {}), ...(equityUsd ? { equityUsd } : {}), enabled: v.enabled === true, mode: v.mode, symbols, styles, leverage, marginMode: v.marginMode === "crossed" ? "crossed" : "isolated", updatedAt: String(v.updatedAt ?? "") };
 }
 
 export async function readControl(kv: { get(k: string): Promise<string | null> } | undefined, strict = false): Promise<Control | null> {
@@ -30,6 +33,8 @@ export const overrides = (c: Control): Record<string, string> => ({
   ETI_AGENT_AUTOPILOT_EXECUTION_MODE: c.mode === "live" ? "bitget_live" : "bitget_demo",
   ETI_AGENT_AUTOPILOT_LEVERAGE: String(c.leverage),
   ETI_AGENT_AUTOPILOT_MARGIN_MODE: c.marginMode,
+  ETI_AGENT_TRADE_AMOUNT_USD: String(c.tradeAmountUsd ?? ""),
+  ETI_AGENT_EQUITY_USD: String(c.equityUsd ?? ""),
 });
 
 /** Cron must obey the saved in-app switch. Without an explicit saved selection, scheduled trading is OFF. */

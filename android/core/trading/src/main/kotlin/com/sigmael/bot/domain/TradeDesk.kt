@@ -78,6 +78,17 @@ object TradeRules {
 
     fun positive(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
 
+    /**
+     * Base-asset quantity bought with [amountUsdt] of margin at [leverage], rounded down to 6 decimals so it never
+     * costs more than asked. Null when any input is not positive or the result rounds to nothing.
+     */
+    fun quantityForAmount(amountUsdt: Double?, leverage: Int, price: Double?): Double? {
+        if (amountUsdt == null || price == null || leverage < 1) return null
+        if (!(amountUsdt > 0.0 && amountUsdt.isFinite() && price > 0.0 && price.isFinite())) return null
+        val quantity = kotlin.math.floor(amountUsdt * leverage / price * 1_000_000.0) / 1_000_000.0
+        return quantity.takeIf { it > 0.0 && it.isFinite() }
+    }
+
     /** First reason the ticket must not be sent, or null. */
     fun problem(ticket: OrderTicket, marketPrice: Double? = null): String? {
         if (!isAllowedPortfolioSymbol(ticket.symbol)) return "Only Gold, GBP and EUR portfolios are enabled."

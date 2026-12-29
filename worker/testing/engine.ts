@@ -22,9 +22,12 @@ export function agentById(agentId: string) {
   return a;
 }
 
-export interface ForwardState { agentId: string; startedAt: number; lastProcessed: number; paper: PaperState | null; curve: [number, number][]; drawdownPct: number; peak: number; evaluations: number }
+export interface ForwardState { agentId: string; startedAt: number; lastProcessed: number; paper: PaperState | null; curve: [number, number][]; drawdownPct: number; peak: number; evaluations: number; startEquity?: number }
 
-export const newForward = (agentId: string, now: number): ForwardState => ({ agentId, startedAt: now, lastProcessed: now, paper: null, curve: [], drawdownPct: 0, peak: START_EQUITY, evaluations: 0 });
+/** Any positive amount; anything else falls back to the default. */
+export const startOf = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : START_EQUITY);
+
+export const newForward = (agentId: string, now: number, equity = START_EQUITY): ForwardState => ({ agentId, startedAt: now, lastProcessed: now, paper: null, curve: [], drawdownPct: 0, peak: startOf(equity), evaluations: 0, startEquity: startOf(equity) });
 
 /** How many candles of each timeframe are needed to evaluate every execution bar since `since`, each with a full window. */
 export function candlePlan(agentId: string, since: number, now: number): { tf: Timeframe; count: number }[] {
@@ -44,7 +47,7 @@ function agent(agentId: string) {
 }
 
 export interface TestSummary {
-  mode: "backtest" | "forward"; agentId: string; symbol: string; strategy: string; side: string; timeframe: string; ranAt: number;
+  mode: "backtest" | "forward"; agentId: string; symbol: string; strategy: string; side: string; timeframe: string; ranAt: number; startEquity: number;
   from: number; to: number; evaluations: number; returnPct: number; equity: number; drawdownPct: number; buyAndHoldPct: number;
   closed: number; wins: number; winRatePct: number | null; profitFactor: number | null; netPnl: number; openPnl: number;
   decisions: Record<string, number>;
@@ -69,15 +72,15 @@ function latestSignal(history: History, agentId: string): TestSummary["signal"] 
   return { at: now, decision: r.decision, reason: r.reasons?.[0] ?? "" };
 }
 
-function summarise(mode: TestSummary["mode"], agentId: string, r: ReplayResult, history: History, now: number): TestSummary {
+function summarise(mode: TestSummary["mode"], agentId: string, r: ReplayResult, history: History, now: number, start: number): TestSummary {
   const a = agent(agentId), rows = history[r.execTimeframe]!, price = rows.at(-1)![4];
   const trades = r.trades.map((t) => ({ openedAt: t.openedAt, closedAt: t.closedAt, pnl: t.pnl }));
   const open = r.openPositions.map((p) => ({ openedAt: p.openedAt, entry: p.entry, pnl: p.realizedPnl + (price - p.entry) * p.direction * p.remainingQty }));
   const wins = trades.filter((t) => t.pnl > 0).length, gain = trades.reduce((s, t) => s + Math.max(0, t.pnl), 0), loss = trades.reduce((s, t) => s - Math.min(0, t.pnl), 0);
   const equity = r.curve.at(-1)?.[1] ?? r.state.equity;
   return {
-    mode, agentId, symbol: a.symbol, strategy: a.strategy, side: a.sides.join("/"), timeframe: r.execTimeframe, ranAt: now,
-    from: r.periodStart, to: r.periodEnd, evaluations: r.evaluations, equity, returnPct: (equity / START_EQUITY - 1) * 100,
+    mode, agentId, symbol: a.symbol, strategy: a.strategy, side: a.sides.join("/"), timeframe: r.execTimeframe, ranAt: now, startEquity: start,
+    from: r.periodStart, to: r.periodEnd, evaluations: r.evaluations, equity, returnPct: (equity / start - 1) * 100,
     drawdownPct: r.equityDrawdownPct, buyAndHoldPct: r.buyAndHoldReturnPct, closed: trades.length, wins,
     winRatePct: trades.length ? (wins / trades.length) * 100 : null, profitFactor: loss > 0 ? gain / loss : null,
     decisions: { ...r.decisions, ...r.paperRejections }, netPnl: trades.reduce((s, t) => s + t.pnl, 0), openPnl: open.reduce((s, p) => s + p.pnl, 0), trades, open,
@@ -92,16 +95,16 @@ export const thin = <T>(points: T[], max = 200): T[] => {
   return points.filter((_, i) => i % step === 0 || i === points.length - 1);
 };
 
-const config = (agentId: string, minConfidence: number) => {
+const config = (agentId: string, minConfidence: number, startingEquity: number) => {
   const a = agent(agentId);
-  return { symbol: a.symbol, strategy: a.strategy, minConfidence, stepBars: 1, windowCandles: WINDOW, startingEquity: START_EQUITY, minBars: 101, bootstrapSamples: 200 };
+  return { symbol: a.symbol, strategy: a.strategy, minConfidence, stepBars: 1, windowCandles: WINDOW, startingEquity, minBars: 101, bootstrapSamples: 200 };
 };
 
-export async function backtest(history: History, agentId: string, bars: number, minConfidence: number, now = Date.now(), onProgress?: (d: number, t: number) => void): Promise<TestSummary> {
+export async function backtest(history: History, agentId: string, bars: number, minConfidence: number, now = Date.now(), onProgress?: (d: number, t: number) => void, equity = START_EQUITY): Promise<TestSummary> {
   const tf = EXECUTION_TF[agent(agentId).strategy], have = history[tf]?.length ?? 0;
   if (have < 105) throw new Error(`Not enough history: this market has ${have} ${tf} candles and a backtest needs at least 105.`);
-  const r = await replay(history, { ...config(agentId, minConfidence), warmupBars: Math.max(100, have - bars), onProgress });
-  const out = summarise("backtest", agentId, r, history, now);
+  const r = await replay(history, { ...config(agentId, minConfidence, startOf(equity)), warmupBars: Math.max(100, have - bars), onProgress });
+  const out = summarise("backtest", agentId, r, history, now, startOf(equity));
   if (have - 100 < bars) out.notes.unshift(`Only ${have - 100} test bars were available (asked for ${bars}).`);
   const capped = candlePlan(agentId, periodStart(agentId, bars, now), now).filter((p) => p.count >= MAX_CANDLES).map((p) => p.tf);
   if (capped.length) out.notes.unshift(`Older bars had no ${capped.join(", ")} context (download limit).`);
@@ -110,15 +113,16 @@ export async function backtest(history: History, agentId: string, bars: number, 
 
 /** Processes only the candles that closed since the last update; decisions already recorded are never revised. */
 export async function forwardTest(history: History, state: ForwardState, minConfidence: number, now = Date.now(), onProgress?: (d: number, t: number) => void): Promise<{ state: ForwardState; summary: TestSummary }> {
-  const r = await replay(history, { ...config(state.agentId, minConfidence), forward: { after: state.lastProcessed, state: state.paper }, onProgress });
+  const start = startOf(state.startEquity);
+  const r = await replay(history, { ...config(state.agentId, minConfidence, start), forward: { after: state.lastProcessed, state: state.paper }, onProgress });
   let peak = state.peak, drawdownPct = state.drawdownPct;
   for (const [, eq] of r.curve) { peak = Math.max(peak, eq); drawdownPct = Math.max(drawdownPct, peak > 0 ? ((peak - eq) / peak) * 100 : 0); }
   const next: ForwardState = { ...state, lastProcessed: r.lastProcessed, paper: r.state, curve: thin([...state.curve, ...r.curve], 400), peak, drawdownPct, evaluations: state.evaluations + r.evaluations };
-  const summary = summarise("forward", state.agentId, r, history, now);
+  const summary = summarise("forward", state.agentId, r, history, now, start);
   const exec = history[r.execTimeframe]!, first = exec.find((c) => c[0] + TF_SECONDS[r.execTimeframe] * 1000 > state.startedAt);
   Object.assign(summary, {
     from: state.startedAt, to: Math.max(state.startedAt, r.lastProcessed), evaluations: next.evaluations, drawdownPct,
-    curve: thin(next.curve), equity: next.curve.at(-1)?.[1] ?? START_EQUITY, returnPct: ((next.curve.at(-1)?.[1] ?? START_EQUITY) / START_EQUITY - 1) * 100,
+    curve: thin(next.curve), equity: next.curve.at(-1)?.[1] ?? start, returnPct: ((next.curve.at(-1)?.[1] ?? start) / start - 1) * 100,
     buyAndHoldPct: first ? (exec.at(-1)![4] / first[1] - 1) * 100 : 0,
   });
   summary.notes.unshift(next.evaluations || next.paper?.positions.length ? "Forward test: only candles that closed after you started count." : `Waiting for the first ${r.execTimeframe} candle to close and the next one to fill on.`);

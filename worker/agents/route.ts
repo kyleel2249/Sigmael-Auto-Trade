@@ -203,7 +203,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         if (mode === "live" && !auth.master && !isOperator(auth) && !auth.agent) return reply({ error: "live_requires_operator" }, 403);
         if (mode === "demo" && !auth.master && !auth.agent && !isOperator(auth) && !auth.scopes.has("testnet")) return reply({ error: "demo_requires_exchange_session" }, 403);
         const previous = await readControl(env.ETI_EXECUTION_LOG);
-        const control = parseControl({ ...(previous ?? {}), enabled: action === "stop" ? false : action === "start" ? true : previous?.enabled === true, mode, leverage: body?.leverage, marginMode: body?.marginMode, updatedAt: new Date(clock()).toISOString() })!;
+        const control = parseControl({ ...(previous ?? {}), enabled: action === "stop" ? false : action === "start" ? true : previous?.enabled === true, mode, leverage: body?.leverage, marginMode: body?.marginMode, ...(body?.tradeAmountUsd !== undefined ? { tradeAmountUsd: body.tradeAmountUsd } : {}), ...(body?.equityUsd !== undefined ? { equityUsd: body.equityUsd } : {}), updatedAt: new Date(clock()).toISOString() })!;
         await env.ETI_EXECUTION_LOG.put(CONTROL_KEY, JSON.stringify(control), { expirationTtl: 60 * 60 * 24 * 30 });
         if (action === "stop" || action === "start" || action === "sync") return reply({ ok: true, enabled: control.enabled, mode: control.mode, control, message: action === "stop" ? "Auto-trade stopped. Existing Bitget positions remain open." : action === "start" ? "Auto-trade enabled. The mobile service triggers agent cycles until stopped." : "Agent configuration synchronized." });
         const cycleEnv = { ...env, ...overrides({ ...control, enabled: true }), ETI_BITGET_DEMO_ENABLED: env.ETI_BITGET_DEMO_ENABLED, ETI_BITGET_DEMO_EGRESS_VERIFIED: env.ETI_BITGET_DEMO_EGRESS_VERIFIED };
@@ -465,11 +465,15 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         } catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "bitget_account_unavailable"; }
       }
 
-      const audit = await stored(), maxQty = Number(env.ETI_MAX_ORDER_QUANTITY ?? "100");
+      // The owner's own figures: `tradeEquityUsd` is the capital to size against, `tradeAmountUsd` a fixed margin per trade.
+      const ownEquity = finite(body.tradeEquityUsd), ownAmount = finite(body.tradeAmountUsd);
+      if (account && ownEquity !== undefined && ownEquity > 0) account = { ...account, equityUsd: ownEquity, availableUsd: Math.min(account.availableUsd ?? ownEquity, ownEquity) };
+      const sizeOverride = ownAmount !== undefined && ownAmount > 0 ? { marginUsd: ownAmount, leverage: Math.max(1, finite(body.tradeLeverage) ?? 1) } : undefined;
+      const audit = await stored(), maxQty = sizeOverride && exReq.broker === "bitget_demo" ? NaN : Number(env.ETI_MAX_ORDER_QUANTITY ?? "100");
       const signal = auth?.agent === true ? body.signal as { direction?: unknown; score?: unknown } | undefined : undefined;
       const confirmedSignal = signal && (signal.direction === "BUY" || signal.direction === "SELL") ? { direction: signal.direction as "BUY" | "SELL", score: Math.max(0, Math.min(1, finite(signal.score) ?? 0)) } : undefined;
       const riskMode = env.ETI_RISK_MANAGER_MODE === "enforce" ? "enforce" as const : "advisory" as const;
-      const result = analyze({ confirmedSignal, riskMode, market, supplied: mergeSupplied(pSup, supplied(body)), account, integrity, audit, strategy: portfolioForSymbol(symbol)?.strategy as Strategy | undefined, execution: isExec ? exReq : undefined, maxOrderQuantity: Number.isFinite(maxQty) && maxQty > 0 ? maxQty : undefined, now: clock() });
+      const result = analyze({ sizeOverride, confirmedSignal, riskMode, market, supplied: mergeSupplied(pSup, supplied(body)), account, integrity, audit, strategy: portfolioForSymbol(symbol)?.strategy as Strategy | undefined, execution: isExec ? exReq : undefined, maxOrderQuantity: Number.isFinite(maxQty) && maxQty > 0 ? maxQty : undefined, now: clock() });
 
       if (!isExec) {
         // D1 writes are opt-in and bearer-authenticated to prevent public analysis requests from exhausting storage.

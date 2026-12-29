@@ -43,6 +43,9 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     @Volatile private var paperSessionCreatedAt: Long = 0L
     @Volatile var leverage = 1
     @Volatile var marginMode = "isolated"
+    /** Owner amounts for the server's Demo agents. Null leaves the saved value alone; 0 clears it. */
+    @Volatile var tradeAmountUsd: Double? = null
+    @Volatile var equityUsd: Double? = null
     /** Set when this phone holds its own Bitget keys; returns null while phone-direct is off. */
     @Volatile var direct: (suspend (OrderTicket) -> String?)? = null
 
@@ -247,6 +250,16 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             "Bitget Demo accepted order (ID " + reply.json.optString("brokerOrderId", "unknown") + "). Confirm fill in Bitget Demo history."
         }
 
+    /** Erases the Demo account and restarts it with any positive balance. */
+    suspend fun resetDemo(startingBalance: Double): String = io("Demo reset failed: network unavailable.") {
+        val body = JSONObject().put("confirm", "RESET").put("startingBalance", startingBalance)
+        val reply = request("/api/demo/reset", body, cookie = session())
+        if (!reply.ok) throw TradeException(reply.error())
+        val applied = reply.json.optJSONObject("account")?.optDouble("startingBalance", 0.0) ?: 0.0
+        if (applied != startingBalance) throw TradeException("The server did not apply the new Demo balance.")
+        "Demo account restarted with ${java.math.BigDecimal.valueOf(startingBalance).toPlainString()} USDT."
+    }
+
     /** Has the server run Demo exits and resting fills. Returns how many Demo positions and orders are still open. */
     suspend fun tick(): Int = io("Demo check failed: network unavailable.") {
         val reply = request("/api/phone/tick", JSONObject())
@@ -303,6 +316,10 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         .put("styles", JSONArray(DeskStyle.entries.map { it.wire }))
         .put("leverage", leverage)
         .put("marginMode", marginMode)
+        .also { body ->
+            tradeAmountUsd?.let { body.put("tradeAmountUsd", it) }
+            equityUsd?.let { body.put("equityUsd", it) }
+        }
 
     /** One agent cycle for the styles that are due, using the settings saved at Start. */
     suspend fun runCycle(status: AgentStatus, styles: Collection<DeskStyle>) = io("Agent cycle got no reply.") {

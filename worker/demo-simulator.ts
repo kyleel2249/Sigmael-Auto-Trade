@@ -41,7 +41,7 @@ async function read<T>(kv: KV, key: string, fallback: T): Promise<T> {
   if (!raw) return fallback;
   try { return JSON.parse(raw) as T; } catch { return fallback; }
 }
-const readAccount = (kv: KV) => read<{ closed: DemoTrade[] }>(kv, ACCOUNT_KEY, { closed: [] });
+const readAccount = (kv: KV) => read<{ closed: DemoTrade[]; startingBalance?: number }>(kv, ACCOUNT_KEY, { closed: [] });
 const readPosition = async (kv: KV, symbol: string) => {
   const p = await read<DemoPosition | null>(kv, positionKey(symbol), null);
   // Positions opened by earlier versions carried a stop-loss level; only an armed TPSL level counts.
@@ -80,15 +80,16 @@ export async function demoPositions(env: DemoEnv, priceOf?: PriceOf): Promise<De
 export async function demoState(env: DemoEnv, priceOf?: PriceOf) {
   const kv = env.ETI_EXECUTION_LOG;
   const positions = await demoPositions(env, priceOf);
-  const closed = kv ? (await readAccount(kv)).closed : [];
+  const stored = kv ? await readAccount(kv) : { closed: [] as DemoTrade[], startingBalance: undefined };
+  const closed = stored.closed, start = stored.startingBalance! > 0 ? stored.startingBalance! : DEMO_STARTING_BALANCE;
   const realized = closed.reduce((s, t) => s + t.net, 0);
   const unrealized = positions.reduce((s, p) => s + p.unrealizedPnl, 0);
   const openFees = positions.reduce((s, p) => s + p.entryFee, 0);
   const usedMargin = positions.reduce((s, p) => s + (p.entryPrice * p.quantity) / p.leverage, 0);
-  const balance = DEMO_STARTING_BALANCE + realized - openFees, equity = balance + unrealized;
+  const balance = start + realized - openFees, equity = balance + unrealized;
   return {
     simulated: true as const, currency: "USDT",
-    account: { startingBalance: DEMO_STARTING_BALANCE, balance, equity, available: Math.max(0, equity - usedMargin), usedMargin, realized, unrealized, trades: closed.length,
+    account: { startingBalance: start, balance, equity, available: Math.max(0, equity - usedMargin), usedMargin, realized, unrealized, trades: closed.length,
       winRate: closed.length ? (closed.filter((t) => t.net > 0).length / closed.length) * 100 : null },
     positions, closed, pending: await demoPending(env),
   };
@@ -242,8 +243,11 @@ export async function handleDemo(request: Request, env: any, priceOf: PriceOf = 
     if (body?.confirm !== "RESET") return reply({ error: "confirmation_required", message: "Send confirm: RESET to erase the demo account." }, 400);
     const kv = env.ETI_EXECUTION_LOG as KV | undefined;
     if (!kv) return refused("demo_storage_unavailable", 503);
+    // Any positive starting balance; omitted keeps the current one.
+    const startingBalance = body.startingBalance === undefined ? (await readAccount(kv)).startingBalance ?? DEMO_STARTING_BALANCE : Number(body.startingBalance);
+    if (!(Number.isFinite(startingBalance) && startingBalance > 0)) return reply({ error: "invalid_starting_balance", message: "Enter a starting balance above zero." }, 400);
     for (const symbol of TRADING_SYMBOLS) { await dropPosition(kv, symbol); await dropPending(kv, symbol); }
-    await kv.put(ACCOUNT_KEY, json({ closed: [] }), TTL);
+    await kv.put(ACCOUNT_KEY, json({ closed: [], startingBalance }), TTL);
     return reply({ ok: true, ...(await demoState(env)) });
   }
   const symbol = String(body?.symbol ?? "").toUpperCase();

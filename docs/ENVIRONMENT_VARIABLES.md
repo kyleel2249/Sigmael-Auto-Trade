@@ -47,6 +47,8 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_AGENT_AUTOPILOT_CONFIG` | config | Consolidated JSON configuration for signal confirmation (`confirmation`, `minScore`, strict-mode minimums) and the three-portfolio position cap. The trading universe and pair-to-strategy assignments are fixed in code and cannot be expanded through environment variables. |
 | `ETI_AGENT_AUTOPILOT_EXECUTION_MODE` | config | Defaults to `bitget_demo` when the in-app Demo control is selected. This mode routes to the credential-free internal futures simulator; it does not contact Bitget or require exchange credentials. Live still requires explicit LIVE confirmation and separate credentials/egress/risk gates. |
 | `ETI_AGENT_AUTOPILOT_LEVERAGE` | config | Scheduled futures leverage (default `1`, clamped to 1–20). |
+| `ETI_AGENT_TRADE_AMOUNT_USD` | config | Fixed margin (USDT) per agent trade; replaces risk-based sizing. Set from the app; blank means automatic. |
+| `ETI_AGENT_EQUITY_USD` | config | Capital (USDT) the agents size against instead of the whole account. Set from the app; blank means automatic. |
 | `ETI_AGENT_AUTOPILOT_MARGIN_MODE` | config | Scheduled futures margin mode: `isolated` (default) or `crossed`. |
 | `ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE` | config | Minimum Commander confidence required before an eligible order (default 0.65; heuristic, not a win probability). |
 | `ETI_AGENT_AUTOPILOT_MIN_AGREEMENT` | config | Minimum directional consensus agreement required before an eligible order (default 0.65). |

@@ -14,6 +14,7 @@ import type { Strategy, Timeframe } from "../algo/timeframes.ts";
 export interface AnalyzeInput {
   market: MarketInput; supplied?: SuppliedData; account?: AccountState; integrity: Integrity; audit?: AuditSummary | null; strategy?: Strategy;
   execution?: ExecutionRequest; maxOrderQuantity?: number; now?: number; id?: string;
+  sizeOverride?: { marginUsd: number; leverage: number };
   riskMode?: RiskMode;
   /** Direction already confirmed by the fused engines. Only the Worker's own agents may set it. */
   confirmedSignal?: { direction: "BUY" | "SELL"; score: number };
@@ -62,7 +63,7 @@ export function analyze(input: AnalyzeInput): AnalysisResult {
       useSetup ? { entry: setupEntry as number, ...(typeof setupStop === "number" && Number.isFinite(setupStop) ? { stop: setupStop } : {}) } : undefined);
     if (proposal) {
       bus.send("commander", "risk", "proposal", proposal, now);
-      risk = riskManager({ proposal, market: input.market, account: input.account, integrity: input.integrity, security: { severity: security.severity }, hazard: eventHazard(ctx.supplied.news, now), now, mode: input.riskMode });
+      risk = riskManager({ proposal, market: input.market, account: input.account, integrity: input.integrity, security: { severity: security.severity }, hazard: eventHazard(ctx.supplied.news, now), now, mode: input.riskMode, sizeOverride: input.sizeOverride });
       bus.send("risk", "commander", "risk_decision", risk, now);
     }
   }

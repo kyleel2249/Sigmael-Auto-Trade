@@ -249,6 +249,8 @@
     $("rules").textContent = c ? "Min " + c.minTradeNum + ", step " + c.sizeMultiplier + ", max " + c.maxLever + "x, taker " + f(c.takerFeeRate * 100, 3) + "%" + (mode === "sim" && !cache.specs[sym] ? " (assumed rules)" : "") : "";
     $("long").disabled = $("short").disabled = !(ready && fresh(sym));
     $("equity").textContent = f(a.equity);
+    $("startBalance").placeholder = String(S.start);
+    if (document.activeElement !== $("agentAmount")) $("agentAmount").value = S.amount || "";
     $("acct").textContent = (mode === "sim" ? "Simulated account. " : "") + "Available " + f(a.cash) + " | In use " + f(a.used) + " | Unrealised " + f(a.unrealised) + " | Return " + f(a.ret) + "%";
     renderOpen(); renderAgents();
     if (view === "market") drawChart();
@@ -260,7 +262,13 @@
   /* ---- controls ---- */
   function order(side) {
     if (!ready) return say("Waiting for a fresh price.");
-    var r = E.place(S, spec[sym], { sym: sym, side: side, type: $("type").value, qty: Number($("size").value), lev: Number($("lev").value), limit: Number($("limit").value), tp: Number($("tp").value) || 0, sl: Number($("sl").value) || 0 }, quote(sym), Date.now(), next(sym));
+    var qty = Number($("size").value), amount = $("amount").value.trim();
+    if (amount) {
+      var t = tick[sym], price = $("type").value === "limit" && Number($("limit").value) > 0 ? Number($("limit").value) : t && (side === "long" ? t.ask : t.bid);
+      qty = E.sizeForAmount(spec[sym], Number(amount), Number($("lev").value), price);
+      if (!qty) return say("That amount gives less than the minimum size.");
+    }
+    var r = E.place(S, spec[sym], { sym: sym, side: side, type: $("type").value, qty: qty, lev: Number($("lev").value), limit: Number($("limit").value), tp: Number($("tp").value) || 0, sl: Number($("sl").value) || 0 }, quote(sym), Date.now(), next(sym));
     say(r.message); if (r.ok) { save(); render(); }
   }
   function pick(box, b) { Array.prototype.forEach.call(box.children, function (x) { x.className = x === b ? "on-btn" : ""; x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); }
@@ -292,12 +300,13 @@
     var entry = $("type").value === "limit" && Number($("limit").value) > 0 ? Number($("limit").value) : t.last;
     var q = E.sizeFor(spec[sym], E.account(S, marks()).equity, Number($("risk").value), entry, stop);
     if (!q) return say("That risk and stop give less than the minimum size.");
-    $("size").value = q; say("Size " + q + " risks about " + $("risk").value + "% if the stop is hit.");
+    $("size").value = q; $("amount").value = ""; say("Size " + q + " risks about " + $("risk").value + "% if the stop is hit.");
   };
   function setAgents(on) { E.AGENTS.forEach(function (a) { var st = S.agents[a.id] || (S.agents[a.id] = { on: false, last: 0, note: "" }); st.on = on; st.last = 0; }); save(); render(); poll(); }
   $("allon").onclick = function () { setAgents(true); };
   $("alloff").onclick = function () { setAgents(false); };
-  $("reset").onclick = function () { if (confirm("Reset the " + (mode === "sim" ? "simulated" : "live-price") + " demo account to 10,000 USDT?")) { var sim = S.sim; S = E.fresh(); S.sim = sim; save(); render(); } };
+  $("reset").onclick = function () { var typed = $("startBalance").value.trim(), start = typed ? Number(typed) : S.start; if (!(start > 0 && isFinite(start))) return say("Enter a starting balance above zero."); if (confirm("Reset the " + (mode === "sim" ? "simulated" : "live-price") + " demo account to " + start + " USDT?")) { var sim = S.sim, amount = S.amount; S = E.fresh(start); S.amount = amount; S.sim = sim; $("startBalance").value = ""; shown = ""; save(); render(); } };
+  $("agentAmount").onchange = function () { var v = Number($("agentAmount").value); if ($("agentAmount").value.trim() && !(v > 0 && isFinite(v))) return say("Enter an amount above zero, or leave it blank."); S.amount = v > 0 ? v : 0; save(); say(S.amount ? "Agents will use " + S.amount + " USDT per trade." : "Agents size at 1% risk."); };
   function download(name, type, text) { var a = document.createElement("a"), url = URL.createObjectURL(new Blob([text], { type: type })); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000); }
   $("csv").onclick = function () { download("sigmael-demo-" + mode + ".csv", "text/csv", E.csv(S)); };
   $("backup").onclick = function () { download("sigmael-demo-" + mode + "-backup.json", "application/json", JSON.stringify({ feed: mode, account: S })); };

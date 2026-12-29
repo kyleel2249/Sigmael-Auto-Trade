@@ -49,6 +49,13 @@ export async function phonePlan(request: Request, env: any, rawEnv: any, app: Ru
   try { body = JSON.parse(text); } catch { return json({ error: "invalid_json" }, 400); }
   const style = body?.style;
   if (style !== "scalping" && style !== "day_trading") return json({ error: "invalid_style" }, 400);
+  // Optional owner amounts: capital to size against, fixed margin per trade, and the leverage the phone will use.
+  const own: Record<string, number> = {};
+  for (const k of ["tradeAmountUsd", "equityUsd", "leverage"] as const) {
+    if (body[k] === undefined || body[k] === null || Number(body[k]) === 0) continue;
+    if (!(Number.isFinite(Number(body[k])) && Number(body[k]) > 0)) return json({ error: "invalid_amount", message: k + " must be a positive number." }, 400);
+    own[k] = Number(body[k]);
+  }
   const supplied = Object.entries(body.responses ?? {});
   if (supplied.length > MAX_RESPONSES || supplied.some(([k, v]) => !FEED_PATH.test(k) || typeof v !== "string")) return json({ error: "invalid_market_data" }, 400);
   const assets = Array.isArray(body.assets) ? body.assets : null, positions = Array.isArray(body.positions) ? body.positions : null, orders = Array.isArray(body.orders) ? body.orders : null;
@@ -57,7 +64,8 @@ export async function phonePlan(request: Request, env: any, rawEnv: any, app: Ru
   const feed: PhoneFeed = { responses: Object.fromEntries(supplied) as Record<string, string>, missing: new Set() };
   const kv = memoryKv(), ledger = memoryKv();
   await ledger.put(LEDGER_KEY, JSON.stringify(parseLedger(body.ledger)));
-  const scoped = { ...rawEnv, ETI_EXECUTION_LOG: kv, ETI_AGENT_DB: undefined, ETI_PORTFOLIO_DB: undefined, ETI_MARKET_DB: undefined, ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_EXECUTION_MODE: "bitget_live" };
+  const scoped = { ...rawEnv, ETI_EXECUTION_LOG: kv, ETI_AGENT_DB: undefined, ETI_PORTFOLIO_DB: undefined, ETI_MARKET_DB: undefined, ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_EXECUTION_MODE: "bitget_live",
+    ETI_AGENT_TRADE_AMOUNT_USD: String(own.tradeAmountUsd ?? ""), ETI_AGENT_EQUITY_USD: String(own.equityUsd ?? ""), ETI_AGENT_AUTOPILOT_LEVERAGE: String(own.leverage ?? 1) };
   const summary: any = await phoneFeed.run(feed, () => runAgentAutopilotCycle(
     { ...env, ...scoped },
     { fetch: (r: Request) => app(r, scoped) },
@@ -76,7 +84,7 @@ export async function phonePlan(request: Request, env: any, rawEnv: any, app: Ru
   const history = await readLedger(ledger), measured = thresholdReport(history);
   return json({
     ledger: history.slice(-600), measured: { threshold: measured.recommendedThreshold, resolved: measured.resolved, minResolved: measured.minResolved },
-    ok: true, complete: true, style, symbols: TRADING_SYMBOLS, skipped: summary.skipped ?? null,
+    ok: true, complete: true, style, symbols: TRADING_SYMBOLS, tradeAmountUsd: own.tradeAmountUsd ?? 0, equityUsd: own.equityUsd ?? 0, skipped: summary.skipped ?? null,
     intents: outcomes.filter((o) => o.status === "phone_intent").map((o) => o.intent),
     outcomes: outcomes.map((o) => ({ symbol: o.symbol, status: o.status, reason: o.reason ?? o.error ?? "" })),
   });

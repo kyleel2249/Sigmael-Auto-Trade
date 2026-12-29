@@ -55,6 +55,14 @@ class PhoneDirect(context: Context) {
     var maxDailyOrders: Int
         get() = prefs.getInt("maxAgentOrdersPerDay", 0) // 0 = no limit
         set(value) = prefs.edit().putInt("maxAgentOrdersPerDay", value).apply()
+    /** Margin in USDT for each agent order; null means the Worker sizes by risk. Any positive amount. */
+    var tradeAmountUsd: Double?
+        get() = prefs.getString("tradeAmountUsd", null)?.toDoubleOrNull()?.takeIf { it > 0 }
+        set(value) = prefs.edit().putString("tradeAmountUsd", value?.toString()).apply()
+    /** Capital in USDT the agents size against; null means the whole account. */
+    var equityUsd: Double?
+        get() = prefs.getString("equityUsd", null)?.toDoubleOrNull()?.takeIf { it > 0 }
+        set(value) = prefs.edit().putString("equityUsd", value?.toString()).apply()
     val needsService get() = enabled && (agentsOn || watching)
 
     private fun secretKey(): SecretKey {
@@ -207,9 +215,11 @@ class PhoneDirect(context: Context) {
             var plan: JSONObject? = null
             // Signal outcomes live on this phone; the Worker scores them and hands the list back.
             val ledger = runCatching { JSONArray(prefs.getString("signals", "[]")) }.getOrDefault(JSONArray())
+            val amount = tradeAmountUsd
+            val equity = equityUsd
             for (round in 0 until 8) {
                 val reply = server.phonePlan(
-                    JSONObject().put("style", style.wire).put("assets", assets).put("positions", positions).put("orders", orders).put("responses", responses).put("ledger", ledger)
+                    JSONObject().put("tradeAmountUsd", amount ?: 0.0).put("equityUsd", equity ?: 0.0).put("leverage", leverage).put("style", style.wire).put("assets", assets).put("positions", positions).put("orders", orders).put("responses", responses).put("ledger", ledger)
                 )
                 if (reply.optBoolean("complete")) { plan = reply; break }
                 val needs = reply.optJSONArray("needs") ?: JSONArray()
@@ -217,6 +227,9 @@ class PhoneDirect(context: Context) {
                 for (i in 0 until needs.length()) needs.getString(i).let { responses.put(it, api.publicRead(it)) }
             }
             val done = plan ?: throw TradeException("The agents did not finish their analysis.")
+            // An older server would ignore the amounts and size by risk: send nothing rather than the wrong size.
+            if ((amount != null && done.optDouble("tradeAmountUsd", 0.0) != amount) || (equity != null && done.optDouble("equityUsd", 0.0) != equity))
+                throw TradeException("The server did not apply your trade amount or equity, so no agent order was sent.")
             done.optJSONArray("ledger")?.let { prefs.edit().putString("signals", it.toString()).apply() }
             val open = openSymbols(positions, orders)
             val lines = mutableListOf<String>()
@@ -233,7 +246,7 @@ class PhoneDirect(context: Context) {
                 }
                 if (refusal != null) { lines += "$symbol skipped: $refusal"; continue }
                 val price = intent.getDouble("price")
-                val quantity = intent.getDouble("quantity") // risk-sized by the Worker from this account
+                val quantity = intent.getDouble("quantity") // sized by the Worker: your trade amount, or risk-based
                 val order = DirectOrder(
                     symbol, intent.getString("side") == "buy", price, quantity,
                     intent.optDouble("takeProfit").takeIf { it.isFinite() && it > 0 }, leverage, marginMode, intent.getString("clientOrderId")

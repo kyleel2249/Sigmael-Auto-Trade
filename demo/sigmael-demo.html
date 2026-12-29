@@ -47,7 +47,8 @@ nav button[aria-selected="true"]{color:var(--accent)}
 <div class="view" id="v-trade" role="tabpanel" aria-label="Trade">
 <section><h2>Order</h2>
 <div class="row"><label>Type<select id="type"><option value="market">Market</option><option value="limit">Limit</option></select></label><label>Limit price<input id="limit" inputmode="decimal"></label></div>
-<div class="row"><label>Size<input id="size" inputmode="decimal"></label><label>Leverage<input id="lev" inputmode="numeric" value="5"></label></div>
+<div class="row"><label>Amount (USDT margin, optional)<input id="amount" inputmode="decimal" placeholder="Any amount"></label></div>
+<div class="row"><label>Size<input id="size" inputmode="decimal" placeholder="Or enter size"></label><label>Leverage<input id="lev" inputmode="numeric" value="5"></label></div>
 <div class="row"><label>Take profit<input id="tp" inputmode="decimal"></label><label>Stop loss<input id="sl" inputmode="decimal"></label></div>
 <div class="row"><label>Risk % of equity<input id="risk" inputmode="decimal" value="1"></label><label>&nbsp;<button type="button" id="calc">Size from stop</button></label></div>
 <p class="muted" id="rules"></p><div class="row"><button class="buy" id="long">Open long</button><button class="sell" id="short">Open short</button></div></section>
@@ -55,10 +56,12 @@ nav button[aria-selected="true"]{color:var(--accent)}
 </div>
 <div class="view" id="v-agents" role="tabpanel" aria-label="Agents">
 <section class="wide"><h2>Six demo agents</h2><p class="muted">Each contract has a long-only 15m day trader and a short-only 1m scalper. They follow a simple demo rule (EMA 9/21 trend with RSI, stop 1.5 ATR, target 3 ATR, 1% risk, 5x), not the production engine. They run only while this page is open.</p>
+<div class="row"><label>Amount per agent trade (USDT margin)<input id="agentAmount" inputmode="decimal" placeholder="Blank = 1% risk"></label></div>
 <div class="row"><button id="allon">Start all</button><button id="alloff">Stop all</button></div><div id="agents"></div></section>
 </div>
 <div class="view" id="v-assets" role="tabpanel" aria-label="Assets">
-<section><h2>Account (USDT, isolated margin)</h2><div class="big" id="equity">--</div><div class="muted" id="acct"></div><div class="row"><button id="csv">Export CSV</button><button id="reset">Reset</button></div></section>
+<section><h2>Account (USDT, isolated margin)</h2><div class="big" id="equity">--</div><div class="muted" id="acct"></div><div class="row"><label>Starting balance (USDT, any amount)<input id="startBalance" inputmode="decimal" placeholder="10000"></label></div>
+<div class="row"><button id="csv">Export CSV</button><button id="reset">Reset</button></div></section>
 <section><h2>History</h2><div id="hist"></div></section>
 </div>
 <div class="view" id="v-intel" role="tabpanel" aria-label="Intel">
@@ -95,7 +98,9 @@ var DemoEngine = (function () {
     AGENTS.push({ id: s + ":scalp", sym: s, role: "Scalper", side: "short", gran: "1m", ms: 60000 });
   });
 
-  function fresh() { return { cash: START, pos: [], ord: [], hist: [], seen: Date.now(), agents: {}, sim: {} }; }
+  /* Any positive starting balance; anything else gives the default. */
+  function startOf(v) { v = Number(v); return v > 0 && isFinite(v) ? v : START; }
+  function fresh(start) { return { start: startOf(start), cash: startOf(start), pos: [], ord: [], hist: [], seen: Date.now(), agents: {}, sim: {} }; }
   /* Accepts a stored or imported account; returns null if it is not a usable one. Older accounts gain the new fields. */
   function revive(v) {
     var num = function (x) { return typeof x === "number" && isFinite(x); };
@@ -107,6 +112,8 @@ var DemoEngine = (function () {
     if (!v.agents || typeof v.agents !== "object") v.agents = {};
     if (!v.sim || typeof v.sim !== "object") v.sim = {};
     if (!num(v.seen)) v.seen = Date.now();
+    v.start = startOf(v.start);
+    v.amount = Number(v.amount) > 0 && isFinite(Number(v.amount)) ? Number(v.amount) : 0;
     return v;
   }
   function dir(p) { return p.side === "long" ? 1 : -1; }
@@ -217,7 +224,7 @@ var DemoEngine = (function () {
     S.pos.forEach(function (p) { used += p.margin; if (marks[p.sym] > 0) un += (marks[p.sym] - p.entry) * p.qty * dir(p); });
     S.ord.forEach(function (o) { used += o.hold; });
     var equity = S.cash + used + un;
-    return { equity: equity, cash: S.cash, used: used, unrealised: un, ret: (equity - START) / START * 100 };
+    return { equity: equity, cash: S.cash, used: used, unrealised: un, ret: (equity - startOf(S.start)) / startOf(S.start) * 100 };
   }
   /* Size that loses riskPct of equity if the stop is hit, fees included, rounded down to the contract step. */
   function sizeFor(c, equity, riskPct, entry, stop) {
@@ -226,10 +233,16 @@ var DemoEngine = (function () {
     var q = floorStep(equity * riskPct / 100 / per, Number(c.sizeMultiplier));
     return q >= Number(c.minTradeNum) ? q : 0;
   }
+  /* Size bought with `amount` USDT of margin at this leverage, leaving room for the opening fee inside `amount`. */
+  function sizeForAmount(c, amount, lev, price) {
+    if (!(amount > 0 && lev >= 1 && price > 0)) return 0;
+    var q = floorStep(amount / (price * (1 / lev + rate(c, "takerFeeRate", 0.0006))), Number(c.sizeMultiplier));
+    return q >= Number(c.minTradeNum) ? q : 0;
+  }
   /* Results of closed trades only: opening fees and funding are already inside each closing figure. */
   function stats(S) {
     var t = S.hist.filter(function (h) { return CLOSES[h.why]; }).slice().reverse();
-    var wins = 0, gain = 0, loss = 0, eq = START, peak = START, dd = 0, curve = [START];
+    var wins = 0, gain = 0, loss = 0, eq = startOf(S.start), peak = eq, dd = 0, curve = [eq];
     t.forEach(function (h) {
       if (h.net > 0) { wins++; gain += h.net; } else loss -= h.net;
       eq += h.net; curve.push(eq); if (eq > peak) peak = eq; dd = Math.max(dd, (peak - eq) / peak * 100);
@@ -302,7 +315,8 @@ var DemoEngine = (function () {
     var lev = Math.min(5, maxLever(c, 0)), qty = sizeFor(c, account(S, marks).equity, 1, entry, sl);
     var fee = rate(c, "takerFeeRate", 0.0006), cap = floorStep(S.cash * 0.25 / (entry * (1 / lev + fee)), Number(c.sizeMultiplier));
     qty = Math.min(qty, cap);
-    if (!(qty > 0)) return say("No trade: the risk limit is below the minimum size");
+    if (S.amount > 0) qty = sizeForAmount(c, S.amount, lev, entry);
+    if (!(qty > 0)) return say(S.amount > 0 ? "No trade: your amount is below the minimum size" : "No trade: the risk limit is below the minimum size");
     var r = place(S, c, { sym: agent.sym, side: agent.side, type: "market", qty: qty, lev: lev, tp: tp, sl: sl, agent: agent.id }, quote, now, fundNext);
     return say(r.ok ? "Opened " + agent.side + " " + qty + ". " + sig.reason : "Refused: " + r.message, r.ok);
   }
@@ -325,7 +339,7 @@ var DemoEngine = (function () {
     else { z.h = Math.max(z.h, price); z.l = Math.min(z.l, price); z.c = price; }
   }
 
-  return { START: START, SYMS: SYMS, AGENTS: AGENTS, ANCHORS: ANCHORS, FALLBACK_SPECS: FALLBACK_SPECS, fresh: fresh, revive: revive, dir: dir, rate: rate, mmr: mmr, maxLever: maxLever, liq: liq, close: close, fill: fill, step: step, funding: funding, place: place, cancel: cancel, protect: protect, account: account, sizeFor: sizeFor, stats: stats, csv: csv, ema: ema, rsi: rsi, atr: atr, analyse: analyse, signal: signal, runAgent: runAgent, history: history, walk: walk, addTick: addTick, floorStep: floorStep };
+  return { START: START, SYMS: SYMS, AGENTS: AGENTS, ANCHORS: ANCHORS, FALLBACK_SPECS: FALLBACK_SPECS, fresh: fresh, revive: revive, dir: dir, rate: rate, mmr: mmr, maxLever: maxLever, liq: liq, close: close, fill: fill, step: step, funding: funding, place: place, cancel: cancel, protect: protect, account: account, sizeFor: sizeFor, sizeForAmount: sizeForAmount, stats: stats, csv: csv, ema: ema, rsi: rsi, atr: atr, analyse: analyse, signal: signal, runAgent: runAgent, history: history, walk: walk, addTick: addTick, floorStep: floorStep };
 })();
 /* Sigmael demo screen. Reads public Bitget market data or the built-in simulator. Never sends orders anywhere. */
 (function () {
@@ -578,6 +592,8 @@ var DemoEngine = (function () {
     $("rules").textContent = c ? "Min " + c.minTradeNum + ", step " + c.sizeMultiplier + ", max " + c.maxLever + "x, taker " + f(c.takerFeeRate * 100, 3) + "%" + (mode === "sim" && !cache.specs[sym] ? " (assumed rules)" : "") : "";
     $("long").disabled = $("short").disabled = !(ready && fresh(sym));
     $("equity").textContent = f(a.equity);
+    $("startBalance").placeholder = String(S.start);
+    if (document.activeElement !== $("agentAmount")) $("agentAmount").value = S.amount || "";
     $("acct").textContent = (mode === "sim" ? "Simulated account. " : "") + "Available " + f(a.cash) + " | In use " + f(a.used) + " | Unrealised " + f(a.unrealised) + " | Return " + f(a.ret) + "%";
     renderOpen(); renderAgents();
     if (view === "market") drawChart();
@@ -589,7 +605,13 @@ var DemoEngine = (function () {
   /* ---- controls ---- */
   function order(side) {
     if (!ready) return say("Waiting for a fresh price.");
-    var r = E.place(S, spec[sym], { sym: sym, side: side, type: $("type").value, qty: Number($("size").value), lev: Number($("lev").value), limit: Number($("limit").value), tp: Number($("tp").value) || 0, sl: Number($("sl").value) || 0 }, quote(sym), Date.now(), next(sym));
+    var qty = Number($("size").value), amount = $("amount").value.trim();
+    if (amount) {
+      var t = tick[sym], price = $("type").value === "limit" && Number($("limit").value) > 0 ? Number($("limit").value) : t && (side === "long" ? t.ask : t.bid);
+      qty = E.sizeForAmount(spec[sym], Number(amount), Number($("lev").value), price);
+      if (!qty) return say("That amount gives less than the minimum size.");
+    }
+    var r = E.place(S, spec[sym], { sym: sym, side: side, type: $("type").value, qty: qty, lev: Number($("lev").value), limit: Number($("limit").value), tp: Number($("tp").value) || 0, sl: Number($("sl").value) || 0 }, quote(sym), Date.now(), next(sym));
     say(r.message); if (r.ok) { save(); render(); }
   }
   function pick(box, b) { Array.prototype.forEach.call(box.children, function (x) { x.className = x === b ? "on-btn" : ""; x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); }
@@ -621,12 +643,13 @@ var DemoEngine = (function () {
     var entry = $("type").value === "limit" && Number($("limit").value) > 0 ? Number($("limit").value) : t.last;
     var q = E.sizeFor(spec[sym], E.account(S, marks()).equity, Number($("risk").value), entry, stop);
     if (!q) return say("That risk and stop give less than the minimum size.");
-    $("size").value = q; say("Size " + q + " risks about " + $("risk").value + "% if the stop is hit.");
+    $("size").value = q; $("amount").value = ""; say("Size " + q + " risks about " + $("risk").value + "% if the stop is hit.");
   };
   function setAgents(on) { E.AGENTS.forEach(function (a) { var st = S.agents[a.id] || (S.agents[a.id] = { on: false, last: 0, note: "" }); st.on = on; st.last = 0; }); save(); render(); poll(); }
   $("allon").onclick = function () { setAgents(true); };
   $("alloff").onclick = function () { setAgents(false); };
-  $("reset").onclick = function () { if (confirm("Reset the " + (mode === "sim" ? "simulated" : "live-price") + " demo account to 10,000 USDT?")) { var sim = S.sim; S = E.fresh(); S.sim = sim; save(); render(); } };
+  $("reset").onclick = function () { var typed = $("startBalance").value.trim(), start = typed ? Number(typed) : S.start; if (!(start > 0 && isFinite(start))) return say("Enter a starting balance above zero."); if (confirm("Reset the " + (mode === "sim" ? "simulated" : "live-price") + " demo account to " + start + " USDT?")) { var sim = S.sim, amount = S.amount; S = E.fresh(start); S.amount = amount; S.sim = sim; $("startBalance").value = ""; shown = ""; save(); render(); } };
+  $("agentAmount").onchange = function () { var v = Number($("agentAmount").value); if ($("agentAmount").value.trim() && !(v > 0 && isFinite(v))) return say("Enter an amount above zero, or leave it blank."); S.amount = v > 0 ? v : 0; save(); say(S.amount ? "Agents will use " + S.amount + " USDT per trade." : "Agents size at 1% risk."); };
   function download(name, type, text) { var a = document.createElement("a"), url = URL.createObjectURL(new Blob([text], { type: type })); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000); }
   $("csv").onclick = function () { download("sigmael-demo-" + mode + ".csv", "text/csv", E.csv(S)); };
   $("backup").onclick = function () { download("sigmael-demo-" + mode + "-backup.json", "application/json", JSON.stringify({ feed: mode, account: S })); };

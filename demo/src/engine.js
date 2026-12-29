@@ -19,7 +19,9 @@ var DemoEngine = (function () {
     AGENTS.push({ id: s + ":scalp", sym: s, role: "Scalper", side: "short", gran: "1m", ms: 60000 });
   });
 
-  function fresh() { return { cash: START, pos: [], ord: [], hist: [], seen: Date.now(), agents: {}, sim: {} }; }
+  /* Any positive starting balance; anything else gives the default. */
+  function startOf(v) { v = Number(v); return v > 0 && isFinite(v) ? v : START; }
+  function fresh(start) { return { start: startOf(start), cash: startOf(start), pos: [], ord: [], hist: [], seen: Date.now(), agents: {}, sim: {} }; }
   /* Accepts a stored or imported account; returns null if it is not a usable one. Older accounts gain the new fields. */
   function revive(v) {
     var num = function (x) { return typeof x === "number" && isFinite(x); };
@@ -31,6 +33,8 @@ var DemoEngine = (function () {
     if (!v.agents || typeof v.agents !== "object") v.agents = {};
     if (!v.sim || typeof v.sim !== "object") v.sim = {};
     if (!num(v.seen)) v.seen = Date.now();
+    v.start = startOf(v.start);
+    v.amount = Number(v.amount) > 0 && isFinite(Number(v.amount)) ? Number(v.amount) : 0;
     return v;
   }
   function dir(p) { return p.side === "long" ? 1 : -1; }
@@ -141,7 +145,7 @@ var DemoEngine = (function () {
     S.pos.forEach(function (p) { used += p.margin; if (marks[p.sym] > 0) un += (marks[p.sym] - p.entry) * p.qty * dir(p); });
     S.ord.forEach(function (o) { used += o.hold; });
     var equity = S.cash + used + un;
-    return { equity: equity, cash: S.cash, used: used, unrealised: un, ret: (equity - START) / START * 100 };
+    return { equity: equity, cash: S.cash, used: used, unrealised: un, ret: (equity - startOf(S.start)) / startOf(S.start) * 100 };
   }
   /* Size that loses riskPct of equity if the stop is hit, fees included, rounded down to the contract step. */
   function sizeFor(c, equity, riskPct, entry, stop) {
@@ -150,10 +154,16 @@ var DemoEngine = (function () {
     var q = floorStep(equity * riskPct / 100 / per, Number(c.sizeMultiplier));
     return q >= Number(c.minTradeNum) ? q : 0;
   }
+  /* Size bought with `amount` USDT of margin at this leverage, leaving room for the opening fee inside `amount`. */
+  function sizeForAmount(c, amount, lev, price) {
+    if (!(amount > 0 && lev >= 1 && price > 0)) return 0;
+    var q = floorStep(amount / (price * (1 / lev + rate(c, "takerFeeRate", 0.0006))), Number(c.sizeMultiplier));
+    return q >= Number(c.minTradeNum) ? q : 0;
+  }
   /* Results of closed trades only: opening fees and funding are already inside each closing figure. */
   function stats(S) {
     var t = S.hist.filter(function (h) { return CLOSES[h.why]; }).slice().reverse();
-    var wins = 0, gain = 0, loss = 0, eq = START, peak = START, dd = 0, curve = [START];
+    var wins = 0, gain = 0, loss = 0, eq = startOf(S.start), peak = eq, dd = 0, curve = [eq];
     t.forEach(function (h) {
       if (h.net > 0) { wins++; gain += h.net; } else loss -= h.net;
       eq += h.net; curve.push(eq); if (eq > peak) peak = eq; dd = Math.max(dd, (peak - eq) / peak * 100);
@@ -226,7 +236,8 @@ var DemoEngine = (function () {
     var lev = Math.min(5, maxLever(c, 0)), qty = sizeFor(c, account(S, marks).equity, 1, entry, sl);
     var fee = rate(c, "takerFeeRate", 0.0006), cap = floorStep(S.cash * 0.25 / (entry * (1 / lev + fee)), Number(c.sizeMultiplier));
     qty = Math.min(qty, cap);
-    if (!(qty > 0)) return say("No trade: the risk limit is below the minimum size");
+    if (S.amount > 0) qty = sizeForAmount(c, S.amount, lev, entry);
+    if (!(qty > 0)) return say(S.amount > 0 ? "No trade: your amount is below the minimum size" : "No trade: the risk limit is below the minimum size");
     var r = place(S, c, { sym: agent.sym, side: agent.side, type: "market", qty: qty, lev: lev, tp: tp, sl: sl, agent: agent.id }, quote, now, fundNext);
     return say(r.ok ? "Opened " + agent.side + " " + qty + ". " + sig.reason : "Refused: " + r.message, r.ok);
   }
@@ -249,5 +260,5 @@ var DemoEngine = (function () {
     else { z.h = Math.max(z.h, price); z.l = Math.min(z.l, price); z.c = price; }
   }
 
-  return { START: START, SYMS: SYMS, AGENTS: AGENTS, ANCHORS: ANCHORS, FALLBACK_SPECS: FALLBACK_SPECS, fresh: fresh, revive: revive, dir: dir, rate: rate, mmr: mmr, maxLever: maxLever, liq: liq, close: close, fill: fill, step: step, funding: funding, place: place, cancel: cancel, protect: protect, account: account, sizeFor: sizeFor, stats: stats, csv: csv, ema: ema, rsi: rsi, atr: atr, analyse: analyse, signal: signal, runAgent: runAgent, history: history, walk: walk, addTick: addTick, floorStep: floorStep };
+  return { START: START, SYMS: SYMS, AGENTS: AGENTS, ANCHORS: ANCHORS, FALLBACK_SPECS: FALLBACK_SPECS, fresh: fresh, revive: revive, dir: dir, rate: rate, mmr: mmr, maxLever: maxLever, liq: liq, close: close, fill: fill, step: step, funding: funding, place: place, cancel: cancel, protect: protect, account: account, sizeFor: sizeFor, sizeForAmount: sizeForAmount, stats: stats, csv: csv, ema: ema, rsi: rsi, atr: atr, analyse: analyse, signal: signal, runAgent: runAgent, history: history, walk: walk, addTick: addTick, floorStep: floorStep };
 })();

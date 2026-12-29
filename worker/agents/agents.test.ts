@@ -262,6 +262,23 @@ test("Demo execution needs no exchange credentials and contacts no broker", asyn
   } finally { globalThis.fetch = realFetch; }
 });
 
+test("Demo agent execution uses the owner's trade amount, past the automatic size and quantity caps", async () => {
+  const cs = candles(300, 0.002, 0.004);
+  const app = withAgents({ fetch: () => new Response("base") } as any, {
+    loadMarket: async () => market(cs), now: () => NOW,
+    loadProviders: async () => ({ supplied: {}, status: [] }), loadAccount: async () => ({}), loadFilters: async () => null,
+  });
+  const store = new Map<string, string>([["demo-sim:account", JSON.stringify({ closed: [], startingBalance: 5_000_000 })]]);
+  const env: any = { ETI_EXECUTION_TOKEN: "x".repeat(32), ETI_MAX_ORDER_QUANTITY: "1", ETI_EXECUTION_LOG: { get: async (k: string) => store.get(k) ?? null, put: async (k: string, v: string) => { store.set(k, v); } } };
+  const analyse = async (extra: object) => (await (await app.fetch(new Request("https://e.test/api/agents/analyze", { method: "POST", headers: { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN }, body: JSON.stringify({ symbol: "XAUUSDT", interval: "15m", execution: undefined, account: { equityUsd: 1000, availableUsd: 1000 }, ...extra }) }), env)).json()) as any;
+  const own = await analyse({ tradeAmountUsd: 800, tradeLeverage: 3 });
+  assert.ok(own.risk?.sizing, JSON.stringify(own.decision));
+  assert.ok(Math.abs(own.risk.sizing.notionalUsd - 2400) < 0.01, JSON.stringify(own.risk.sizing));
+  const bigger = await analyse({ tradeEquityUsd: 1000 });
+  const smaller = await analyse({ tradeEquityUsd: 10 });
+  assert.ok(smaller.risk.sizing.quantity < bigger.risk.sizing.quantity);
+});
+
 test("advisory risk manager (default) warns on limits but only execution preconditions stop an order", () => {
   const cs = candles(300, 0.002, 0.004), m = market(cs), proposal = buildProposal("XAUUSDT", "buy", cs)!, base = { proposal, market: m, account, integrity, security: { severity: "none" as const }, hazard: null, now: NOW };
   const limits = riskManager({ ...base, account: { ...account, dailyPnlPct: -20, drawdownPct: 50, openRiskPct: 40 }, hazard: { active: true, events: [{ name: "FOMC", minutesUntil: 20, impact: "high" }] }, security: { severity: "high" } });

@@ -10,7 +10,8 @@
 <div class="view" id="v-trade" role="tabpanel" aria-label="Trade">
 <section><h2>Order</h2>
 <div class="row"><label>Type<select id="type"><option value="market">Market</option><option value="limit">Limit</option></select></label><label>Limit price<input id="limit" inputmode="decimal"></label></div>
-<div class="row"><label>Size<input id="size" inputmode="decimal"></label><label>Leverage<input id="lev" inputmode="numeric" value="5"></label></div>
+<div class="row"><label>Amount (USDT margin, optional)<input id="amount" inputmode="decimal" placeholder="Any amount"></label></div>
+<div class="row"><label>Size<input id="size" inputmode="decimal" placeholder="Or enter size"></label><label>Leverage<input id="lev" inputmode="numeric" value="5"></label></div>
 <div class="row"><label>Take profit<input id="tp" inputmode="decimal"></label><label>Stop loss<input id="sl" inputmode="decimal"></label></div>
 <div class="row"><label>Risk % of equity<input id="risk" inputmode="decimal" value="1"></label><label>&nbsp;<button type="button" id="calc">Size from stop</button></label></div>
 <p class="muted" id="rules"></p><div class="row"><button class="buy" id="long">Open long</button><button class="sell" id="short">Open short</button></div></section>
@@ -18,10 +19,12 @@
 </div>
 <div class="view" id="v-agents" role="tabpanel" aria-label="Agents">
 <section class="wide"><h2>Six demo agents</h2><p class="muted">Each contract has a long-only 15m day trader and a short-only 1m scalper. They follow a simple demo rule (EMA 9/21 trend with RSI, stop 1.5 ATR, target 3 ATR, 1% risk, 5x), not the production engine. They run only while this page is open.</p>
+<div class="row"><label>Amount per agent trade (USDT margin)<input id="agentAmount" inputmode="decimal" placeholder="Blank = 1% risk"></label></div>
 <div class="row"><button id="allon">Start all</button><button id="alloff">Stop all</button></div><div id="agents"></div></section>
 </div>
 <div class="view" id="v-assets" role="tabpanel" aria-label="Assets">
-<section><h2>Account (USDT, isolated margin)</h2><div class="big" id="equity">--</div><div class="muted" id="acct"></div><div class="row"><button id="csv">Export CSV</button><button id="reset">Reset</button></div></section>
+<section><h2>Account (USDT, isolated margin)</h2><div class="big" id="equity">--</div><div class="muted" id="acct"></div><div class="row"><label>Starting balance (USDT, any amount)<input id="startBalance" inputmode="decimal" placeholder="10000"></label></div>
+<div class="row"><button id="csv">Export CSV</button><button id="reset">Reset</button></div></section>
 <section><h2>History</h2><div id="hist"></div></section>
 </div>
 <div class="view" id="v-intel" role="tabpanel" aria-label="Intel">

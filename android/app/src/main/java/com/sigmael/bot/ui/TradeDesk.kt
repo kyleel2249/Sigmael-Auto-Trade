@@ -101,6 +101,9 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     var orderEntry by mutableStateOf(false)
     var limit by mutableStateOf(false)
     var quantity by mutableStateOf("")
+    /** When true the order is entered as USDT margin instead of base-asset quantity. */
+    var byAmount by mutableStateOf(false)
+    var amount by mutableStateOf("")
     var limitPrice by mutableStateOf("")
     var takeProfit by mutableStateOf("")
     var message by mutableStateOf("")
@@ -131,11 +134,29 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         private set
 
     init {
+        api.tradeAmountUsd = phone.tradeAmountUsd ?: 0.0
+        api.equityUsd = phone.equityUsd ?: 0.0
+    }
+
+    init {
         api.leverage = leverage
         api.marginMode = marginMode
         api.direct = { ticket -> if (phone.enabled) phone.place(ticket, leverage, marginMode).also { AgentService.set(app, true) } else null }
         prefs.edit().putString("pairs", TradeRules.PORTFOLIO_SYMBOLS.joinToString(",")).apply()
     }
+
+    /** Saves the agents' trade amount and equity (null = automatic) for this phone and the server's Demo agents. */
+    fun saveAmounts(tradeAmount: Double?, equity: Double?) {
+        phone.tradeAmountUsd = tradeAmount
+        phone.equityUsd = equity
+        api.tradeAmountUsd = tradeAmount ?: 0.0
+        api.equityUsd = equity ?: 0.0
+        message = "Amounts saved. " + (tradeAmount?.let { "Each agent order uses ${plain(it)} USDT margin." } ?: "Agent orders are sized automatically.") +
+            (equity?.let { " Sizing equity: ${plain(it)} USDT." } ?: "")
+        sync()
+    }
+
+    fun resetDemo(balance: Double) = perform { api.resetDemo(balance) }
 
     private fun save() {
         prefs.edit().putString("pairs", pairs.joinToString(",")).putString("active", active)
@@ -203,7 +224,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         if (symbol == active) return
         active = symbol
         // Prices typed for one pair are meaningless for another.
-        limitPrice = ""; takeProfit = ""; quantity = ""
+        limitPrice = ""; takeProfit = ""; quantity = ""; amount = ""
         clearMarket()
         save()
     }
@@ -235,8 +256,15 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
 
     fun review(buy: Boolean) {
         if (busy || !orderEntry) return
+        val size = if (!byAmount) TradeRules.positive(quantity) else {
+            val reference = if (limit) TradeRules.positive(limitPrice) else price
+            val margin = TradeRules.positive(amount)
+            if (margin == null) { message = "Enter an amount in USDT."; return }
+            if (reference == null) { message = if (limit) "Enter a limit price." else "Price unavailable, so the amount cannot be converted."; return }
+            TradeRules.quantityForAmount(margin, leverage, reference) ?: run { message = "That amount is too small to buy any quantity."; return }
+        }
         val ticket = OrderTicket(
-            active, mode, buy, limit, TradeRules.positive(quantity), TradeRules.positive(limitPrice),
+            active, mode, buy, limit, size, TradeRules.positive(limitPrice),
             TradeRules.positive(takeProfit), chartStyle
         )
         val problem = TradeRules.problem(ticket, price)
@@ -464,7 +492,17 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
                         Toggle("Limit", state.limit, Modifier.weight(1f)) { state.limit = true }
                     }
                     if (state.limit) Field("Limit price", state.limitPrice) { state.limitPrice = it }
-                    Field("Quantity (base asset)", state.quantity) { state.quantity = it }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Toggle("Quantity", !state.byAmount, Modifier.weight(1f)) { state.byAmount = false }
+                        Toggle("Amount (USDT)", state.byAmount, Modifier.weight(1f)) { state.byAmount = true }
+                    }
+                    if (state.byAmount) {
+                        Field("Amount in USDT (margin, any amount)", state.amount) { state.amount = it }
+                        val reference = if (state.limit) TradeRules.positive(state.limitPrice) else state.price
+                        TradeRules.quantityForAmount(TradeRules.positive(state.amount), state.leverage, reference)?.let {
+                            Text("≈ ${plain(it)} ${state.active} at ${state.leverage}x", fontSize = 11.sp, color = Muted)
+                        }
+                    } else Field("Quantity (base asset)", state.quantity) { state.quantity = it }
                     Field("Take profit (optional)", state.takeProfit) { state.takeProfit = it }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Action(if (state.mode == DeskMode.LIVE) "Open long" else "Buy", Positive, !state.busy, Modifier.weight(1f)) { state.review(true) }
@@ -478,6 +516,7 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
                 }
             }
         } else {
+            AmountSettings(state)
             PhoneDirectSection(state)
         }
 
@@ -508,6 +547,9 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
     }
     state.Dialogs()
 }
+
+/** A number without scientific notation, for amounts of any size. */
+internal fun plain(value: Double): String = java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
 
 @Composable
 internal fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {

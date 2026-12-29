@@ -78,4 +78,13 @@ class TradeDeskTest {
         assertEquals("XAUUSDT", TradeRules.normalizePair("XAUUSD"))
         assertEquals(listOf("XAUUSDT" to "Gold"), TradeRules.COMMODITY_PERPETUALS)
     }
+
+    @Test fun amountBecomesAQuantityForAnySize() {
+        assertEquals(0.2, TradeRules.quantityForAmount(100.0, 5, 2500.0)!!, 1e-9)
+        assertEquals(400_000_000.0, TradeRules.quantityForAmount(1_000_000_000.0, 1, 2.5)!!, 1e-3)
+        assertNull(TradeRules.quantityForAmount(0.0, 5, 2500.0))
+        assertNull(TradeRules.quantityForAmount(100.0, 0, 2500.0))
+        assertNull(TradeRules.quantityForAmount(100.0, 1, null))
+        assertNull(TradeRules.quantityForAmount(0.000001, 1, 2500.0))
+    }
 }

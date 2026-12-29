@@ -16,7 +16,7 @@ async function page(symbol: string, tf: string, endTime: number | null): Promise
 }
 
 scope.onmessage = async (event: { data: any }) => {
-  const { mode, agentId, bars, state, minConfidence } = event.data;
+  const { mode, agentId, bars, state, minConfidence, equity } = event.data;
   try {
     const now = Date.now(), symbol = agentById(agentId).symbol;
     const since = mode === "forward" ? state.lastProcessed : periodStart(agentId, bars, now);
@@ -24,7 +24,7 @@ scope.onmessage = async (event: { data: any }) => {
     let shown = 0;
     const progress = (done: number, total: number) => { if (Date.now() - shown > 300) { shown = Date.now(); scope.postMessage({ type: "progress", text: "Testing bar " + done + " of " + total + "…" }); } };
     if (mode === "forward") scope.postMessage({ type: "done", ...(await forwardTest(history, state, minConfidence, now, progress)) });
-    else scope.postMessage({ type: "done", summary: await backtest(history, agentId, bars, minConfidence, now, progress) });
+    else scope.postMessage({ type: "done", summary: await backtest(history, agentId, bars, minConfidence, now, progress, equity) });
   } catch (error) {
     scope.postMessage({ type: "error", message: error instanceof Error ? error.message : String(error) });
   }

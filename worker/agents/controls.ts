@@ -66,6 +66,8 @@ export interface RiskDecision {
   sizing: { quantity: number; notionalUsd: number; riskUsd: number; riskPctOfEquity: number } | null; limits: RiskParams; evaluatedAt: string;
 }
 export interface RiskInput {
+  /** A fixed margin chosen by the account owner; replaces risk-based sizing. */
+  sizeOverride?: { marginUsd: number; leverage: number };
   proposal: TradeProposal; market: MarketInput; account?: AccountState; integrity?: Integrity;
   security: { severity: Severity }; hazard: EventHazard | null; now: number; params?: Partial<RiskParams>;
   /** "advisory" (default): risk limits only warn. "enforce": every failed limit rejects, as before. */
@@ -81,6 +83,7 @@ export const EXECUTION_PRECONDITIONS = ["kill_switch", "account_state", "data_fr
  * EXECUTION_PRECONDITIONS can stop an order. The deployed Worker always runs it in advisory mode.
  */
 export function riskManager(i: RiskInput): RiskDecision {
+  const own = i.sizeOverride && i.sizeOverride.marginUsd > 0 ? i.sizeOverride : null;
   const p: RiskParams = { ...DEFAULT_RISK_PARAMS, ...(i.params ?? {}) }, checks: RiskCheck[] = [];
   const enforce = i.mode === "enforce";
   const add = (id: string, passed: boolean, severity: "warn" | "veto", detail: string) => checks.push({ id, passed, severity: passed ? "info" : severity === "veto" && (enforce || EXECUTION_PRECONDITIONS.includes(id)) ? "veto" : "warn", detail });
@@ -119,7 +122,18 @@ export function riskManager(i: RiskInput): RiskDecision {
   }
   let sizing: RiskDecision["sizing"] = null;
   const vetoSoFar = checks.some((c) => !c.passed && c.severity === "veto");
-  if (!vetoSoFar && isNum(equity) && sd > 0) {
+  if (!vetoSoFar && own && sd > 0) {
+    // The account owner chose the amount: margin x leverage, with no risk-percentage or position cap on top.
+    const q = Math.floor(((own.marginUsd * Math.max(1, own.leverage)) / pr.entry) * 1e6) / 1e6;
+    const funded = !isNum(ac?.availableUsd) || own.marginUsd <= ac!.availableUsd!;
+    add("position_size", q > 0 && funded, "veto", !funded ? `Trade amount $${own.marginUsd} exceeds the available $${ac!.availableUsd}.` : q > 0 ? `Sized ${q} units from your trade amount.` : "Computed size rounds to zero.");
+    // position_size is not an execution precondition, so an unfunded amount must be vetoed here in every mode.
+    if (!funded) checks[checks.length - 1].severity = "veto";
+    if (q > 0 && funded) {
+      sizing = { quantity: q, notionalUsd: q * pr.entry, riskUsd: q * sd, riskPctOfEquity: isNum(equity) && equity > 0 ? ((q * sd) / equity) * 100 : 0 };
+      if (sizing.riskPctOfEquity > p.maxRiskPerTradePct) add("own_amount_risk", false, "warn", `Your trade amount risks ${sizing.riskPctOfEquity.toFixed(2)}% of equity to the planned stop.`);
+    }
+  } else if (!vetoSoFar && isNum(equity) && sd > 0) {
     const desired = (equity * (p.maxRiskPerTradePct / 100) * scale) / sd;
     const avail = isNum(ac?.availableUsd) ? ac!.availableUsd! : Infinity;
     const capNotional = Math.min((equity * p.maxPositionPctEquity) / 100, avail) / pr.entry;
