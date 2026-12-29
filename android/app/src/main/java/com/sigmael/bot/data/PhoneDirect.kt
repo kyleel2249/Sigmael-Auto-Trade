@@ -13,6 +13,7 @@ import com.sigmael.bot.domain.DirectOrder
 import com.sigmael.bot.domain.DirectPendingOrder
 import com.sigmael.bot.domain.DirectPosition
 import com.sigmael.bot.domain.OrderTicket
+import com.sigmael.bot.domain.ProfitGuard
 import com.sigmael.bot.domain.TradeRules
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -87,6 +88,10 @@ class PhoneDirect(context: Context) {
 
     private fun client(): BitgetDirect = BitgetDirect(readKeys())
 
+    private fun guardian(api: BitgetDirect) = ProfitGuard(readKeys(), api)
+
+    private fun newId() = TradeRules.clientOrderId(ByteArray(12).also(SecureRandom()::nextBytes))
+
     private fun readKeys(): BitgetKeys {
         val stored = prefs.getString("keys", null) ?: throw TradeException("Add your Bitget API keys first.")
         val keys = runCatching {
@@ -118,12 +123,15 @@ class PhoneDirect(context: Context) {
     /** Balances, holdings, open and closed positions for the Assets page. Read-only. */
     suspend fun overview(): AccountOverview = io { it.overview() }
 
-    private fun protect(api: BitgetDirect): String =
-        runCatching { api.enforceTpsl().joinToString("\n") }.getOrElse { "TPSL check failed: ${it.message}" }
+    private fun protect(api: BitgetDirect): String {
+        val removed = runCatching { guardian(api).removeStopLosses() }.getOrElse { listOf("Stop-loss check failed: ${it.message}") }
+        val placed = runCatching { api.enforceTpsl() }.getOrElse { listOf("TPSL check failed: ${it.message}") }
+        return (removed + placed).joinToString("\n")
+    }
 
     suspend fun place(ticket: OrderTicket, leverage: Int, marginMode: String): String = trading.withLock {
         io { api ->
-            val id = TradeRules.clientOrderId(ByteArray(12).also(SecureRandom()::nextBytes))
+            val id = newId()
             val order = DirectOrder(
                 ticket.symbol, ticket.buy, if (ticket.limit) ticket.limitPrice else null,
                 ticket.quantity ?: throw TradeException("Enter a quantity."), ticket.takeProfit, leverage, marginMode, id
@@ -143,17 +151,17 @@ class PhoneDirect(context: Context) {
     }
 
     suspend fun close(position: DirectPosition): String = trading.withLock {
-        io { api -> api.close(position); "Close sent for ${position.symbol}." }
+        io { api -> guardian(api).close(position, 1.0, newId()); "Profit-only close sent for ${position.symbol}." }
     }
 
     suspend fun closePart(position: DirectPosition, fraction: Double): String = trading.withLock {
         io { api ->
-            api.closePart(position, fraction, TradeRules.clientOrderId(ByteArray(12).also(SecureRandom()::nextBytes)))
-            "Closing ${(fraction * 100).toInt()}% of ${position.symbol}."
+            guardian(api).close(position, fraction, newId())
+            "Profit-only close of ${(fraction * 100).toInt()}% of ${position.symbol} sent."
         }
     }
 
-    /** Stops the phone agents, cancels pending orders and closes every Gold, GBP and EUR position. */
+    /** Stops the phone agents, cancels pending orders and closes every Gold, GBP and EUR position that is in net profit. */
     suspend fun closeAll(): String = trading.withLock {
         agentsOn = false
         io { api ->
@@ -165,11 +173,12 @@ class PhoneDirect(context: Context) {
                     runCatching { api.cancel(o.getString("symbol"), o.getString("orderId")) }.onFailure { failures += "${o.optString("symbol")}: ${it.message}" }
                 }
             }
+            val guard = guardian(api)
             api.positions().filter { TradeRules.isAllowedPortfolioSymbol(it.symbol) }.forEach { p ->
-                runCatching { api.close(p) }.onFailure { failures += "${p.symbol}: ${it.message}" }
+                runCatching { guard.close(p, 1.0, newId()) }.onFailure { failures += "${p.symbol}: ${it.message}" }
             }
-            if (failures.isEmpty()) "Agents stopped, orders cancelled and positions closed."
-            else "Agents stopped, but check Bitget:\n" + failures.joinToString("\n")
+            if (failures.isEmpty()) "Agents stopped, orders cancelled and profit-only closes sent."
+            else "Agents stopped. Still open or unconfirmed:\n" + failures.joinToString("\n")
         }
     }
 
