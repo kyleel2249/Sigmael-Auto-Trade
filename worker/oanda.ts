@@ -1,3 +1,4 @@
+import { serverExecutionOff, SERVER_EXECUTION_OFF_MESSAGE } from "./server-execution.ts";
 import { beyondFloor, tpslConfig } from "./trade-desk/tpsl.ts";
 import { unresolvedUnknown, unknownMessage } from "./trade-desk/unknown.ts";
 /**
@@ -25,8 +26,11 @@ export function oandaBase(env:OandaEnv){return env.OANDA_ENVIRONMENT==="practice
 export function isOandaInstrumentCode(s:string){return /^[A-Z0-9]{2,20}_[A-Z0-9]{2,12}$/.test(s);}
 function granularity(interval:string):string|undefined{return ({"1m":"M1","5m":"M5","15m":"M15","30m":"M30","1h":"H1","4h":"H4","1d":"D"} as Record<string,string>)[interval];}
 function authHeaders(env:OandaEnv){return {authorization:"Bearer "+env.OANDA_API_TOKEN,accept:"application/json","content-type":"application/json"};}
+/** OANDA practice accounts hold virtual funds; every other write waits for server execution. */
+const oandaWriteBlocked=(env:OandaEnv)=>serverExecutionOff(env)&&env.OANDA_ENVIRONMENT!=="practice";
 async function request(env:OandaEnv,path:string,init:RequestInit={},deps:OandaDeps={}){
  if(!env.OANDA_API_TOKEN||!env.OANDA_ACCOUNT_ID)throw new Error("oanda_credentials_missing");
+ if(String(init.method??"GET").toUpperCase()!=="GET"&&oandaWriteBlocked(env))throw new Error("server_execution_off: "+SERVER_EXECUTION_OFF_MESSAGE);
  const r=await (deps.fetchImpl??fetch)(oandaBase(env)+path,{...init,headers:{...authHeaders(env),...(init.headers as any??{})},signal:init.signal??AbortSignal.timeout(12000)});
  const body:any=await r.json().catch(()=>null);
  if(!r.ok||!body)throw new Error("oanda_http_"+r.status+":"+(body?.errorMessage??"invalid_response"));
@@ -101,6 +105,7 @@ export async function loadOandaAccount(env:OandaEnv,symbol?:string,deps:OandaDep
 export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={}):Promise<Response>{
  const now=(deps.now??Date.now)(),at=new Date(now).toISOString(),kv=env.ETI_EXECUTION_LOG;
  const respond=(x:unknown,status=200)=>new Response(json(x),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+ if(oandaWriteBlocked(env))return respond({ok:false,error:"server_execution_off",broker_contacted:false,message:SERVER_EXECUTION_OFF_MESSAGE},423);
  if(body?.tradeSide!=="close"||body?.reduceOnly!==true)return respond({ok:false,error:"legacy_broker_entries_retired",broker_contacted:false},410);
  const instrument=String(body?.symbol??"").toUpperCase(),side=String(body?.side??"").toLowerCase(),type=String(body?.type??"limit").toLowerCase();
  const qty=num(body?.quantity),price=num(body?.limitPrice),reference=num(body?.referencePrice),oid=String(body?.clientOrderId??"");

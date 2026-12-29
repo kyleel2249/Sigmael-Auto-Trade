@@ -253,6 +253,8 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     }
 
     fun refreshPhone() {
+        // Only this phone sets trailing stops, so look for open positions even if it did not open them.
+        if (phone.enabled) phone.watching = true
         phoneEnabled = phone.enabled
         phoneAgents = phone.agentsOn
         if (phone.needsService) AgentService.set(app, true)

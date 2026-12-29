@@ -34,6 +34,17 @@ class BitgetDirectTest {
     private fun order(quantity: Double = 0.0299, takeProfit: Double? = null) =
         DirectOrder("XAUUSDT", true, 2000.0, quantity, takeProfit, 3, "isolated", "eti0123456789abcdef")
 
+    @Test fun `a partial close only reduces and is rounded down to the contract step`() {
+        val fake = Fake()
+        val position = DirectPosition("XAUUSDT", true, 0.05, 2000.0, 2001.0, 0.0, false, "USDT")
+        BitgetDirect(keys, fake, false) { 1000 }.closePart(position, 0.5, "eti0123456789abcdef")
+        val body = JSONObject(fake.calls.single { it.first == "POST" }.third!!)
+        assertEquals("0.02", body.getString("size"))
+        assertEquals("sell", body.getString("side"))
+        assertEquals("YES", body.getString("reduceOnly"))
+        assertTrue(runCatching { BitgetDirect(keys, fake, false).closePart(position, 0.1, "eti0123456789abcdef") }.exceptionOrNull() is BitgetDirectException)
+    }
+
     @Test fun `signature matches the HMAC SHA256 base64 standard`() {
         // RFC-style vector: HMAC-SHA256("key", "The quick brown fox jumps over the lazy dog")
         assertEquals("97yD9DBThCSxMpjmqm+xQ+9NWaFJRhdZl0edvC0aPNg=", BitgetDirect.sign("key", "The quick brown fox ", "jumps over ", "the lazy ", "dog"))

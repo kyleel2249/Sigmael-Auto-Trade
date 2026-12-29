@@ -52,7 +52,7 @@ test("partial close only reduces, uses the right side per position mode, and sen
   for (const [posMode, expected] of [["one_way_mode", { side: "sell", reduceOnly: "YES", tradeSide: undefined }], ["hedge_mode", { side: "buy", reduceOnly: undefined, tradeSide: "close" }]] as const) {
     const posted: any[] = [];
     await withFetch(exchange(posMode, [], posted), async () => {
-      const r = await call(env(), { action: "partial", symbol: "BTCUSDT", holdSide: "long", fraction: 0.25 });
+      const r = await call({ ...env(), ETI_SERVER_EXECUTION: "true", ETI_SERVER_EXECUTION: "true" }, { action: "partial", symbol: "BTCUSDT", holdSide: "long", fraction: 0.25 });
       assert.equal(r.status, 200);
     });
     assert.equal(posted.length, 1);
@@ -75,7 +75,7 @@ test("UTA partial close sells part of the long through /api/v3", async () => {
     return ok([]);
   }) as typeof fetch;
   await withFetch(uta, async () => {
-    const r = await call({ ...env(), BITGET_ACCOUNT_MODE: "uta" }, { action: "partial", symbol: "BTCUSDT", holdSide: "long", fraction: 0.25 });
+    const r = await call({ ...env(), BITGET_ACCOUNT_MODE: "uta", ETI_SERVER_EXECUTION: "true" }, { action: "partial", symbol: "BTCUSDT", holdSide: "long", fraction: 0.25 });
     assert.equal(r.status, 200);
   });
   assert.equal(posted[0].path, "/api/v3/trade/place-order");
@@ -108,4 +108,13 @@ test("closed-trade history is readable, so live realised P&L and win rate are re
     assert.deepEqual([state.book.account.realized, state.book.account.winRate], [3, 100]);
     assert.doesNotMatch(String(state.book.error ?? ""), /allowlist/);
   });
+});
+
+test("by default the web panel cannot close a real position: only the phone sends it", async () => {
+  const posted: any[] = [];
+  await withFetch(exchange("one_way_mode", [], posted), async () => {
+    const r = await call(env(), { action: "partial", symbol: "BTCUSDT", holdSide: "long", fraction: 0.25 });
+    assert.equal(r.status, 423);
+  });
+  assert.equal(posted.length, 0);
 });

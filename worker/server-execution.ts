@@ -1,11 +1,11 @@
 /**
- * Live trades are sent by the Android app with the key stored on the phone, not by the Worker.
- * With ETI_SERVER_EXECUTION off (the default) the Worker never opens a real-money position. It can still
- * cancel orders, close positions and place protective exits, so nothing already open is left stranded.
- * Set ETI_SERVER_EXECUTION=true to let the Worker send entries again.
+ * Real-money orders are sent only by the Android app, with the key stored on the phone.
+ * With ETI_SERVER_EXECUTION off (the default) the Worker sends nothing that opens, changes, closes or cancels one:
+ * no entries, exits, cancels, take profits or trailing stops. It still reads the account and runs the simulators.
+ * Set ETI_SERVER_EXECUTION=true to hand execution back to the Worker.
  */
 export const SERVER_EXECUTION_OFF_MESSAGE =
-  "Live trades are placed from the Android app (Trade → AutoBot → Phone-direct trading). Server execution is off, so nothing was sent to the exchange.";
+  "Real trades are placed, closed, cancelled and protected only by the Android app (Trade → AutoBot → Phone-direct trading). Cloudflare execution is off, so nothing was sent.";
 
 /** Unset means on only for callers that bypass the defaults; the deployed Worker always merges "false". */
 export function serverExecutionOff(env: unknown): boolean {
@@ -13,18 +13,7 @@ export function serverExecutionOff(env: unknown): boolean {
   return value !== undefined && value !== "true";
 }
 
-const PROTECT_OR_CANCEL = new Set([
-  "/api/v2/mix/order/cancel-order", "/api/v2/spot/trade/cancel-order", "/api/v2/mix/order/cancel-plan-order",
-  "/api/v2/mix/order/close-positions", "/api/v2/mix/order/place-tpsl-order",
-  "/api/v3/trade/cancel-order", "/api/v3/trade/close-positions",
-  "/api/v3/trade/place-strategy-order", "/api/v3/trade/modify-strategy-order", "/api/v3/trade/cancel-strategy-order",
-]);
-
-/** For a Bitget write, before any UTA translation. Anything not known to cancel, reduce or protect is refused. */
-export function bitgetWriteBlocked(env: unknown, path: string, payload: Record<string, unknown>): boolean {
-  if (!serverExecutionOff(env)) return false;
-  if ((env as { BITGET_DEMO_TRADING?: string }).BITGET_DEMO_TRADING === "true") return false; // Demo funds only.
-  if (PROTECT_OR_CANCEL.has(path)) return false;
-  const reducing = payload.tradeSide === "close" || payload.reduceOnly === "YES";
-  return !(path === "/api/v2/mix/order/place-order" && reducing);
+/** For every Bitget write. Only Bitget Demo (virtual funds) passes while server execution is off. */
+export function bitgetWriteBlocked(env: unknown): boolean {
+  return serverExecutionOff(env) && (env as { BITGET_DEMO_TRADING?: string }).BITGET_DEMO_TRADING !== "true";
 }

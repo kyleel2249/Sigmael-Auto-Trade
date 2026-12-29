@@ -267,9 +267,9 @@ fun TradeScreen(
             onDismissRequest = { confirmLiveStart = false },
             title = { Text("Start Live auto-trading?") },
             text = { Text(
-                "Allow real Live orders to go from this phone to Bitget with your saved keys when Bitget blocks the server. " +
+                "Allow real Live orders to go from this phone to Bitget with your saved keys. " +
                     "The phone checks the strategy, contract, session and weekend rules; the server does not. ${EntryStopPolicy.entryProtection} " +
-                    "Without phone orders, orders fail while the server is blocked."
+                    "Without phone orders, no Live order is sent."
             ) },
             confirmButton = { TextButton(onClick = {
                 confirmLiveStart = false

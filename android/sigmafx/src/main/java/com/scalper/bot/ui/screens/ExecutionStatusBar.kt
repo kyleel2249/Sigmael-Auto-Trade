@@ -84,13 +84,12 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
         var deviceOn by remember(com.scalper.bot.trading.AutoTradeController.isRunning) { mutableStateOf(TradingSettings.deviceExecution) }
         var confirm by remember { mutableStateOf(false) }
         // Shown whenever it can act, and whenever it is on so it can always be switched off.
-        if (health.egressBlocked || health.backendMode == "live" || deviceOn) {
+        run {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val state = when {
-                    !deviceOn -> "Device execution is off"
+                    !deviceOn -> "Phone execution is off · no Live orders are sent"
                     !route.directReady && !hasBitgetKeys() -> "Device execution on · save Bitget keys in the API vault"
-                    health.egressBlocked -> "Device execution on · orders go from this phone to Bitget"
-                    else -> "Device execution on · used only when Bitget blocks the server"
+                    else -> "Device execution on · orders go from this phone to Bitget"
                 }
                 Text(state, color = if (deviceOn) green else text, fontSize = 11.sp, maxLines = 2, modifier = Modifier.weight(1f))
                 TextButton(onClick = {
@@ -103,7 +102,7 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
                 onDismissRequest = { confirm = false },
                 title = { Text("Trade from this phone?") },
                 text = { Text(
-                    "When Bitget blocks the server, real Live orders, including automatic agent orders, will go from this phone to Bitget " +
+                    "Real Live orders, including automatic agent orders, will go from this phone to Bitget " +
                         "with your saved keys. The phone applies the entry checks; the server does not. ${EntryStopPolicy.entryProtection} " +
                         "Partial exits and new entries need this app to keep running."
                 ) },

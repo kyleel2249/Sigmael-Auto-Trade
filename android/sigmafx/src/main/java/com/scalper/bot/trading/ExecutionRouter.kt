@@ -196,7 +196,9 @@ object ExecutionRouter {
         val price = MarketRepository.lastPrice(intent.symbol, exchange)
         val health = BackendHealthMonitor.health.value
         val fromPhone = usesPhoneRoute(TradingSettings.deviceExecution, health.egressBlocked, health.backendMode)
+        // Every Live order leaves from this phone. The server request below stays for a build that allows it again.
         var phoneKeys: VenueCredentials? = null
+        if (!TradingSettings.deviceExecution) return fail("Turn on phone execution to place Live orders. Nothing was sent.")
         if (fromPhone) {
             // The server cannot see these orders, so its entry rules are applied here before anything is sent.
             phoneEntryRefusal(intent.symbol, intent.side, strategyId, session, now)?.let { return fail(it) }
@@ -312,8 +314,9 @@ object ExecutionRouter {
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     internal fun usesPhoneRoute(deviceExecution: Boolean, egressBlocked: Boolean, serverMode: String?): Boolean =
-        deviceExecution && egressBlocked && serverMode == "live"
+        true // Live execution is phone-only, whatever the settings or the server's state say.
 
     /** The same entry rules the server enforces (strategy, contract, side, weekend), plus the trading session. */
     internal fun phoneEntryRefusal(symbol: String, side: String, strategyId: String?, session: String?, nowMs: Long): String? {
@@ -626,19 +629,9 @@ object ExecutionRouter {
     }
 
     private suspend fun sendTpsl(entry: LedgerEntry, planType: String, price: String, isDirect: Boolean, creds: VenueCredentials?, token: String?): Pair<Boolean, String> {
-        if (isDirect) {
-            if (creds == null) return false to "no device API keys"
-            val r = direct.setPositionTpsl(creds, entry.symbol, entry.side, planType, price)
-            return (r.status == DirectStatus.ACCEPTED) to r.message
-        }
-        if (token == null) return false to "not signed in"
-        return try {
-            val body = JSONObject().put("exchange", entry.exchange).put("symbol", entry.symbol).put("side", entry.side)
-                .put("planType", planType).put("triggerPrice", price).toString()
-            val r = ApiClient.postJson("/api/positions/set-tpsl", body, token)
-            val j = try { JSONObject(r.body) } catch (_: Exception) { null }
-            (r.code in 200..299 && j?.optBoolean("ok", false) == true) to j?.optString("error").orEmpty().ifEmpty { "HTTP ${r.code}" }
-        } catch (c: CancellationException) { throw c } catch (e: Exception) { false to DirectExchange.describe(e) }
+        val keys = creds ?: credentialsFor(entry.exchange) ?: return false to "no device API keys"
+        val r = direct.setPositionTpsl(keys, entry.symbol, entry.side, planType, price)
+        return (r.status == DirectStatus.ACCEPTED) to r.message
     }
 
     /**
@@ -794,26 +787,9 @@ object ExecutionRouter {
     private suspend fun sendClose(
         entry: LedgerEntry, size: String, clientOid: String, full: Boolean, isDirect: Boolean, creds: VenueCredentials?, token: String?
     ): Pair<DirectStatus, String> {
-        if (isDirect) {
-            if (creds == null) return DirectStatus.NOT_SENT to "no device API keys"
-            val r = direct.closePartial(creds, entry.symbol, entry.side, size, clientOid)
-            return r.status to r.message
-        }
-        if (token == null) return DirectStatus.NOT_SENT to "not signed in"
-        return try {
-            val body = JSONObject().put("exchange", entry.exchange).put("symbol", entry.symbol).put("side", entry.side)
-                .put("size", size).put("clientOrderId", clientOid).put("full", full).toString()
-            val r = ApiClient.postJson("/api/positions/partial-close", body, token)
-            val j = try { JSONObject(r.body) } catch (_: Exception) { null }
-            val status = when {
-                j != null && j.optBoolean("ok", false) -> DirectStatus.ACCEPTED
-                j != null && r.code in 400..499 -> DirectStatus.REJECTED
-                else -> DirectStatus.AMBIGUOUS
-            }
-            status to j?.optString("error").orEmpty().ifEmpty { "HTTP ${r.code}" }
-        } catch (c: CancellationException) { throw c } catch (e: Exception) {
-            (if (DirectExchange.definitelyNotSent(e)) DirectStatus.NOT_SENT else DirectStatus.AMBIGUOUS) to DirectExchange.describe(e)
-        }
+        val keys = creds ?: credentialsFor(entry.exchange) ?: return DirectStatus.NOT_SENT to "no device API keys"
+        val r = direct.closePartial(keys, entry.symbol, entry.side, size, clientOid)
+        return r.status to r.message
     }
 
     /**
@@ -894,14 +870,8 @@ object ExecutionRouter {
         protective: Boolean = false
     ): Boolean {
         if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) return false
-        if (isDirect) return creds != null && direct.amendStopLoss(entry.exchange, creds, position, stopPrice)
-        if (token == null) return false
-        return try {
-            val body = JSONObject().put("exchange", entry.exchange).put("symbol", entry.symbol)
-                .put("side", entry.side).put("stopLoss", stopPrice).put("protective", protective).toString()
-            val response = ApiClient.postJson("/api/positions/trailing-stop", body, token)
-            response.code in 200..299 && JSONObject(response.body).optBoolean("ok", false)
-        } catch (c: CancellationException) { throw c } catch (_: Exception) { false }
+        val keys = creds ?: credentialsFor(entry.exchange) ?: return false
+        return direct.amendStopLoss(entry.exchange, keys, position, stopPrice)
     }
 
     private fun setPartial(entry: LedgerEntry, state: String?, note: String) {

@@ -1,3 +1,4 @@
+import { serverExecutionOff } from "../server-execution.ts";
 import { newestKeys } from "./guard.ts";
 /**
  * Keeps every live position on a trailing profit stop and removes fixed stop-loss orders.
@@ -159,8 +160,10 @@ export async function recentTpslActions(env: any, count = 20): Promise<{ at: str
 /** One pass over every live position. Every change, including each cancelled stop-loss price, is written to the audit log. */
 export async function enforceLiveTpsl(env: any, deps: { fetchImpl?: typeof fetch; now?: () => number } = {}): Promise<TpslAction[]> {
   const c = tpslConfig(env), out: TpslAction[] = [];
-  await bitgetSweep(env, c, deps, out);
-  await oandaSweep(env, c, deps, out);
+  // With server execution off the phone keeps the trailing stops, so only virtual-fund accounts are swept here.
+  const off = serverExecutionOff(env);
+  if (!off || env.BITGET_DEMO_TRADING === "true") await bitgetSweep(env, c, deps, out);
+  if (!off || env.OANDA_ENVIRONMENT === "practice") await oandaSweep(env, c, deps, out);
   const kv = env.ETI_EXECUTION_LOG;
   if (out.length && kv) {
     const at = new Date((deps.now ?? Date.now)()).toISOString();

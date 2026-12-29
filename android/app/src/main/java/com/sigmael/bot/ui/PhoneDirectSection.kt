@@ -83,6 +83,9 @@ fun PhoneDirectSection(state: TradeDeskState) {
             positions.forEach { p ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${p.symbol} ${if (p.long) "LONG" else "SHORT"} ${p.size}\nentry ${p.entry} · PnL %.2f".format(p.pnl), fontSize = 12.sp, color = if (p.pnl >= 0) Positive else Negative, modifier = Modifier.weight(1f))
+                    listOf(0.25, 0.5).forEach { part ->
+                        TextButton(enabled = !busy, onClick = { run { phone.closePart(p, part).also { positions = phone.positions() } } }) { Text("${(part * 100).toInt()}%") }
+                    }
                     TextButton(enabled = !busy, onClick = { run { phone.close(p).also { positions = phone.positions() } } }) { Text("Close") }
                 }
             }

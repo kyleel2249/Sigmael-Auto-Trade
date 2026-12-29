@@ -66,11 +66,11 @@ class PhoneVerifierTest {
     }
 
     @Test
-    fun phoneRouteOnlyWhenEnabledBlockedAndLive() {
+    fun liveOrdersAlwaysUseThePhoneRoute() {
         assertTrue(ExecutionRouter.usesPhoneRoute(true, true, "live"))
-        assertTrue(!ExecutionRouter.usesPhoneRoute(false, true, "live"))
-        assertTrue(!ExecutionRouter.usesPhoneRoute(true, false, "live"))
-        assertTrue(!ExecutionRouter.usesPhoneRoute(true, true, null))
+        assertTrue(ExecutionRouter.usesPhoneRoute(false, true, "live"))
+        assertTrue(ExecutionRouter.usesPhoneRoute(true, false, "live"))
+        assertTrue(ExecutionRouter.usesPhoneRoute(true, true, null))
     }
 
     @Test

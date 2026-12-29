@@ -343,6 +343,28 @@ class BitgetDirect(
         return orderId(signed("POST", "/api/v3/trade/place-order", body = payload) as? JSONObject)
     }
 
+    /** Market-closes part of a position. It only reduces, and leaves the position's TPSL orders alone. */
+    fun closePart(position: DirectPosition, fraction: Double, clientOid: String) {
+        if (!(fraction > 0.0 && fraction < 1.0)) throw BitgetDirectException("Choose a part between 0 and 100%, or close all.")
+        val rules = rules(position.symbol)
+        val size = rules.size(position.size * fraction)
+        if (size.signum() <= 0 || size < rules.minSize) throw BitgetDirectException("That part is below Bitget's minimum. Choose a larger part or close all.")
+        val closeSide = if (position.long) "sell" else "buy"
+        if (uta) {
+            val body = JSONObject().put("category", PRODUCT).put("symbol", position.symbol).put("qty", size.toPlainString())
+                .put("side", closeSide).put("orderType", "market").put("marginMode", position.marginMode).put("clientOid", clientOid)
+            if (position.hedge) body.put("posSide", if (position.long) "long" else "short") else body.put("reduceOnly", "yes")
+            orderId(signed("POST", "/api/v3/trade/place-order", body = body) as? JSONObject)
+            return
+        }
+        val body = JSONObject().put("symbol", position.symbol).put("productType", PRODUCT).put("marginCoin", position.marginCoin)
+            .put("marginMode", position.marginMode).put("size", size.toPlainString()).put("orderType", "market").put("clientOid", clientOid)
+        // Classic hedge mode names the position side with tradeSide=close; one-way mode names the opposite side.
+        if (position.hedge) body.put("side", if (position.long) "buy" else "sell").put("tradeSide", "close")
+        else body.put("side", closeSide).put("reduceOnly", "YES")
+        orderId(signed("POST", "/api/v2/mix/order/place-order", body = body) as? JSONObject)
+    }
+
     fun close(position: DirectPosition) {
         if (uta) {
             val body = JSONObject().put("category", PRODUCT).put("symbol", position.symbol)

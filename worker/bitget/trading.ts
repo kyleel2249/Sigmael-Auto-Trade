@@ -29,7 +29,7 @@ export interface BitgetLiveDeps { fetchImpl?: typeof fetch; now?:()=>number }
 type Sent = { ok:true; data:any } | { ok:false; definite:boolean; status:number; data:any };
 export async function bitgetPost(env:BitgetLiveEnv,path:string,payload:Record<string,unknown>,deps:BitgetLiveDeps):Promise<Sent>{
   const c=bitgetCreds(env as any); if(!c.complete) return {ok:false,definite:true,status:503,data:{code:"credentials_missing",missing:c.missing}};
-  if(bitgetWriteBlocked(env,path,payload)) return {ok:false,definite:true,status:423,data:{code:"server_execution_off",message:SERVER_EXECUTION_OFF_MESSAGE}};
+  if(bitgetWriteBlocked(env)) return {ok:false,definite:true,status:423,data:{code:"server_execution_off",message:SERVER_EXECUTION_OFF_MESSAGE}};
   let shape=(d:any)=>d;
   if(isUta(env)){
     try{

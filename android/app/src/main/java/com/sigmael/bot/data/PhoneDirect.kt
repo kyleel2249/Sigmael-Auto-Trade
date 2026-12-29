@@ -138,6 +138,13 @@ class PhoneDirect(context: Context) {
         io { api -> api.close(position); "Close sent for ${position.symbol}." }
     }
 
+    suspend fun closePart(position: DirectPosition, fraction: Double): String = trading.withLock {
+        io { api ->
+            api.closePart(position, fraction, TradeRules.clientOrderId(ByteArray(12).also(SecureRandom()::nextBytes)))
+            "Closing ${(fraction * 100).toInt()}% of ${position.symbol}."
+        }
+    }
+
     /** Stops the phone agents, cancels pending orders and closes every Gold, GBP and EUR position. */
     suspend fun closeAll(): String = trading.withLock {
         agentsOn = false

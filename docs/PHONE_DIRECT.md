@@ -1,9 +1,9 @@
 # Phone-direct trading (Android)
 
-All live trades are sent by the Android app on the phone's own connection. Cloudflare does not open live positions.
+All live trades are sent by the Android app on the phone's own connection. Cloudflare sends nothing that opens, changes, closes or cancels a real position.
 
-- The Worker default `ETI_SERVER_EXECUTION=false` refuses new real-money entries from every server path, including the web dashboard and scheduled agents. Set it to `true` to allow them again.
-- The Worker can still cancel orders, close positions and place protective exits.
+- The Worker default `ETI_SERVER_EXECUTION=false` refuses every real-money write from every server path: entries, closes, cancels and stops, on Bitget and OANDA. Set it to `true` to hand execution back.
+- Trailing stops are set and moved only by this phone, so keep it running and online while positions are open. OANDA positions must be managed in OANDA's own app.
 - The Worker still analyses the market for the phone agents (`/api/agents/phone-plan`), and still runs Demo orders.
 
 ## Set up
