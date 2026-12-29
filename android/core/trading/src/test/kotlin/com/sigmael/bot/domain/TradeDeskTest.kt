@@ -38,11 +38,11 @@ class TradeDeskTest {
         TradeRules.PORTFOLIOS.forEachIndexed { index, portfolio ->
             assertEquals(expected[index][0], portfolio.symbol)
             assertEquals(expected[index][1], TradeRules.strategyFor(portfolio.symbol))
-            assertEquals(expected[index][2], TradeRules.agentFor(portfolio.symbol, true))
-            assertEquals(expected[index][3], TradeRules.agentFor(portfolio.symbol, false))
+            assertEquals(expected[index][2], TradeRules.agentFor(portfolio.symbol, DeskStyle.DAY_TRADING))
+            assertEquals(expected[index][3], TradeRules.agentFor(portfolio.symbol, DeskStyle.SCALPING))
         }
         assertNull(TradeRules.strategyFor("BTCUSDT"))
-        assertNull(TradeRules.agentFor("BTCUSDT", true))
+        assertNull(TradeRules.agentFor("BTCUSDT", DeskStyle.DAY_TRADING))
     }
     @Test
     fun liveOrdersNeedNoStopLossAndTakeProfitIsOptional() {

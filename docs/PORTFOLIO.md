@@ -10,7 +10,7 @@ Automated trading is restricted to these three portfolios:
 | GBP | `GBPUSDUSDT` | Swing | LONG · 15m | SHORT · 1m |
 | EUR | `EURUSDUSDT` | Position | LONG · 15m | SHORT · 1m |
 
-There are exactly six autonomous trading agents: one long-only day trader and one short-only scalper per portfolio. Each pair has one fixed strategy. Agents cannot change symbols, directions or strategy assignments. The assignments are defined in `worker/agents/portfolio-config.ts` and mirrored in the Android `TradeRules` allowlist.
+There are exactly six autonomous trading agents: one day trader and one scalper per portfolio, each able to go long or short. Each pair has one fixed strategy. Agents cannot change symbols, or strategy assignments. The assignments are defined in `worker/agents/portfolio-config.ts` and mirrored in the Android `TradeRules` allowlist.
 
 Risk, security, audit, market-data, liquidity and execution checks are shared control services. They do not have independent order-submission authority and are not additional trading agents. The deterministic analysis modules provide evidence to the six assigned traders; they cannot trade independently.
 

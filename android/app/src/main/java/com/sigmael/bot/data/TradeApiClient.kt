@@ -202,9 +202,9 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     private fun orderBody(ticket: OrderTicket): JSONObject {
         val strategy = TradeRules.strategyFor(ticket.symbol)
             ?: throw TradeException("Only the three assigned portfolios can trade.")
-        val agentId = TradeRules.agentFor(ticket.symbol, ticket.buy)
+        val agentId = TradeRules.agentFor(ticket.symbol, ticket.style)
             ?: throw TradeException("No assigned trading agent for this portfolio.")
-        val interval = if (ticket.buy) "15m" else "1m"
+        val interval = ticket.style.interval
         val source = JSONObject()
             .put("actorType", "manual_user")
             .put("actorId", agentId)

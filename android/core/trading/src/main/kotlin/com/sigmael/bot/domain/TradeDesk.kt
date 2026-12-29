@@ -15,13 +15,15 @@ data class OrderTicket(
     val limit: Boolean,
     val quantity: Double?,
     val limitPrice: Double?,
-    val takeProfit: Double?
+    val takeProfit: Double?,
+    /** Which of the portfolio's two agents the order belongs to. Either one may buy or sell. */
+    val style: DeskStyle = DeskStyle.DAY_TRADING
 ) {
     val side: String get() = if (buy) "buy" else "sell"
     val type: String get() = if (limit) "limit" else "market"
 
     fun summary(): String = buildString {
-        append(if (mode == DeskMode.DEMO) "PAPER" else "LIVE").append(' ').append(side.uppercase()).append(' ').append(quantity).append(' ').append(symbol).append(' ').append(type)
+        append(if (mode == DeskMode.DEMO) "PAPER" else "LIVE").append(' ').append(side.uppercase()).append(' ').append(quantity).append(' ').append(symbol).append(' ').append(type).append(" · ").append(style.label)
         if (limit) append(" @ ").append(limitPrice)
         if (mode == DeskMode.LIVE || buy) {
             append(" · TPSL automatic")
@@ -54,9 +56,9 @@ object TradeRules {
 
     fun strategyFor(symbol: String): String? = portfolioFor(symbol)?.strategy
 
-    /** A buy belongs to the long-only day trader; a sell belongs to the short-only scalper. */
-    fun agentFor(symbol: String, buy: Boolean): String? = portfolioFor(symbol)?.let {
-        if (buy) it.dayTraderAgentId else it.scalperAgentId
+    /** The style picks the agent; direction never does. Agent ids keep their historical suffixes. */
+    fun agentFor(symbol: String, style: DeskStyle): String? = portfolioFor(symbol)?.let {
+        if (style == DeskStyle.SCALPING) it.scalperAgentId else it.dayTraderAgentId
     }
 
     private val aliases = mapOf(

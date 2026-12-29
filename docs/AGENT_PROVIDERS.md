@@ -6,12 +6,12 @@ There are exactly six autonomous trading agents:
 
 | Portfolio | Agent | Role | Side | Timeframe | Strategy |
 |---|---|---|---|---|---|
-| Gold | `gold_day_long` | Day trader | LONG | 15m | Intraday |
-| Gold | `gold_scalper_short` | Scalper | SHORT | 1m | Intraday |
-| GBP | `gbp_day_long` | Day trader | LONG | 15m | Swing |
-| GBP | `gbp_scalper_short` | Scalper | SHORT | 1m | Swing |
-| EUR | `eur_day_long` | Day trader | LONG | 15m | Position |
-| EUR | `eur_scalper_short` | Scalper | SHORT | 1m | Position |
+| Gold | `gold_day_long` | Day trader | LONG or SHORT | 15m | Intraday |
+| Gold | `gold_scalper_short` | Scalper | LONG or SHORT | 1m | Intraday |
+| GBP | `gbp_day_long` | Day trader | LONG or SHORT | 15m | Swing |
+| GBP | `gbp_scalper_short` | Scalper | LONG or SHORT | 1m | Swing |
+| EUR | `eur_day_long` | Day trader | LONG or SHORT | 15m | Position |
+| EUR | `eur_scalper_short` | Scalper | LONG or SHORT | 1m | Position |
 
 The internal Commander, Quant, Trend, Momentum, Liquidity, Risk, Execution and other deterministic evidence modules are analysis/control components. They are not independent trading agents and have no order-submission authority.
 

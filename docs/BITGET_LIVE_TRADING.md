@@ -37,7 +37,7 @@ New live orders require all of the following:
 - Fresh market/account state, exchange contract filters and approved margin/leverage
 - Protective stop/take-profit levels, risk approval and an inactive kill switch
 
-The day-trader profile may use internal paper or gated Bitget live execution. The short-only scalpers require live futures; the internal-paper ledger does not open short positions.
+Both profiles can go long or short on the Demo futures simulator or gated Bitget live futures; the legacy internal-paper ledger does not open short positions.
 
 An accepted order is not necessarily filled. Ambiguous responses remain reserved until exchange order/fill reconciliation determines the outcome. No withdrawal, transfer or funding route is exposed.
 

@@ -325,3 +325,30 @@ test("a configured minimum score skips weak signals but still records them for m
   assert.equal(ledger.length, 3);
   assert.ok(ledger.every((r: any) => r.taken === false && r.status === "open"));
 });
+
+test("a scalper opens long and a day trader opens short, and neither trades against the other's open position", async () => {
+  const gates = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_EXECUTION_MODE: "bitget_live", ETI_BITGET_LIVE_ENABLED: "true", ETI_BITGET_EGRESS_VERIFIED: "true", BITGET_API_KEY: "key", BITGET_API_SECRET: "secret", BITGET_API_PASSPHRASE: "pass", ETI_EXECUTION_TOKEN: "master-token", ETI_AGENT_DB: {} };
+  const market = (action: "BUY" | "SELL", sent: any[]) => ({ fetch: async (req: Request) => {
+    const path = new URL(req.url).pathname;
+    if (path === "/api/agents/execute") { sent.push(await req.json()); return Response.json({ ok: true, decision: { action }, broker: { outcome: "accepted" } }, { status: 201 }); }
+    if (path === "/api/analysis/liquidity-fvg") return Response.json({ autopilotEligible: true, direction: action, score: 90, safety: { submitsOrder: false, bypassesRiskManager: false } });
+    if (path === "/api/omnisignal") return Response.json({ decision: action, tradeable: true, confidence: 90, validation: { hardFailures: [] } });
+    return Response.json({ decision: { action, confidence: 0.9, consensus: { agreement: action === "BUY" ? 0.9 : -0.9 } }, risk: { approved: true }, security: { severity: "none" } });
+  } });
+  const flat = { loadBitgetState: async () => ({ positions: [], orders: [] }) };
+  for (const [style, action, role] of [["scalping", "BUY", "scalper"], ["day_trading", "SELL", "day_trader"]] as const) {
+    const sent: any[] = [];
+    const result = await runAgentAutopilotCycle({ ...gates, ETI_EXECUTION_LOG: memoryKV() } as any, market(action, sent), 1_860_000, style, { ...flat, loadCandles: async () => [] });
+    assert.equal(result.submitted, 3);
+    assert.ok(sent.every((b) => b.signal.direction === action));
+    assert.ok(result.outcomes.every((o: any) => o.role === role && o.signalSide === action));
+  }
+  const kv = memoryKV(), env: any = { ...gates, ETI_EXECUTION_LOG: kv }, sent: any[] = [];
+  await runAgentAutopilotCycle(env, market("BUY", sent), 1_860_000, "scalping", flat);
+  const held = { loadBitgetState: async () => ({ positions: [{ symbol: "XAUUSDT", total: "0.1", holdSide: "long" }], orders: [] }), loadCandles: async () => [] };
+  for (const k of [...kv.data.keys()]) if (k.startsWith("agent-autopilot:live-lock:")) kv.data.delete(k);
+  const second = await runAgentAutopilotCycle(env, market("SELL", sent), 2_760_000, "day_trading", held);
+  const gold: any = second.outcomes.find((o: any) => o.symbol === "XAUUSDT");
+  assert.equal(gold.reason, "live_position_already_open");
+  assert.deepEqual(gold.heldBy, { agentId: "gold_scalper_short", role: "scalper", direction: "long" });
+});

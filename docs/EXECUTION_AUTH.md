@@ -4,7 +4,7 @@
 
 The Cloudflare Worker is the sole production order-submission authority. It accepts new autonomous entries only from the six registered agents assigned to Gold, GBP and EUR. The only enabled live venue is Bitget USDT-margined futures.
 
-| Portfolio | Symbol | Long-only day trader | Short-only scalper | Strategy |
+| Portfolio | Symbol | Day trader (long/short) | Scalper (long/short) | Strategy |
 |---|---|---|---|---|
 | Gold | `XAUUSDT` | `gold_day_long` | `gold_scalper_short` | `intraday` |
 | GBP | `GBPUSDUSDT` | `gbp_day_long` | `gbp_scalper_short` | `swing` |
@@ -12,7 +12,7 @@ The Cloudflare Worker is the sole production order-submission authority. It acce
 
 ## Internal paper mode
 
-Internal paper execution is simulated and does not contact an exchange. It is restricted to the three assigned long-only day traders. The internal paper ledger does not open short positions; short-only scalpers skip entries in paper mode.
+Internal paper execution is simulated and does not contact an exchange. It is restricted to the assigned agents. The legacy internal paper ledger does not open short positions; use the Demo futures simulator for shorts.
 
 ## Live authorization
 

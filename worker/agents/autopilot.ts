@@ -102,6 +102,7 @@ export function readAutopilotConfig(env: AgentAutopilotEnv): AutopilotConfig {
 }
 
 const ASSUMED_RISK_FRACTION = 0.02;
+const ownerKey = (demo: boolean, symbol: string) => "agent-autopilot:owner:" + (demo ? "demo:" : "live:") + symbol;
 
 function accountFromLedger(ledger: any, symbol: string, now: number) {
   const cash = Number(ledger.cash), start = Number(ledger.startingBalance);
@@ -364,7 +365,14 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       if (exchangeMode) {
         // One position per symbol: whichever agent holds it, the other waits, so long and short never fight.
         if (await env.ETI_EXECUTION_LOG.get(liveLock)) { recordOutcome({ symbol, status: "skipped", reason: "live_symbol_lock_active" }); continue; }
-        if (livePositionSymbols.has(symbol)) { recordOutcome({ symbol, status: "skipped", reason: "live_position_already_open", councilDiagnostics, council: councilSummary, strategies: strategyResults }); continue; }
+        if (livePositionSymbols.has(symbol)) {
+          // Name the agent holding the symbol, only when its recorded direction matches the open position.
+          const held = livePositions.find((p: any) => String(p.symbol ?? "").toUpperCase() === symbol);
+          const heldSide = String(held?.holdSide ?? held?.posSide ?? "").toLowerCase();
+          const owner = await env.ETI_EXECUTION_LOG.get(ownerKey(demoMode, symbol)).then((v: string | null) => v ? JSON.parse(v) : null).catch(() => null);
+          const heldBy = owner && owner.direction === heldSide ? { agentId: owner.agentId, role: owner.role, direction: owner.direction } : null;
+          recordOutcome({ symbol, status: "skipped", reason: "live_position_already_open", heldSide: heldSide || null, heldBy, councilDiagnostics, council: councilSummary, strategies: strategyResults }); continue;
+        }
         if (liveOrderSymbols.has(symbol)) { recordOutcome({ symbol, status: "skipped", reason: "live_order_already_open", council: councilSummary, strategies: strategyResults }); continue; }
         if (liveActiveSymbols.size + submitted >= maxPositions) { recordOutcome({ symbol, status: "skipped", reason: "max_live_positions", council: councilSummary, strategies: strategyResults }); continue; }
       } else {
@@ -405,6 +413,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       seen.execution = result;
       if (response.status >= 200 && response.status < 300 && result.ok) {
         submitted++;
+        if (exchangeMode) await env.ETI_EXECUTION_LOG.put(ownerKey(demoMode, symbol), json({ agentId: assignment.agentId, role: assignment.role, direction: tradeAction === "BUY" ? "long" : "short" }), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
         // Kept so the open position can show why it was entered and which agents agreed.
         await env.ETI_EXECUTION_LOG.put("trade-reason:" + clientOrderId, json({ style, confidence, agreement, rationale: councilDiagnostics.rationale, strategies: alignedStrategies.map(x => x.strategy),
           agents: councilDiagnostics.reports.filter((r: any) => r.stance === "bullish" || r.stance === "bearish").map((r: any) => r.agent + ": " + r.stance).slice(0, 12) }), { expirationTtl: 60 * 60 * 24 * 90 }).catch(() => undefined);

@@ -23,7 +23,7 @@ The system uses deterministic calculations and does not use LLMs. Risk approval 
 
 ## Paper and live
 
-Day traders can use the internal-paper ledger or gated Bitget USDT futures. Internal paper is long-only. Short-only scalpers therefore skip paper execution and require live futures mode.
+Day traders can use the internal-paper ledger or gated Bitget USDT futures. Day traders and scalpers can both go long or short. The legacy internal-paper ledger cannot hold shorts, so short signals need the Demo futures simulator or live futures.
 
 Live execution requires explicit enablement, verified Worker-to-Bitget private API connectivity, complete credentials, audit storage, fresh data, protective levels and risk approval. A submitted/accepted order is not necessarily filled; confirm its exchange status and reconciled position.
 

@@ -48,14 +48,14 @@ class TradingModelsTest {
         assertEquals("intraday", TradeRules.strategyFor("XAUUSDT"))
         assertEquals("swing", TradeRules.strategyFor("GBPUSDUSDT"))
         assertEquals("position", TradeRules.strategyFor("EURUSDUSDT"))
-        assertEquals("gold_day_long", TradeRules.agentFor("XAUUSDT", true))
-        assertEquals("gold_scalper_short", TradeRules.agentFor("XAUUSDT", false))
-        assertEquals("gbp_day_long", TradeRules.agentFor("GBPUSDUSDT", true))
-        assertEquals("gbp_scalper_short", TradeRules.agentFor("GBPUSDUSDT", false))
-        assertEquals("eur_day_long", TradeRules.agentFor("EURUSDUSDT", true))
-        assertEquals("eur_scalper_short", TradeRules.agentFor("EURUSDUSDT", false))
+        assertEquals("gold_day_long", TradeRules.agentFor("XAUUSDT", DeskStyle.DAY_TRADING))
+        assertEquals("gold_scalper_short", TradeRules.agentFor("XAUUSDT", DeskStyle.SCALPING))
+        assertEquals("gbp_day_long", TradeRules.agentFor("GBPUSDUSDT", DeskStyle.DAY_TRADING))
+        assertEquals("gbp_scalper_short", TradeRules.agentFor("GBPUSDUSDT", DeskStyle.SCALPING))
+        assertEquals("eur_day_long", TradeRules.agentFor("EURUSDUSDT", DeskStyle.DAY_TRADING))
+        assertEquals("eur_scalper_short", TradeRules.agentFor("EURUSDUSDT", DeskStyle.SCALPING))
         assertEquals(null, TradeRules.strategyFor("BTCUSDT"))
-        assertEquals(null, TradeRules.agentFor("BTCUSDT", true))
+        assertEquals(null, TradeRules.agentFor("BTCUSDT", DeskStyle.DAY_TRADING))
     }
     @Test
     fun agentConfidenceMustBeFiniteAndWithinUnitInterval() {

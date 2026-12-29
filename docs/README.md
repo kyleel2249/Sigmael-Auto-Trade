@@ -21,4 +21,4 @@
 
 Documents covering Global Alpha, Binance testnet, Bybit, Alpaca, OANDA, MT5, broad market discovery and prior multi-agent designs are historical or read-only unless a current production document explicitly states otherwise. They do not expand the active trading universe or grant order-submission authority.
 
-Production trading is restricted to Gold (`XAUUSDT`), GBP (`GBPUSDUSDT`) and EUR (`EURUSDUSDT`), with one long-only day trader and one short-only scalper assigned to each portfolio.
+Production trading is restricted to Gold (`XAUUSDT`), GBP (`GBPUSDUSDT`) and EUR (`EURUSDUSDT`), with one day trader and one scalper (each can go long or short) assigned to each portfolio.

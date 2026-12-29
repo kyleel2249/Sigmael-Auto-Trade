@@ -237,7 +237,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         if (busy || !orderEntry) return
         val ticket = OrderTicket(
             active, mode, buy, limit, TradeRules.positive(quantity), TradeRules.positive(limitPrice),
-            TradeRules.positive(takeProfit)
+            TradeRules.positive(takeProfit), chartStyle
         )
         val problem = TradeRules.problem(ticket, price)
         if (problem != null) message = problem else pending = Pending.Order(ticket)
