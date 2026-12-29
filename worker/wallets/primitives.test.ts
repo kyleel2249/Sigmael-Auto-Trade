@@ -68,3 +68,13 @@ test("webauthn registration policy: user verification required, synced passkeys 
   assert.equal(((await verifyRegistration({ ...r, clientDataJSON: b64u(new TextEncoder().encode("{}")) }, E(chal))) as any).reason, "wrong_ceremony_type");
   assert.match(((await verifyRegistration({ clientDataJSON: "!!", attestationObject: "x" }, E(chal))) as any).reason, /registration_invalid/);
 });
+
+test("secret detector: a WIF-shaped run inside a random WebAuthn blob is not a key, a whole key still is", () => {
+  const wif = "K" + "x".repeat(51), blob = "o2Nm_" + wif + "-hZ2F0dFN0";
+  for (const field of ["attestationObject", "clientDataJSON", "authenticatorData", "signature", "credentialId", "rawId"]) {
+    assert.equal(findSecret({ [field]: blob }), null, field);
+    assert.equal(findSecret({ [field]: wif })?.kind, "wif", field);
+  }
+  assert.equal(findSecret({ note: blob })?.kind, "wif"); // free text keeps the strict rule
+  assert.equal(findSecret({ signature: "key " + wif })?.kind, "wif"); // not base64url, so not a blob
+});

@@ -12,8 +12,13 @@ export function looksLikeMnemonic(s: string): boolean {
   const w = s.trim().toLowerCase().split(/\s+/);
   return [12, 15, 18, 21, 24].includes(w.length) && w.every((x) => /^[a-z]{3,8}$/.test(x)) && new Set(w).size >= Math.ceil(w.length * 0.75);
 }
+// WebAuthn values are long random base64url blobs. A run inside one can be shaped like a WIF key by chance, which refused genuine passkey
+// enrolments at random. In these fields a key is only reported when the WHOLE value is one.
+const WEBAUTHN_FIELDS: readonly string[] = ["credentialId", "rawId", "clientDataJSON", "attestationObject", "authenticatorData", "signature"];
+const isEncodedBlob = (key: string, s: string) => WEBAUTHN_FIELDS.includes(key) && /^[A-Za-z0-9_-]+={0,2}$/.test(s);
+const wholeWif = (s: string) => s.match(WIF)?.[0] === s;
 export type SecretKind = "mnemonic" | "hex_private_key" | "wif" | "xprv" | "pem_private_key" | "labelled_secret" | "share";
-export function detectSecret(s: string, opts: { allowHex64?: boolean } = {}): SecretKind | null {
+export function detectSecret(s: string, opts: { allowHex64?: boolean; encodedBlob?: boolean } = {}): SecretKind | null {
   if (typeof s !== "string" || s.length < 12) return null;
   // A whole 64-hex digest (MAC, hash, transaction id) is not a 51-52 character WIF key, even though a run inside it can look like one.
   if (opts.allowHex64 && /^(0x)?[0-9a-fA-F]{64}$/.test(s)) return null;
@@ -22,14 +27,14 @@ export function detectSecret(s: string, opts: { allowHex64?: boolean } = {}): Se
   if (XPRV.test(s)) return "xprv";
   if (LABEL.test(s)) return "labelled_secret";
   if (looksLikeMnemonic(s)) return "mnemonic";
-  if (WIF.test(s)) return "wif";
+  if (opts.encodedBlob ? wholeWif(s) : WIF.test(s)) return "wif";
   if (!opts.allowHex64 && HEX64.test(s)) return "hex_private_key";
   return null;
 }
 /** First secret-looking string anywhere in a JSON-like value, or null. Field names listed in `hexOk` may carry 64-hex values (transaction hashes). */
 export function findSecret(v: unknown, hexOk: readonly string[] = ["txRef", "txId", "digest", "id", "actionId", "credentialId", "signature", "authenticatorData", "clientDataJSON", "attestationObject", "rawId", "hash", "plainHash", "mac"], key = "", depth = 0): { path: string; kind: SecretKind } | null {
   if (depth > 8) return null;
-  if (typeof v === "string") { const k = detectSecret(v, { allowHex64: hexOk.includes(key) }); return k ? { path: key || "(value)", kind: k } : null; }
+  if (typeof v === "string") { const k = detectSecret(v, { allowHex64: hexOk.includes(key), encodedBlob: isEncodedBlob(key, v) }); return k ? { path: key || "(value)", kind: k } : null; }
   if (Array.isArray(v)) { for (const x of v) { const f = findSecret(x, hexOk, key, depth + 1); if (f) return f; } return null; }
   if (v && typeof v === "object") { for (const [k, x] of Object.entries(v)) { if (/^(seed|mnemonic|private_?key|secret|passphrase|password)$/i.test(k) && typeof x === "string" && x) return { path: k, kind: "labelled_secret" }; const f = findSecret(x, hexOk, k, depth + 1); if (f) return f; } }
   return null;
@@ -37,7 +42,7 @@ export function findSecret(v: unknown, hexOk: readonly string[] = ["txRef", "txI
 /** Deep copy with anything secret-looking replaced, for audit details and logs. */
 export function redact<T>(v: T, hexOk: readonly string[] = ["txRef", "txId", "digest", "id", "actionId", "credentialId", "signature", "authenticatorData", "clientDataJSON", "attestationObject", "rawId", "hash", "plainHash", "mac"], key = "", depth = 0): T {
   if (depth > 8) return "[deep]" as any;
-  if (typeof v === "string") return (detectSecret(v, { allowHex64: hexOk.includes(key) }) ? "[REDACTED]" : v.length > 2000 ? v.slice(0, 2000) + "…" : v) as any;
+  if (typeof v === "string") return (detectSecret(v, { allowHex64: hexOk.includes(key), encodedBlob: isEncodedBlob(key, v) }) ? "[REDACTED]" : v.length > 2000 ? v.slice(0, 2000) + "…" : v) as any;
   if (Array.isArray(v)) return v.map((x) => redact(x, hexOk, key, depth + 1)) as any;
   if (v && typeof v === "object") { const o: any = {}; for (const [k, x] of Object.entries(v)) o[k] = /^(seed|mnemonic|private_?key|secret|passphrase|password|d)$/i.test(k) && typeof x === "string" ? "[REDACTED]" : redact(x, hexOk, k, depth + 1); return o; }
   return v;
