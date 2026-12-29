@@ -234,13 +234,13 @@ export async function aotiPositions(env: any): Promise<OpenPosition[]> {
 export async function simPositions(env: any): Promise<OpenPosition[]> {
   const held = await demoPositions(env, (s) => price(env, s));
   return held.map((p) => {
-    const cost = p.entryPrice * p.quantity, lines = [p.stop ? "Stop at " + +p.stop.toPrecision(8) : "No stop", p.takeProfit ? "Take profit at " + +p.takeProfit.toPrecision(8) : "No take profit"];
+    const cost = p.entryPrice * p.quantity, lines = [p.stop ? "TPSL exits at " + +p.stop.toPrecision(8) : "TPSL waiting: arms only in profit", p.takeProfit ? "Take profit at " + +p.takeProfit.toPrecision(8) : "No take profit"];
     return {
       key: "sim:" + p.symbol, id: p.clientOrderId, book: "sim" as const, venue: "Demo futures (simulated)", symbol: p.symbol, side: p.direction, size: p.quantity, entry: p.entryPrice, mark: p.markPrice, pnl: p.unrealizedPnl,
       pnlPct: cost ? (p.unrealizedPnl / (cost / p.leverage)) * 100 : null, leverage: p.leverage, margin: cost / p.leverage, openedAt: Date.parse(p.openedAt), stop: p.stop, target: p.takeProfit,
-      tpsl: { state: p.stop || p.takeProfit ? "active" as const : "none" as const, summary: lines.join(" · "), trailing: "Fixed levels", lines },
+      tpsl: { state: p.stop ? "active" as const : "waiting" as const, summary: lines.join(" · "), trailing: p.stop ? "Exits at " + +p.stop.toPrecision(8) : "Not armed: not far enough in profit", lines },
       strategy: p.strategyId, agent: p.agentId, entryReason: "Simulated fill at the public market price.", attribution: "from the simulator's own position",
-      exitPlan: "Closes at the stop or take profit (checked every minute), or when you close it.", executions: [`${when(Date.parse(p.openedAt))} · opened ${p.quantity} @ ${p.entryPrice}`], orders: [], attention: [],
+      exitPlan: "Closes at take profit or the TPSL trailing profit stop (checked every minute), or when you close it. No stop-loss.", executions: [`${when(Date.parse(p.openedAt))} · opened ${p.quantity} @ ${p.entryPrice}`], orders: [], attention: [],
       monitored: "Checked every minute", canClose: true, canPartial: true,
     };
   });

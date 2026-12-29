@@ -22,6 +22,15 @@ const BODY = `
 <nav><a href="/">Dashboard</a><a href="/command">Command Centre</a><a href="/pro">ETI Pro</a><a href="/wallet"><b>Wallet</b></a><a href="/wallet/chain">On-chain wallet</a></nav>
 <h1>Wallet</h1>
 <div class="mut">Paper (simulated) wallet. No real funds are held or moved from this page.</div>
+<h2>Demo trading wallet</h2>
+<div class="mut">Agent runs and demo orders trade this account.</div>
+<div id="demoStatus" class="note" aria-live="polite">Loading demo wallet...</div>
+<div class="grid" id="demoKpis"></div>
+<div class="card"><b>Open demo positions and resting orders</b><div class="scroll"><table><thead><tr><th>Symbol</th><th>Side</th><th>Qty</th><th>Entry / limit</th><th>Mark</th><th>Unrealized</th></tr></thead><tbody id="demoPos"><tr><td colspan="6" class="mut">Loading...</td></tr></tbody></table></div></div>
+<div class="card" style="margin-top:12px"><b>Recent closed demo trades</b><div class="scroll"><table><thead><tr><th>Closed</th><th>Symbol</th><th>Side</th><th>Net</th><th>Reason</th></tr></thead><tbody id="demoClosed"></tbody></table></div></div>
+<div class="card" style="margin-top:12px"><b>Last agent run</b><div id="demoRun" class="mut">Loading...</div></div>
+<h2>Internal paper ledger</h2>
+<div class="mut">A separate account that only internal-paper orders change. Agent demo runs do not use it.</div>
 <div id="status" class="note">Loading wallet...</div>
 <div class="grid" id="kpis"></div>
 <div class="card"><b>Open positions</b><div class="scroll"><table><thead><tr><th>Symbol</th><th>Qty</th><th>Entry</th><th>Mark</th><th>Unrealized</th></tr></thead><tbody id="pos"><tr><td colspan="5" class="mut">Loading...</td></tr></tbody></table></div></div>
@@ -54,7 +63,29 @@ async function load(){
     $('pos').innerHTML=rows||'<tr><td colspan="5" class="mut">No open positions.</td></tr>';
   }catch(e){st.textContent='Wallet request failed: '+(e&&e.message?e.message:'network error')}
 }
-$('reload').onclick=load;load();
+var busy=false;
+function row(c,n){return '<tr><td colspan="'+n+'" class="mut">'+esc(c)+'</td></tr>'}
+async function loadDemo(){
+  if(busy)return;busy=true;var st=$('demoStatus');
+  try{
+    var r=await fetch('/api/demo/state',{cache:'no-store'}),d=await r.json();
+    if(!r.ok||!d.account)throw new Error(d.error||('HTTP '+r.status));
+    var a=d.account;
+    st.className='mut';st.textContent='Updated '+new Date().toLocaleTimeString();
+    $('demoKpis').innerHTML=kpi('Equity (USDT)',fmt(a.equity),sign(a.equity-a.startingBalance))+kpi('Balance',fmt(a.balance))+kpi('Available',fmt(a.available))+kpi('Used margin',fmt(a.usedMargin))+kpi('Unrealized P/L',fmt(a.unrealized),sign(a.unrealized))+kpi('Realized P/L',fmt(a.realized),sign(a.realized))+kpi('Closed trades',fmt(a.trades))+kpi('Starting balance',fmt(a.startingBalance));
+    var open=(d.positions||[]).map(function(x){return '<tr><td>'+esc(x.symbol)+'</td><td>'+esc(x.direction)+'</td><td>'+fmt(x.quantity,6)+'</td><td>'+fmt(x.entryPrice,5)+'</td><td>'+fmt(x.markPrice,5)+'</td><td class="'+sign(x.unrealizedPnl)+'">'+fmt(x.unrealizedPnl,4)+'</td></tr>'}).concat((d.pending||[]).map(function(x){return '<tr><td>'+esc(x.symbol)+'</td><td>'+esc(x.side)+' (waiting)</td><td>'+fmt(x.quantity,6)+'</td><td>'+fmt(x.limitPrice,5)+'</td><td></td><td></td></tr>'}));
+    $('demoPos').innerHTML=open.join('')||row('No open positions or resting orders.',6);
+    $('demoClosed').innerHTML=(d.closed||[]).slice(-20).reverse().map(function(t){return '<tr><td>'+esc(new Date(t.closedAt).toLocaleString())+'</td><td>'+esc(t.symbol)+'</td><td>'+esc(t.side)+'</td><td class="'+sign(t.net)+'">'+fmt(t.net,4)+'</td><td>'+esc(t.reason)+'</td></tr>'}).join('')||row('No closed trades yet.',5);
+  }catch(e){st.className='note';st.textContent='Demo wallet unavailable: '+(e&&e.message?e.message:'network error')}
+  try{
+    var q=await fetch('/api/autotrade',{cache:'no-store'}),j=await q.json(),l=j.last;
+    var text=!l?'No agent run recorded. Agents run when you press Run agents now on the trade page, or while the Android auto-trade loop is on.'
+      :new Date(l.at).toLocaleString()+' - '+(l.submitted||0)+' order(s)'+(l.skipped?' - skipped: '+l.skipped:'')+(l.outcomes||[]).map(function(o){return ' | '+o.symbol+' '+o.status+(o.reason||o.error?': '+(o.reason||o.error):'')}).join('');
+    $('demoRun').textContent=text;
+  }catch(e){$('demoRun').textContent='Agent status unavailable.'}
+  busy=false;
+}
+$('reload').onclick=function(){load();loadDemo()};load();loadDemo();setInterval(loadDemo,15000);
 })();
 `;
 

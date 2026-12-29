@@ -1,18 +1,25 @@
 /**
  * Credential-free Demo venue.
  * Uses public market prices and keeps simulated futures positions, fills and P&L in the execution KV.
- * It never contacts a broker. Exits: manual close (full or partial), stop and take-profit.
+ * It never contacts a broker. Exits: manual close (full or partial), take-profit and TPSL (the trailing profit stop).
+ * There is no stop-loss: `stop` on a position is the armed TPSL level and stays null until the trade is in profit.
+ * A Worker agent's limit order the market has not reached rests until it fills or expires.
  */
 import { authenticate, sameOrigin } from "./auth/session.ts";
 import { loadMinuteBars } from "./algo/market-inputs.ts";
 import { TRADING_SYMBOLS } from "./agents/portfolio-config.ts";
+import { advanceTrail, tpslConfig, type Trail } from "./trade-desk/tpsl.ts";
 
 type KV = { get(k: string): Promise<string | null>; put(k: string, v: string, o?: any): Promise<void>; delete?(k: string): Promise<void> };
-export type DemoEnv = { ETI_EXECUTION_LOG?: KV; ETI_KILL_SWITCH?: string; ETI_EXECUTION_TOKEN?: string };
+export type DemoEnv = { ETI_EXECUTION_LOG?: KV; ETI_KILL_SWITCH?: string; ETI_EXECUTION_TOKEN?: string; ETI_TPSL_CALLBACK_PCT?: string; ETI_TPSL_COST_PCT?: string; ETI_TPSL_MIN_PROFIT_PCT?: string };
 export type PriceOf = (symbol: string) => Promise<number | null>;
 export interface DemoPosition {
   symbol: string; direction: "long" | "short"; quantity: number; entryPrice: number; markPrice: number; unrealizedPnl: number; entryFee: number; leverage: number;
-  stop: number | null; takeProfit: number | null; openedAt: string; agentId: string; strategyId: string; clientOrderId: string;
+  stop: number | null; takeProfit: number | null; openedAt: string; agentId: string; strategyId: string; clientOrderId: string; trail?: Trail | null;
+}
+export interface DemoPending {
+  symbol: string; side: "buy" | "sell"; quantity: number; limitPrice: number; leverage: number; takeProfit: number | null;
+  createdAt: number; expiresAt: number; agentId: string; strategyId: string; clientOrderId: string;
 }
 export interface DemoTrade { ref: string; symbol: string; side: "buy" | "sell"; entry: number; exit: number; qty: number; openedAt: number; closedAt: number; gross: number; fees: number; net: number; agent: string; strategy: string; reason: string }
 
@@ -20,6 +27,7 @@ export const DEMO_STARTING_BALANCE = 10_000;
 const FEE_RATE = 0.0006, SLIPPAGE_BPS = 2, LIMIT_TOLERANCE_BPS = 10, TTL = { expirationTtl: 60 * 60 * 24 * 180 };
 const ACCOUNT_KEY = "demo-sim:account";
 const positionKey = (symbol: string) => "demo-sim:position:" + symbol;
+const pendingKey = (symbol: string) => "demo-sim:pending:" + symbol;
 const json = (v: unknown) => JSON.stringify(v);
 const reply = (v: unknown, status = 200) => new Response(json(v), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const n = (v: unknown) => (v !== null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : NaN);
@@ -35,8 +43,19 @@ async function read<T>(kv: KV, key: string, fallback: T): Promise<T> {
 const readAccount = (kv: KV) => read<{ closed: DemoTrade[] }>(kv, ACCOUNT_KEY, { closed: [] });
 const readPosition = async (kv: KV, symbol: string) => {
   const p = await read<DemoPosition | null>(kv, positionKey(symbol), null);
+  // Positions opened by earlier versions carried a stop-loss level; only an armed TPSL level counts.
+  return p && p.quantity > 0 ? { ...p, stop: p.trail?.stop ?? null } : null;
+};
+const readPending = async (kv: KV, symbol: string) => {
+  const p = await read<DemoPending | null>(kv, pendingKey(symbol), null);
   return p && p.quantity > 0 ? p : null;
 };
+const dropPending = (kv: KV, symbol: string) => kv.put(pendingKey(symbol), "null", { expirationTtl: 60 });
+export async function demoPending(env: DemoEnv): Promise<DemoPending[]> {
+  const kv = env.ETI_EXECUTION_LOG;
+  if (!kv) return [];
+  return (await Promise.all(TRADING_SYMBOLS.map((s) => readPending(kv, s)))).filter((p): p is DemoPending => !!p);
+}
 /** An emptied key, so this also works with stores that have no delete. */
 const dropPosition = (kv: KV, symbol: string) => kv.put(positionKey(symbol), "null", { expirationTtl: 60 });
 
@@ -70,7 +89,7 @@ export async function demoState(env: DemoEnv, priceOf?: PriceOf) {
     simulated: true as const, currency: "USDT",
     account: { startingBalance: DEMO_STARTING_BALANCE, balance, equity, available: Math.max(0, equity - usedMargin), usedMargin, realized, unrealized, trades: closed.length,
       winRate: closed.length ? (closed.filter((t) => t.net > 0).length / closed.length) * 100 : null },
-    positions, closed,
+    positions, closed, pending: await demoPending(env),
   };
 }
 
@@ -114,40 +133,69 @@ export async function placeDemoSimulatedOrder(env: DemoEnv, body: any, now = Dat
     return reply(await settle(kv, symbol, ref, "manual close", now, qty, oid), 201);
   }
   if (open) return refused("demo_position_already_open", 409, { symbol });
-  // The simulator fills immediately, so a limit order the market has not reached is refused instead of filled at a better price.
-  const limit = n(body?.limitPrice);
-  if (body?.type === "limit" && limit > 0 && (side === "buy" ? ref > limit * (1 + LIMIT_TOLERANCE_BPS / 10_000) : ref < limit * (1 - LIMIT_TOLERANCE_BPS / 10_000)))
-    return refused("demo_limit_not_reached", 409, { symbol, marketPrice: ref, limitPrice: limit });
-  const direction = side === "buy" ? "long" as const : "short" as const, d = direction === "long" ? 1 : -1;
-  const fillPrice = ref * (1 + (d * SLIPPAGE_BPS) / 10_000);
-  const leverage = Math.max(1, Math.min(20, Math.floor(n(body?.leverage) || 1)));
-  const notional = fillPrice * qty, fee = notional * FEE_RATE;
-  const { account } = await demoState(env);
-  if (notional / leverage + fee > account.available) return refused("demo_insufficient_balance", 409, { available: account.available, required: notional / leverage + fee });
-  // Only levels on the correct side of the fill are kept, so a bad plan can never close the trade at once.
-  const level = (v: unknown, towardProfit: boolean) => { const x = n(v); return x > 0 && (x - fillPrice) * d * (towardProfit ? 1 : -1) > 0 ? x : null; };
-  const at = new Date(now).toISOString();
-  const fill = { id: "sim-" + oid, orderId: "sim-" + oid, symbol, side, quantity: qty, price: fillPrice, notional, fee, feeRate: FEE_RATE, slippageBps: SLIPPAGE_BPS, filledAt: at };
-  const position: DemoPosition = { symbol, direction, quantity: qty, entryPrice: fillPrice, markPrice: ref, unrealizedPnl: (ref - fillPrice) * qty * d, entryFee: fee, leverage,
-    stop: level(body?.plan?.stop, false), takeProfit: level(body?.plan?.tp1, true), openedAt: at, clientOrderId: oid,
-    agentId: String(body?.executionSource?.actorId ?? "manual"), strategyId: String(body?.executionSource?.strategyId ?? "demo") };
-  const value = { ok: true, outcome: "filled", broker: "eti_demo_simulator", mode: "demo", environment: "bitget_demo", simulated: true, exchangeOrderPlaced: false, brokerContacted: false,
-    brokerOrderId: fill.orderId, clientOrderId: oid, symbol, side, quantity: qty, referencePrice: ref, order: fill, fill, position, executionSource: body?.executionSource ?? null, at, executedAt: at };
-  await kv.put(positionKey(symbol), json(position), TTL);
-  await record(kv, oid, at, value);
-  return reply(value, 201);
+  if (await readPending(kv, symbol)) return refused("demo_order_already_resting", 409, { symbol });
+  const limit = n(body?.limitPrice), leverage = Math.max(1, Math.min(20, Math.floor(n(body?.leverage) || 1)));
+  const order: DemoPending = { symbol, side: side as "buy" | "sell", quantity: qty, limitPrice: limit, leverage, takeProfit: n(body?.plan?.tp1) > 0 ? n(body.plan.tp1) : null,
+    createdAt: now, expiresAt: now + (body?.interval === "1m" ? 4 : 60) * 60_000,
+    agentId: String(body?.executionSource?.actorId ?? "manual"), strategyId: String(body?.executionSource?.strategyId ?? "demo"), clientOrderId: oid };
+  if (body?.type === "limit" && limit > 0 && (side === "buy" ? ref > limit * (1 + LIMIT_TOLERANCE_BPS / 10_000) : ref < limit * (1 - LIMIT_TOLERANCE_BPS / 10_000))) {
+    // A manual order is refused at once. A Worker agent's approved order waits for its entry price (`restIfUnreached` is set by the server only).
+    if (body?.restIfUnreached !== true) return refused("demo_limit_not_reached", 409, { symbol, marketPrice: ref, limitPrice: limit });
+    const at = new Date(now).toISOString();
+    await kv.put(pendingKey(symbol), json(order), TTL);
+    const value = { ok: true, outcome: "resting", broker: "eti_demo_simulator", mode: "demo", environment: "bitget_demo", simulated: true, exchangeOrderPlaced: false, brokerContacted: false,
+      brokerOrderId: "sim-" + oid, clientOrderId: oid, symbol, side, quantity: qty, referencePrice: ref, limitPrice: limit, order, executionSource: body?.executionSource ?? null, at };
+    await record(kv, oid, at, value);
+    return reply(value, 201);
+  }
+  const opened = await open_(env, kv, order, ref * (1 + ((side === "buy" ? 1 : -1) * SLIPPAGE_BPS) / 10_000), ref, body?.executionSource ?? null, now);
+  return "refused" in opened ? opened.refused : reply(opened.value, 201);
 }
 
-/** Closes every position whose stop or take-profit the current price has reached. Runs from the one-minute cron. */
+/** Opens a position at `fillPrice`, charging the fee. */
+async function open_(env: DemoEnv, kv: KV, o: DemoPending, fillPrice: number, ref: number, executionSource: unknown, now: number): Promise<{ refused: Response } | { value: Record<string, unknown> }> {
+  const { symbol, side, quantity: qty, leverage, clientOrderId: oid } = o;
+  const direction = side === "buy" ? "long" as const : "short" as const, d = direction === "long" ? 1 : -1;
+  const notional = fillPrice * qty, fee = notional * FEE_RATE;
+  const { account } = await demoState(env);
+  if (notional / leverage + fee > account.available) return { refused: refused("demo_insufficient_balance", 409, { available: account.available, required: notional / leverage + fee }) };
+  const at = new Date(now).toISOString();
+  const fill = { id: "sim-" + oid, orderId: "sim-" + oid, symbol, side, quantity: qty, price: fillPrice, notional, fee, feeRate: FEE_RATE, slippageBps: SLIPPAGE_BPS, filledAt: at };
+  // A take-profit on the wrong side of the fill is dropped, so it can never close the trade at once. No stop-loss is kept.
+  const position: DemoPosition = { symbol, direction, quantity: qty, entryPrice: fillPrice, markPrice: ref, unrealizedPnl: (ref - fillPrice) * qty * d, entryFee: fee, leverage,
+    stop: null, takeProfit: o.takeProfit !== null && (o.takeProfit - fillPrice) * d > 0 ? o.takeProfit : null, openedAt: at, clientOrderId: oid, agentId: o.agentId, strategyId: o.strategyId };
+  const value = { ok: true, outcome: "filled", broker: "eti_demo_simulator", mode: "demo", environment: "bitget_demo", simulated: true, exchangeOrderPlaced: false, brokerContacted: false,
+    brokerOrderId: fill.orderId, clientOrderId: oid, symbol, side, quantity: qty, referencePrice: ref, order: fill, fill, position, executionSource, at, executedAt: at };
+  await kv.put(positionKey(symbol), json(position), TTL);
+  await record(kv, oid, at, value);
+  return { value };
+}
+
+/**
+ * Fills resting agent orders whose price has been reached, then runs take-profit and TPSL exits. Runs from the one-minute cron.
+ * The TPSL level used for an exit always comes from earlier prices; the current price only ratchets it afterwards.
+ */
 export async function sweepDemoPositions(env: DemoEnv, priceOf: PriceOf, now = Date.now()) {
   const kv = env.ETI_EXECUTION_LOG, closed: string[] = [];
   if (!kv) return closed;
+  for (const o of await demoPending(env)) {
+    if (now >= o.expiresAt) { await dropPending(kv, o.symbol); continue; }
+    if (env.ETI_KILL_SWITCH === "true") continue;
+    const price = await priceOf(o.symbol);
+    if (!price || (o.side === "buy" ? price > o.limitPrice : price < o.limitPrice)) continue;
+    await dropPending(kv, o.symbol);
+    if (!(await readPosition(kv, o.symbol))) await open_(env, kv, o, o.limitPrice, price, { actorType: "automation", actorId: o.agentId, strategyId: o.strategyId }, now);
+  }
+  const base = tpslConfig(env), cfg = { ...base, costPct: Math.max(base.costPct, 2 * (FEE_RATE * 100 + SLIPPAGE_BPS / 100)) };
   for (const p of await demoPositions(env)) {
     const price = await priceOf(p.symbol);
     if (!price) continue;
     const d = sign(p);
-    const reason = p.stop !== null && p.stop !== undefined && (price - p.stop) * d <= 0 ? "stop" : p.takeProfit !== null && p.takeProfit !== undefined && (price - p.takeProfit) * d >= 0 ? "take profit" : null;
-    if (reason && (await settle(kv, p.symbol, price, reason, now))) closed.push(p.symbol);
+    const reason = p.stop !== null && (price - p.stop) * d <= 0 ? "trailing profit stop"
+      : p.takeProfit !== null && p.takeProfit !== undefined && (price - p.takeProfit) * d >= 0 ? "take profit" : null;
+    if (reason) { if (await settle(kv, p.symbol, price, reason, now)) closed.push(p.symbol); continue; }
+    const trail = advanceTrail(p.trail, p.entryPrice, p.direction, price, cfg);
+    if (trail.stop !== (p.trail?.stop ?? null) || trail.best !== p.trail?.best) await kv.put(positionKey(p.symbol), json({ ...p, trail, stop: trail.stop }), TTL);
   }
   return closed;
 }
@@ -180,7 +228,7 @@ export async function handleDemo(request: Request, env: any, priceOf: PriceOf = 
     if (body?.confirm !== "RESET") return reply({ error: "confirmation_required", message: "Send confirm: RESET to erase the demo account." }, 400);
     const kv = env.ETI_EXECUTION_LOG as KV | undefined;
     if (!kv) return refused("demo_storage_unavailable", 503);
-    for (const symbol of TRADING_SYMBOLS) await dropPosition(kv, symbol);
+    for (const symbol of TRADING_SYMBOLS) { await dropPosition(kv, symbol); await dropPending(kv, symbol); }
     await kv.put(ACCOUNT_KEY, json({ closed: [] }), TTL);
     return reply({ ok: true, ...(await demoState(env)) });
   }

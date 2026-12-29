@@ -47,14 +47,49 @@ test("partial close keeps the remainder open and a close order cannot flip the p
   assert.equal(close.status, 201);
   assert.equal((await demoState(env)).positions.length, 0);
 });
-test("the sweep exits at the stop or take profit and ignores levels on the wrong side", async () => {
+test("no stop-loss: a losing position stays open and the TPSL trails only in profit", async () => {
   const env = storage();
   await placeDemoSimulatedOrder(env, order({ side: "buy", quantity: 1, plan: { stop: 2450, tp1: 2600 } }), 1700000000000);
-  await placeDemoSimulatedOrder(env, order({ symbol: "EURUSDUSDT", referencePrice: 1.1, clientOrderId: "demo-order-eur", quantity: 100, plan: { stop: 1.0, tp1: 1.2 } }), 1700000000000);
-  assert.equal((await demoState(env)).positions[1].stop, null); // a short's stop below entry is invalid
-  assert.deepEqual(await sweepDemoPositions(env, async (s) => (s === "XAUUSDT" ? 2500 : 1.1), 1700000001000), []);
-  assert.deepEqual(await sweepDemoPositions(env, async (s) => (s === "XAUUSDT" ? 2440 : 1.1), 1700000002000), ["XAUUSDT"]);
-  assert.equal((await demoState(env)).closed[0].reason, "stop");
+  assert.equal((await demoState(env)).positions[0].stop, null);
+  const at = (p: number) => sweepDemoPositions(env, async () => p, 1700000001000);
+  assert.deepEqual(await at(2000), []); // far below the old stop level
+  assert.deepEqual(await at(2540), []); // arms the TPSL
+  const stop = (await demoState(env)).positions[0].stop!;
+  assert.ok(stop > 2500 && stop < 2540);
+  assert.deepEqual(await at(stop - 1), ["XAUUSDT"]);
+  const t = (await demoState(env)).closed[0];
+  assert.equal(t.reason, "trailing profit stop");
+  assert.ok(t.net > 0);
+});
+test("a stop-loss stored by an earlier version is ignored", async () => {
+  const env = storage();
+  await placeDemoSimulatedOrder(env, order({ side: "buy", quantity: 1 }), 1700000000000);
+  const key = "demo-sim:position:XAUUSDT";
+  await env.ETI_EXECUTION_LOG.put(key, JSON.stringify({ ...JSON.parse(await env.ETI_EXECUTION_LOG.get(key)), stop: 2450 }));
+  assert.deepEqual(await sweepDemoPositions(env, price(2400), 1700000001000), []);
+});
+test("an agent's unreached limit rests, blocks duplicates, then fills and moves the wallet", async () => {
+  const env = storage();
+  const o = order({ side: "buy", quantity: 1, type: "limit", limitPrice: 2400, restIfUnreached: true });
+  const res = await placeDemoSimulatedOrder(env, o, 1700000000000);
+  assert.equal(res.status, 201);
+  assert.equal(((await res.json()) as any).outcome, "resting");
+  assert.equal((await demoState(env)).pending.length, 1);
+  assert.equal((await placeDemoSimulatedOrder(env, { ...o, clientOrderId: "demo-order-002" }, 1700000001000)).status, 409);
+  await sweepDemoPositions(env, price(2450), 1700000060000);
+  assert.equal((await demoState(env)).positions.length, 0);
+  await sweepDemoPositions(env, price(2399), 1700000120000);
+  const s = await demoState(env, price(2420));
+  assert.equal(s.pending.length, 0);
+  assert.equal(s.positions[0].entryPrice, 2400);
+  assert.ok(s.account.equity > 10000);
+});
+test("a resting order expires unfilled", async () => {
+  const env = storage();
+  await placeDemoSimulatedOrder(env, order({ side: "buy", quantity: 1, type: "limit", limitPrice: 2400, restIfUnreached: true }), 1700000000000);
+  await sweepDemoPositions(env, price(2000), 1700000000000 + 61 * 60_000);
+  const s = await demoState(env);
+  assert.equal(s.pending.length + s.positions.length, 0);
 });
 test("unreached limits and oversized orders are refused", async () => {
   const env = storage();

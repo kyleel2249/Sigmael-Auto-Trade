@@ -15,6 +15,9 @@ export const WALLET_CSS = `
 export const WALLET_HTML = `
 <section class="panel wl" id="walletPanel" aria-label="Wallet">
 <h2><span>Wallet</span><span><span class="muted" id="wlMeta">Loading…</span> <button id="wlReload" type="button">Reload</button></span></h2>
+<div id="wlDemo" class="wlmsg">Loading the demo trading wallet…</div>
+<div class="wlk" id="wlDemoKpis"></div>
+<div class="muted">Internal paper ledger (separate; agent demo runs do not use it)</div>
 <div id="wlMsg" class="wlmsg">Loading the paper wallet…</div>
 <div class="wlk" id="wlKpis"></div>
 <div style="overflow-x:auto"><table><thead><tr><th>Asset / position</th><th>Quantity</th><th>Entry</th><th>Mark</th><th>Unrealized P/L</th></tr></thead><tbody id="wlRows"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>
@@ -40,7 +43,17 @@ async function wlFetchState(){
   if(!r.ok)throw new Error(d.message||d.error||('HTTP '+r.status));
   return d;
 }
+async function walletDemo(){
+  var m=document.getElementById('wlDemo');
+  try{
+    var r=await fetch('/api/demo/state',{cache:'no-store'}),d=await r.json(),a=d.account;
+    if(!r.ok||!a)throw new Error(d.error||('HTTP '+r.status));
+    m.className='wlmsg';m.textContent='Demo trading wallet: '+(d.positions||[]).length+' open, '+(d.pending||[]).length+' waiting, '+a.trades+' closed. Agent runs and demo orders trade this account.';
+    document.getElementById('wlDemoKpis').innerHTML=wlKpi('Equity (USDT)',wlFmt(a.equity),wlCls(a.equity-a.startingBalance))+wlKpi('Balance',wlFmt(a.balance))+wlKpi('Available',wlFmt(a.available))+wlKpi('Unrealized P/L',wlFmt(a.unrealized),wlCls(a.unrealized))+wlKpi('Realized P/L',wlFmt(a.realized),wlCls(a.realized));
+  }catch(e){m.className='wlmsg warn';m.textContent='Demo wallet unavailable: '+(e&&e.message?e.message:'network error')}
+}
 async function walletLoad(){
+  walletDemo();
   var m=document.getElementById('wlMsg');
   try{
     var d=await wlFetchState();

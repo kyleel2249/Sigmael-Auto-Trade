@@ -276,7 +276,8 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
         if (!price) return reply({ error: "price_unavailable", simulated: true, broker_contacted: false }, 503);
         liveBody = { ...liveBody, referencePrice: price };
       }
-      return placeDemoSimulatedOrder(env as any, liveBody, now);
+      // Only a Worker agent's order may wait for its price; a caller cannot ask for this.
+      return placeDemoSimulatedOrder(env as any, { ...liveBody, restIfUnreached: !!auth.agent }, now);
     }
     if (liveBody?.broker === "oanda") return placeOandaLiveOrder(env as any, liveBody, deps);
     return reply({ error: "live_broker_not_supported", message: "Select a configured live venue adapter. Bitget supports spot/margin/perpetual futures; OANDA supports only instruments listed and tradeable on the connected account." }, 423);

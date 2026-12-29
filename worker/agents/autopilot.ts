@@ -6,7 +6,7 @@
  */
 import { serverExecutionOff } from "../server-execution.ts";
 import { internalRequest } from "../auth/internal.ts";
-import { demoPositions, demoState } from "../demo-simulator.ts";
+import { demoPending, demoPositions, demoState } from "../demo-simulator.ts";
 import { ensureInit } from "../portfolio/engine.ts";
 import { openStore } from "../portfolio/store.ts";
 import { bitgetCreds, getOpenOrders, getPositions } from "../bitget/api.ts";
@@ -208,7 +208,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const pendingEntryCount = activeOrders.filter((o: any) => o.side === "buy").length;
   let liveState: AutopilotLiveState = { positions: [], orders: [] };
   if (exchangeMode) {
-    if (demoMode) liveState = { positions: (await demoPositions(env as any)).map((p) => ({ symbol: p.symbol, total: p.quantity, holdSide: p.direction })), orders: [] };
+    if (demoMode) liveState = { positions: (await demoPositions(env as any)).map((p) => ({ symbol: p.symbol, total: p.quantity, holdSide: p.direction })), orders: (await demoPending(env as any)).map((o) => ({ symbol: o.symbol, qty: o.quantity })) };
     else try { liveState = await (deps.loadBitgetState ?? loadBitgetState)(env, bitgetMarket); }
     catch (e) { return skippedResult(env, disabled, "bitget_account_state_unavailable:" + (e instanceof Error ? e.message : "unknown"), now); }
   }
@@ -388,7 +388,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         // Kept so the open position can show why it was entered and which agents agreed.
         await env.ETI_EXECUTION_LOG.put("trade-reason:" + clientOrderId, json({ style, confidence, agreement, rationale: councilDiagnostics.rationale, strategies: alignedStrategies.map(x => x.strategy),
           agents: councilDiagnostics.reports.filter((r: any) => r.stance === "bullish" || r.stance === "bearish").map((r: any) => r.agent + ": " + r.stance).slice(0, 12) }), { expirationTtl: 60 * 60 * 24 * 90 }).catch(() => undefined);
-        recordOutcome({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, assignedSide: assignment.side, strategy: pairStrategy, symbol, status: exchangeMode ? (demoMode ? "demo_order_accepted" : (result.broker?.outcome === "filled" ? "live_order_filled" : "live_order_accepted")) : "paper_order_submitted", action: result.decision?.action, confidence, agreement, alignedStrategies: alignedStrategies.length, strategies: strategyResults, broker: exchangeMode ? (demoMode ? "bitget_demo" : "bitget") : "eti_paper", mode: demoMode ? "demo" : liveMode ? "live" : "paper", simulated: !exchangeMode, exchangeOrderPlaced: exchangeMode, order: result.broker?.order ?? result.broker?.fill ?? null });
+        recordOutcome({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, assignedSide: assignment.side, strategy: pairStrategy, symbol, status: exchangeMode ? (demoMode ? (result.broker?.outcome === "resting" ? "demo_order_resting" : "demo_order_accepted") : (result.broker?.outcome === "filled" ? "live_order_filled" : "live_order_accepted")) : "paper_order_submitted", action: result.decision?.action, confidence, agreement, alignedStrategies: alignedStrategies.length, strategies: strategyResults, broker: exchangeMode ? (demoMode ? "bitget_demo" : "bitget") : "eti_paper", mode: demoMode ? "demo" : liveMode ? "live" : "paper", simulated: !exchangeMode, exchangeOrderPlaced: exchangeMode, order: result.broker?.order ?? result.broker?.fill ?? null });
       } else {
         recordOutcome({ symbol, status: response.status === 409 ? "risk_veto_or_no_trade" : "blocked", httpStatus: response.status, error: result.error || result.reason || "agent_execution_rejected", reasons: result.reasons || result.risk?.vetoes || [] });
       }
