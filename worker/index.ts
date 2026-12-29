@@ -9,6 +9,7 @@
  * handle itself is forwarded to that origin (see proxyToBackend). When it is unset the
  * Worker answers unknown routes with a JSON 404, exactly as before.
  */
+import { demoOrderPanel } from "./demo-order-panel.ts";
 import { focusGate } from "./focus.ts";
 import { withMotion } from "./ui/motion.ts";
 import { VIZ_CSS, VIZ_HTML, VIZ_JS } from "./viz2d/ui.ts";
@@ -225,6 +226,7 @@ ${PERP_ORDER_HTML}
 <button id="clearExecutionSecrets" title="Clears anything typed here and restarts the automatic sessions with fresh tokens">Reset sessions</button>
 </div>
 <div style="margin-top:12px"><strong>Order preview / response</strong><div id="orderOutput" class="execution-output" style="margin-top:7px">No order prepared.</div></div>
+<!--demo-order-panel-->
 </aside>
 </div>
 <section class="panel institutional-panel" id="institutionalPanel" style="margin-top:14px">
@@ -1197,7 +1199,7 @@ initAdvancedLiveChart();$('chartStyle').addEventListener('change',()=>{liveAdvan
 loadSymbols();setInterval(loadSymbols,60000);
 $('refresh').onclick=()=>{failCount=0;load();};$('symbol').onchange=()=>{$('orderSymbol').value=$('symbol').value;resetAndLoad();etiMarketNote();};$('interval').onchange=()=>{resetAndLoad();};window.onresize=()=>{drawChart();renderSignalCharts();if(liveChart)liveChart.applyOptions({width:$('chartAdvanced').clientWidth,height:$('chartAdvanced').clientHeight});};wireChartInteractions();load();setInterval(()=>refreshLiquidityFvg(false),45000);
 </script></body></html>`;
-const page = withMotion(html.replace("</style>", VIZ_CSS + "</style>").replace("</main>", VIZ_HTML + "</main>").replace("</body>", "<script>" + VIZ_JS + "</script></body>"));
+const page = withMotion(html.replace("<!--demo-order-panel-->", demoOrderPanel()).replace("</style>", VIZ_CSS + "</style>").replace("</main>", VIZ_HTML + "</main>").replace("</body>", "<script>" + VIZ_JS + "</script></body>"));
 
 export default {
   async fetch(request: Request, _env: Env): Promise<Response> {
