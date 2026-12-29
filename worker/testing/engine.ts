@@ -47,6 +47,7 @@ export interface TestSummary {
   mode: "backtest" | "forward"; agentId: string; symbol: string; strategy: string; side: string; timeframe: string; ranAt: number;
   from: number; to: number; evaluations: number; returnPct: number; equity: number; drawdownPct: number; buyAndHoldPct: number;
   closed: number; wins: number; winRatePct: number | null; profitFactor: number | null; netPnl: number; openPnl: number;
+  decisions: Record<string, number>;
   trades: { openedAt: number; closedAt: number; pnl: number }[];
   open: { openedAt: number; entry: number; pnl: number }[];
   curve: [number, number][]; signal: { at: number; decision: string; reason: string } | null; notes: string[];
@@ -79,7 +80,7 @@ function summarise(mode: TestSummary["mode"], agentId: string, r: ReplayResult, 
     from: r.periodStart, to: r.periodEnd, evaluations: r.evaluations, equity, returnPct: (equity / START_EQUITY - 1) * 100,
     drawdownPct: r.equityDrawdownPct, buyAndHoldPct: r.buyAndHoldReturnPct, closed: trades.length, wins,
     winRatePct: trades.length ? (wins / trades.length) * 100 : null, profitFactor: loss > 0 ? gain / loss : null,
-    netPnl: trades.reduce((s, t) => s + t.pnl, 0), openPnl: open.reduce((s, p) => s + p.pnl, 0), trades, open,
+    decisions: { ...r.decisions, ...r.paperRejections }, netPnl: trades.reduce((s, t) => s + t.pnl, 0), openPnl: open.reduce((s, p) => s + p.pnl, 0), trades, open,
     curve: thin(r.curve), signal: latestSignal(history, agentId), notes: [...NOTES],
   };
 }
@@ -98,7 +99,7 @@ const config = (agentId: string, minConfidence: number) => {
 
 export async function backtest(history: History, agentId: string, bars: number, minConfidence: number, now = Date.now(), onProgress?: (d: number, t: number) => void): Promise<TestSummary> {
   const tf = EXECUTION_TF[agent(agentId).strategy], have = history[tf]?.length ?? 0;
-  if (have < 130) throw new Error(`Not enough history: this market has ${have} ${tf} candles and a backtest needs at least 130.`);
+  if (have < 105) throw new Error(`Not enough history: this market has ${have} ${tf} candles and a backtest needs at least 105.`);
   const r = await replay(history, { ...config(agentId, minConfidence), warmupBars: Math.max(100, have - bars), onProgress });
   const out = summarise("backtest", agentId, r, history, now);
   if (have - 100 < bars) out.notes.unshift(`Only ${have - 100} test bars were available (asked for ${bars}).`);

@@ -10,8 +10,8 @@ async function page(symbol: string, tf: string, endTime: number | null): Promise
   for (let attempt = 1; ; attempt++) {
     const res = await fetch(url);
     if (res.ok) return ((await res.json()) as { rows: Kline[] }).rows;
-    if (attempt === 3) throw new Error("Market data is unavailable right now (" + tf + ", HTTP " + res.status + "). Try again shortly.");
-    await new Promise((r) => setTimeout(r, attempt * 1500));
+    if (attempt === 6) throw new Error("Market data is unavailable right now (" + tf + ", HTTP " + res.status + "). Try again shortly.");
+    await new Promise((r) => setTimeout(r, attempt * 2000));
   }
 }
 

@@ -63,6 +63,8 @@ function show(s){
   if(s.open.length){box.appendChild(el("h2","Open positions"));box.appendChild(table(["Opened","Entry","P&L"],s.open.map(function(p){return [[when(p.openedAt)],[String(+p.entry.toFixed(5))],[money(p.pnl),tone(p.pnl)]]})))}
   if(s.trades.length){box.appendChild(el("h2","Closed trades"));box.appendChild(table(["Opened","Closed","P&L"],s.trades.slice(-50).reverse().map(function(t){return [[when(t.openedAt)],[when(t.closedAt)],[money(t.pnl),tone(t.pnl)]]})))}
   else box.appendChild(el("p","No trade has closed in this period."));
+  var why=Object.keys(s.decisions||{}).map(function(k){return k+": "+s.decisions[k]});
+  if(why.length)box.appendChild(el("p",(s.mode==="forward"?"Signals since the last update — ":"What the signals said — ")+why.join(" · ")));
   var ul=el("ul");s.notes.forEach(function(n){ul.appendChild(el("li",n))});box.appendChild(ul);
 }
 function history(){
