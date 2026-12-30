@@ -97,6 +97,31 @@ object SessionReportCenter {
 
     fun dismiss(name: String) = updatePending(pending - name)
 
+    /** Delete a stored PDF from this device and remove it from the pending-report queue. */
+    @Synchronized
+    fun deleteReport(name: String): Boolean {
+        if (name.isBlank() || File(name).name != name || !name.endsWith(".pdf")) return false
+        val target = dir?.let { File(it, name) } ?: return false
+        val deleted = target.isFile && target.delete()
+        if (deleted) {
+            updatePending(pending - name)
+            refresh()
+        }
+        return deleted
+    }
+
+    /** Delete every stored session PDF on this device; trading records and logs are untouched. */
+    @Synchronized
+    fun deleteAllReports(): Int {
+        val folder = dir ?: return 0
+        val old = folder.listFiles()?.filter { it.isFile && it.name.endsWith(".pdf") } ?: emptyList()
+        var deleted = 0
+        old.forEach { if (it.delete()) deleted++ }
+        updatePending(pending.filter { file(it) != null })
+        refresh()
+        return deleted
+    }
+
     private fun updatePending(next: List<String>) {
         pending = next
         prefs?.edit()?.putString("pending", next.joinToString("\n"))?.apply()
