@@ -323,7 +323,7 @@ test("a configured minimum score skips weak signals but still records them for m
   const result = await runAgentAutopilotCycle(liveEnv(kv, { ETI_AGENT_AUTOPILOT_CONFIG: '{"minScore":0.9}' }), oneSided("BUY", sent), 1_800_000, "day_trading", flat);
   assert.equal(sent.length, 0);
   assert.ok(result.outcomes.every((o: any) => o.reason === "below_measured_threshold"));
-  const ledger = JSON.parse(kv.data.get("agent-signals:ledger")!);
+  const ledger = JSON.parse(kv.data.get("agent-autopilot:signals:bitget_live:agent-signals:ledger")!);
   assert.equal(ledger.length, 3);
   assert.ok(ledger.every((r: any) => r.taken === false && r.status === "open"));
 });
@@ -348,7 +348,7 @@ test("a scalper opens long and a day trader opens short, and neither trades agai
   const kv = memoryKV(), env: any = { ...gates, ETI_EXECUTION_LOG: kv }, sent: any[] = [];
   await runAgentAutopilotCycle(env, market("BUY", sent), 1_860_000, "scalping", flat);
   const held = { loadBitgetState: async () => ({ positions: [{ symbol: "XAUUSDT", total: "0.1", holdSide: "long" }], orders: [] }), loadCandles: async () => [] };
-  for (const k of [...kv.data.keys()]) if (k.startsWith("agent-autopilot:live-lock:")) kv.data.delete(k);
+  for (const k of [...kv.data.keys()]) if (k.startsWith("agent-autopilot:lock:bitget_live:")) kv.data.delete(k);
   const second = await runAgentAutopilotCycle(env, market("SELL", sent), 2_760_000, "day_trading", held);
   const gold: any = second.outcomes.find((o: any) => o.symbol === "XAUUSDT");
   assert.equal(gold.reason, "live_position_already_open");
