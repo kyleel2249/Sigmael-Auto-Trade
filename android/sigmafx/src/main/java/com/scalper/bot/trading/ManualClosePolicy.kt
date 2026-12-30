@@ -15,4 +15,11 @@ object ManualClosePolicy {
             "A close was sent a moment ago. Wait for Bitget to confirm before sending another."
         else -> null
     }
+
+    /**
+     * One entry per exchange position for a close-all. A close always takes the whole symbol-and-side position, so several
+     * ledger entries on the same position must produce one close request, not one each.
+     */
+    fun closeAllTargets(open: List<LedgerEntry>): List<LedgerEntry> =
+        open.distinctBy { Triple(it.symbol, it.side, it.route.startsWith("direct")) }
 }

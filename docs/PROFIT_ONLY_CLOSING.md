@@ -1,6 +1,6 @@
 # Profit-only closing
 
-The app closes a live position only in net profit: past `ETI_TPSL_COST_PCT` (0.25%: fees, slippage, funding allowance) plus `ETI_TPSL_MIN_PROFIT_PCT` (0.1%), plus funding already accrued.
+On its own, the app closes a live position only in net profit: past `ETI_TPSL_COST_PCT` (0.25%: fees, slippage, funding allowance) plus `ETI_TPSL_MIN_PROFIT_PCT` (0.1%), plus funding already accrued.
 
 | Path | Method |
 | --- | --- |
@@ -12,6 +12,7 @@ SigmaFX uses its own cost figure (`TakeProfitLadder.BREAKEVEN_PCT`).
 
 **A loss is still possible:**
 
+- **You close it yourself.** **Close trade** and **Close all** on the Android Trade page send a market order after you confirm, whether the position is winning or losing.
 - **Liquidation.** No stop-loss is used, so a position that keeps moving against you stays open until it recovers or is liquidated, which can lose its whole margin (all available balance in cross margin).
 - **Trailing stops and SigmaFX or OANDA market closes** can slip in a gap.
 - **Closing on the exchange itself,** which the app cannot block. It is the way to cut a losing position.

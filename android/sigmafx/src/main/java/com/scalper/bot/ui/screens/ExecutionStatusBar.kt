@@ -132,7 +132,8 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
         }
         if (route.directOrders > 0 || route.unsyncedDirect > 0) {
             Text(
-                "${route.directOrders} open via direct route · ${route.unsyncedDirect} awaiting ledger sync",
+                "${route.directOrders} open via direct route · " +
+                    if (route.unsyncedDirect > 0) "${route.unsyncedDirect} awaiting ledger sync" else "records kept on this phone",
                 color = text, fontSize = 10.sp
             )
         }

@@ -61,6 +61,9 @@ data class RouteStatus(
  * idempotency, order submission and reconciliation only.
  */
 object ExecutionRouter {
+    /** The order ledger is kept on the phone. Set to true to copy direct orders to the server ledger again. */
+    private const val UPLOAD_ORDER_RECORDS = false
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private const val MAKER_WAIT_MS = 4_000L
     private val direct = DirectExchange(makerWaitMs = { if (TradingSettings.makerFirst) MAKER_WAIT_MS else 0L })
@@ -443,7 +446,7 @@ object ExecutionRouter {
         if (full || now - lastReconcileTry >= 10_000L) {
             lastReconcileTry = now
             reconcile()
-            // Order and activity records remain on-device; no background upload to the server.
+            syncDirectOrders() // does nothing while order records stay on the phone
         }
         ExecutionVerification.advanceIfDue(now)
         if (now - lastPhoneCheck >= 60_000L) {
@@ -461,7 +464,7 @@ object ExecutionRouter {
         _status.value = RouteStatus(
             lastRoute, lastDetail, lastAt, anyDirectReady, lastReconcileAt?.let { System.currentTimeMillis() - it },
             live.count { it.unresolved }, live.count { it.state == OrderState.CONFIRMED },
-            live.count { it.route.startsWith("direct") && it.active }, OrderLedger.unsynced().size
+            live.count { it.route.startsWith("direct") && it.active }, if (UPLOAD_ORDER_RECORDS) OrderLedger.unsynced().size else 0
         )
     }
 
@@ -932,8 +935,9 @@ object ExecutionRouter {
         return outcome != DirectStatus.NOT_SENT
     }
 
-    /** Reports orders executed directly (while the backend was down) to /api/ledger/sync so the audit trail stays complete. */
+    /** Reports orders executed directly to /api/ledger/sync. Off while [UPLOAD_ORDER_RECORDS] keeps records on the phone. */
     private suspend fun syncDirectOrders() {
+        if (!UPLOAD_ORDER_RECORDS) return
         val pending = OrderLedger.unsynced()
         if (pending.isEmpty() || !BackendConfig.isConfigured || !BackendHealthMonitor.health.value.usable) return
         val token = AuthRepository.idToken() ?: return

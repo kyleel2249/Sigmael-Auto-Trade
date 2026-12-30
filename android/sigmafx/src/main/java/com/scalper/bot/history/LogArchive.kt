@@ -9,7 +9,7 @@ import java.time.ZoneId
 data class LogLine(val atMs: Long, val message: String)
 
 /**
- * Permanent, append-only log history: one file per calendar day, never trimmed or rewritten by the app.
+ * Append-only log history: one file per calendar day, never trimmed or rewritten; removed only when the user deletes it.
  * Pure Kotlin so it can be tested on the JVM.
  */
 class LogArchive(private val dir: File, private val zone: ZoneId = ZoneId.systemDefault()) {

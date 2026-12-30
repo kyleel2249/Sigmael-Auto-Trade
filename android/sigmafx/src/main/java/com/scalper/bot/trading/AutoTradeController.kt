@@ -264,7 +264,7 @@ object AutoTradeController {
     private fun reportLiveReadiness() {
         scope.launch {
             val probeSymbol = TradingUniverse.ONLY_SYMBOL
-            log("[LIVE CHECK] Live execution is configured for $probeSymbol. The GBPUSD Multi-Timeframe Strategy is the sole source of entry decisions; Bitget/backend connectivity is checked when an order is submitted.")
+            log("[LIVE CHECK] Live execution is configured for $probeSymbol. The GBPUSD Multi-Timeframe Strategy is the sole source of entry decisions; Bitget connectivity is checked when an order is submitted.")
         }
     }
 

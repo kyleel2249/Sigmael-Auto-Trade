@@ -107,6 +107,21 @@ fun SessionReportList(period: ExportRange? = null) {
     val range = period ?: own
     var selected by remember(range) { mutableStateOf(emptySet<String>()) }
     var shown by remember(range) { mutableStateOf(10) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    deleting?.let { name ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete this report?") },
+            text = { Text("${SessionReportCenter.title(name)} is removed from this phone and cannot be recovered. Save or share it first if you need a copy.") },
+            confirmButton = { TextButton(onClick = {
+                deleting = null
+                val deleted = SessionReportCenter.deleteReport(name)
+                if (deleted) selected = selected - name
+                status = if (deleted) "Report deleted from this device." else "Could not delete report."
+            }) { Text("Delete", color = com.scalper.bot.ui.theme.BearRed) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
+        )
+    }
     val save = rememberReportSaver { name, ok, message ->
         status = message
         if (ok) SessionReportCenter.dismiss(name)
@@ -145,9 +160,7 @@ fun SessionReportList(period: ExportRange? = null) {
                 Text(SessionReportCenter.title(name), color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { save(name) }) { Text("Save", color = BullCyan, fontSize = 11.sp) }
                 TextButton(onClick = { status = shareReport(context, name) }) { Text("Share", color = BullCyan, fontSize = 11.sp) }
-                TextButton(onClick = {
-                    status = if (SessionReportCenter.deleteReport(name)) "Report deleted from this device." else "Could not delete report."
-                }) { Text("Delete", color = com.scalper.bot.ui.theme.BearRed, fontSize = 11.sp) }
+                TextButton(onClick = { deleting = name }) { Text("Delete", color = com.scalper.bot.ui.theme.BearRed, fontSize = 11.sp) }
             }
         }
         if (names.size > shown) TextButton(onClick = { shown += 10 }) { Text("Show more (${names.size - shown})", color = BullCyan, fontSize = 11.sp) }
