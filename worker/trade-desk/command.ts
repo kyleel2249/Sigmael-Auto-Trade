@@ -131,6 +131,9 @@ export async function liveBook(env: any) {
     executions: logs,
     closed: closed.slice(-30).reverse(),
     curve,
+    warnings: errors,
+    // Only a failed USDT futures read means the account is disconnected; the three traded pairs live there.
+    down: !bitget.usdtRead || rawPositions === null ? errors.join(" · ") || "Positions could not be read." : undefined,
     error: errors.join(" · ") || undefined,
   };
 }

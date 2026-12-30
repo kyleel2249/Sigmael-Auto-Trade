@@ -19,6 +19,20 @@ test("a disconnect alerts once and never looks like a closure", () => {
   assert.deepEqual(b.notes.map((n) => n.title), ["Exchange disconnected"]);
   assert.equal(diff(b.next, { error: "timeout" }, [], [], 3).notes.length, 0);
 });
+test("a location refusal warns once a day, not as a disconnect, and never loops", () => {
+  const book = { down: "positions: HTTP 403", warnings: ["positions: HTTP 403"], positions: [] };
+  const a = diff(null, { positions: [] }, [], [], 1), b = diff(a.next, book, [], [], 2);
+  assert.deepEqual(b.notes.map((n) => n.title), ["Server cannot read Bitget"]);
+  const c = diff(b.next, { positions: [] }, [], [], 3), d = diff(c.next, book, [], [], 4);
+  assert.equal(c.notes.length + d.notes.length, 0);
+});
+test("a side product that cannot be read is not a disconnect and does not hide a USDT closure", () => {
+  const usdt = { ...p, key: "bitget:USDT-FUTURES:XAUUSDT:long" }, coin = { ...p, key: "bitget:COIN-FUTURES:BTCUSD:long" };
+  const a = diff(null, { positions: [usdt, coin] }, [], [], 1);
+  const b = diff(a.next, { down: undefined, error: "x", warnings: ["COIN-FUTURES positions could not be read: HTTP 403"], positions: [] }, [], [], 2);
+  assert.deepEqual(b.notes.map((n) => n.title), ["Trade closed · BTCUSDT"]);
+  assert.ok(b.next.positions[coin.key]);
+});
 test("push endpoints are restricted and the page script parses", () => {
   assert.ok(pushHost("https://fcm.googleapis.com/fcm/send/x"));
   assert.ok(!pushHost("https://evil.example/fcm.googleapis.com"));

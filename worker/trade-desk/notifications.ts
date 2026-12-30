@@ -1,16 +1,27 @@
 /** Trade notifications: built by comparing the exchange or paper book with the last observed one, plus recorded execution events. */
 export interface Note { id: string; at: number; level: "info" | "warning" | "critical"; title: string; body: string }
-export interface Snapshot { at: number; positions: Record<string, any>; seen: string[]; down: string | null }
+export interface Snapshot { at: number; positions: Record<string, any>; seen: string[]; down: string | null; refusedAt?: number }
+/** Bitget turning away the server's location says nothing about the account or the phone's own connection. */
+const refusal = (s: string) => s.split(" · ").every((part) => /HTTP 403|geo_or_ip_blocked|geo_blocked/.test(part));
+const REFUSED = "Server cannot read Bitget";
 const money = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? (v >= 0 ? "+" : "") + v.toFixed(2) : "not reported");
 const price = (v: unknown) => (v == null || v === "" ? "not reported" : String(v));
 const describe = (p: any) => `${p.agent}. ${p.symbol} ${p.side === "short" ? "SELL (short)" : "BUY (long)"}, size ${p.size}`;
 
 export function diff(prev: Snapshot | null, book: any, events: any[], pending: any[], now: number): { next: Snapshot; notes: Note[] } {
-  const notes: Note[] = [], down: string | null = book?.error ? String(book.error) : null;
+  const notes: Note[] = [];
+  // A live book says itself whether its core read failed; one missing side product is not a disconnection.
+  const failed = book && "down" in book ? book.down : book?.error, down: string | null = failed ? String(failed) : null;
+  const warnings: string[] = book?.warnings ?? [];
+  const unread = (key: string) => (key.startsWith("bitget:") ? warnings.some((w) => w.startsWith(key.split(":")[1] + " ")) : warnings.length > 0);
+  let refusedAt = prev?.refusedAt;
   const add = (id: string, level: Note["level"], title: string, body: string) => notes.push({ id, at: now, level, title, body });
   const positions: Record<string, any> = down ? { ...(prev?.positions ?? {}) } : {};
-  if (down && !prev?.down) add("down:" + now, "critical", "Exchange disconnected", down);
-  if (!down && prev?.down) add("up:" + now, "info", "Exchange connection restored", "Account data is being read again.");
+  if (down && refusal(down)) {
+    // Egress addresses vary, so this comes and goes: say it at most once a day.
+    if (!refusedAt || now - refusedAt > 86_400_000) { refusedAt = now; add("refused:" + now, "warning", REFUSED, "Bitget refuses the server's location (HTTP 403), so server-side live alerts are unavailable. This is not your phone's connection. A relay in a permitted country fixes it."); }
+  } else if (down && (!prev?.down || refusal(prev.down))) add("down:" + now, "critical", "Exchange disconnected", down);
+  if (!down && prev?.down && !refusal(prev.down)) add("up:" + now, "info", "Exchange connection restored", "Account data is being read again.");
   for (const p of book?.positions ?? []) {
     const old = prev?.positions[p.key], tpsl = [p.tpsl?.summary, p.stop, p.target].join("|"), notional = Math.abs(p.size * p.entry);
     let reported = old?.reported ?? p.pnl;
@@ -23,7 +34,7 @@ export function diff(prev: Snapshot | null, book: any, events: any[], pending: a
   }
   // A failed read never counts as a closure.
   if (prev && !down) for (const [key, p] of Object.entries(prev.positions)) if (!positions[key]) {
-    if ((book?.warnings ?? []).length) { positions[key] = p; continue; }
+    if (unread(key)) { positions[key] = p; continue; }
     const c = (book?.closed ?? []).find((x: any) => x.symbol === p.symbol && Number(x.at ?? x.closedAt) >= prev.at - 60_000);
     add(`close:${key}:${now}`, "info", "Trade closed · " + p.symbol, `${describe(p)}, entry ${price(p.entry)}, exit ${price(c?.exit ?? c?.exitPrice)}. Realised P&L ${money(c ? Number(c.pnl ?? c.net) : null)}.`);
   }
@@ -33,7 +44,7 @@ export function diff(prev: Snapshot | null, book: any, events: any[], pending: a
     ...pending.filter((o) => o.status === "Execution unknown" && o.submittedAt && now - o.submittedAt > 300_000).map((o) => ({ id: "reconcile:" + o.key, at: o.submittedAt, title: "Position reconciliation failed", level: "critical", body: `${o.agent}. ${o.symbol} ${o.side} is still unconfirmed. Reconcile it under Pending orders.` })),
   ];
   for (const e of problems) if (!seen.has(e.id)) { seen.add(e.id); if (prev && now - e.at < 86_400_000) add(e.id, e.level as Note["level"], e.title, e.body); }
-  return { next: { at: now, positions, seen: [...seen].slice(-300), down }, notes };
+  return { next: { at: now, positions, seen: [...seen].slice(-300), down, ...(refusedAt ? { refusedAt } : {}) }, notes };
 }
 
 const read = async (kv: any, key: string, fallback: any) => { try { return JSON.parse((await kv.get(key)) || "null") ?? fallback; } catch { return fallback; } };

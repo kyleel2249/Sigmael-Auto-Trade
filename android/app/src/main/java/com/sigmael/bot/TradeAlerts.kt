@@ -11,14 +11,24 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import com.sigmael.bot.data.PhoneDirect
+import com.sigmael.bot.data.TradeException
+import com.sigmael.bot.domain.PositionAlerts
 import com.sigmael.bot.data.TradeApiClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
 
 /** Native trade notifications. A WebView cannot receive browser push, so the app reads the same feed itself. */
 object TradeAlerts {
     private const val CHANNEL = "trade-alerts"
+    /** Server titles the phone's own read already covers. */
+    private val FROM_PHONE = listOf("Trade opened", "Trade closed", "Position size changed", "Exchange disconnected", "Exchange connection restored", "Server cannot read Bitget")
+    private val lock = Mutex()
 
     suspend fun check(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -26,21 +36,57 @@ object TradeAlerts {
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Trade alerts", NotificationManager.IMPORTANCE_HIGH))
         val prefs = context.getSharedPreferences("trade-alerts", Context.MODE_PRIVATE)
         val api = TradeApiClient()
+        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        // The phone reads the live account itself: the server's location may be refused by Bitget.
+        val phoneRead = lock.withLock { checkPhone(context, prefs) { id, title, body -> post(context, manager, open, id, "LIVE · $title", body) } }
         for (mode in listOf("demo", "live")) {
-            val notes = runCatching { api.notifications(mode) }.getOrNull() ?: continue
+            var notes = runCatching { api.notifications(mode) }.getOrNull() ?: continue
+            val newest = notes.maxOfOrNull { it.at } ?: 0L
+            if (mode == "live" && phoneRead) notes = notes.filterNot { note -> FROM_PHONE.any { note.title.startsWith(it) } }
             val last = prefs.getLong(mode, -1L)
-            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
             if (last >= 0) notes.filter { it.at > last }.take(8).reversed().forEach {
-                manager.notify(it.id, 1, Notification.Builder(context, CHANNEL)
-                    .setSmallIcon(R.mipmap.ic_launcher)
-                    .setContentTitle((if (mode == "live") "LIVE · " else "Demo · ") + it.title)
-                    .setContentText(it.body)
-                    .setStyle(Notification.BigTextStyle().bigText(it.body))
-                    .setVisibility(Notification.VISIBILITY_PRIVATE)
-                    .setContentIntent(open).setAutoCancel(true).build())
+                post(context, manager, open, it.id, (if (mode == "live") "LIVE · " else "Demo · ") + it.title, it.body)
             }
-            prefs.edit().putLong(mode, maxOf(last, notes.maxOfOrNull { it.at } ?: 0L)).apply()
+            prefs.edit().putLong(mode, maxOf(last, newest)).apply()
         }
+    }
+
+    private fun post(context: Context, manager: NotificationManager, open: PendingIntent, id: String, title: String, body: String) {
+        manager.notify(id, 1, Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentIntent(open).setAutoCancel(true).build())
+    }
+
+    /** Alerts from the phone's own Bitget read. False when there are no keys or the read failed. */
+    private suspend fun checkPhone(context: Context, prefs: SharedPreferences, notify: (String, String, String) -> Unit): Boolean {
+        val phone = PhoneDirect(context)
+        if (!phone.hasKeys) {
+            prefs.edit().remove("phonePositions").remove("phoneDown").apply()
+            return false
+        }
+        val positions = try {
+            phone.positions()
+        } catch (e: TradeException) {
+            // Being offline says nothing about the exchange, so only a refusal from Bitget is reported, once.
+            if (e.message != "Network unavailable." && !prefs.getBoolean("phoneDown", false)) {
+                notify("phone-connection", "Exchange disconnected", "This phone could not read Bitget: ${e.message}")
+                prefs.edit().putBoolean("phoneDown", true).apply()
+            }
+            return false
+        }
+        if (prefs.getBoolean("phoneDown", false)) notify("phone-connection", "Exchange connection restored", "Account data is being read again.")
+        val previous = prefs.getString("phonePositions", null)?.let { stored ->
+            runCatching { JSONObject(stored).let { json -> json.keys().asSequence().associateWith(json::getDouble) } }.getOrNull()
+        }
+        PositionAlerts.diff(previous, positions).forEach { notify(it.id, it.title, it.body) }
+        val next = JSONObject()
+        positions.forEach { next.put(PositionAlerts.key(it), it.size) }
+        prefs.edit().putString("phonePositions", next.toString()).putBoolean("phoneDown", false).apply()
+        return true
     }
 
     /** Fallback while the auto-trade service is off. Android allows no more than one run every 15 minutes. */
