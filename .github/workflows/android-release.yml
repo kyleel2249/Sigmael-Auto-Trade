@@ -6,6 +6,11 @@ on:
     branches: [main]
     paths:
       - "android/**"
+      - "worker/**"
+      - "app/knowledge/**"
+      - "scripts/build-knowledge.mjs"
+      - "wrangler.jsonc"
+      - "package-lock.json"
       - ".github/workflows/android-release.yml"
 
 concurrency:
@@ -25,6 +30,9 @@ jobs:
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASS || secrets.KEYSTORE_PASSWORD }}
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
