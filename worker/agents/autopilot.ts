@@ -58,10 +58,15 @@ export async function runParallelAgentAutopilotCycle(env: AgentAutopilotEnv, app
   if (options.demoEnabled) jobs.push(runAgentAutopilotCycle(env, sharedApp, now, style, deps, "bitget_demo"));
   if (options.liveEnabled) jobs.push(runAgentAutopilotCycle(env, sharedApp, now, style, deps, "bitget_live"));
   const environments = await Promise.all(jobs);
-  const summary = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode: "parallel", at: new Date(now).toISOString(), tradingStyle: style, environments,
+  const summary: any = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode: environments.length === 1 ? environments[0].mode : "parallel", at: new Date(now).toISOString(), tradingStyle: style, environments,
     submitted: environments.reduce((n, x) => n + Number(x.submitted || 0), 0), evaluated: environments.reduce((n, x) => n + Number(x.evaluated || 0), 0),
-    liveEnabled: options.liveEnabled, demoEnabled: options.demoEnabled, displaySelectionIndependent: true };
-  if (env.ETI_EXECUTION_LOG) await env.ETI_EXECUTION_LOG.put("agent-autopilot:last", JSON.stringify(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
+    liveEnabled: options.liveEnabled, demoEnabled: options.demoEnabled, displaySelectionIndependent: true,
+    ...(environments.length === 1 ? { skipped: environments[0].skipped ?? null, liveOrdersAllowed: environments[0].liveOrdersAllowed === true } : {}) };
+  if (env.ETI_EXECUTION_LOG) {
+    await env.ETI_EXECUTION_LOG.put("agent-autopilot:last", JSON.stringify(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
+    await env.ETI_EXECUTION_LOG.put("agent-autopilot:last:" + style, JSON.stringify(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
+    await env.ETI_EXECUTION_LOG.put("agent-autopilot:last-success", JSON.stringify({ at: summary.at, scanned: environments.reduce((n, x) => n + (x.scanned || 0), 0), tradingStyle: style, mode: summary.mode }), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
+  }
   return summary;
 }
 
