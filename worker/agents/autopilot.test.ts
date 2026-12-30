@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agreementMagnitudeMeetsThreshold, autopilotSlot, autopilotTradingProfile, readAutopilotConfig, runAgentAutopilotCycle, scheduleAgentAutopilot } from "./autopilot.ts";
+import { runParallelAgentAutopilotCycle, shareAutopilotDecisionResponses, agreementMagnitudeMeetsThreshold, autopilotSlot, autopilotTradingProfile, readAutopilotConfig, runAgentAutopilotCycle, scheduleAgentAutopilot } from "./autopilot.ts";
 
 function memoryKV() {
   const data = new Map<string, string>();
@@ -353,4 +353,44 @@ test("a scalper opens long and a day trader opens short, and neither trades agai
   const gold: any = second.outcomes.find((o: any) => o.symbol === "XAUUSDT");
   assert.equal(gold.reason, "live_position_already_open");
   assert.deepEqual(gold.heldBy, { agentId: "gold_scalper_short", role: "scalper", direction: "long" });
+});
+
+test("paired Live and Demo autopilots share read-only decision responses and keep execution separate", async () => {
+  const kv = memoryKV();
+  const env: any = {
+    ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_DB: {}, ETI_EXECUTION_LOG: kv,
+    ETI_BITGET_LIVE_ENABLED: "true", ETI_BITGET_EGRESS_VERIFIED: "true",
+    BITGET_API_KEY: "key", BITGET_API_SECRET: "secret", BITGET_API_PASSPHRASE: "pass",
+  };
+  const calls: { path: string; body: any }[] = [];
+  const app = { fetch: async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    const body = path === "/api/agents/analyze" ? await request.clone().json() : {};
+    calls.push({ path, body });
+    if (path === "/api/agents/analyze") return Response.json({ decision: { action: "NO_TRADE", confidence: 0, consensus: { agreement: 0 } }, risk: { approved: true, vetoes: [] }, security: { severity: "none" } });
+    return Response.json({});
+  } };
+  const result = await runParallelAgentAutopilotCycle(env, app, 2_100_000, "scalping", { demoEnabled: true, liveEnabled: true }, {
+    loadBitgetState: async () => ({ positions: [], orders: [] }),
+  });
+  assert.equal(result.environments.length, 2);
+  assert.deepEqual(result.environments.map((x: any) => x.mode).sort(), ["bitget_demo", "bitget_live"]);
+  assert.equal(result.mode, "parallel");
+  assert.equal(result.environments.every((x: any) => x.submitted === 0), true);
+  assert.equal(calls.filter(x => x.path === "/api/agents/analyze").length, 3, "the same three market decisions are evaluated once and shared between environments");
+  assert.equal(kv.data.has("agent-autopilot:last:bitget_demo"), true);
+  assert.equal(kv.data.has("agent-autopilot:last:bitget_live"), true);
+  assert.equal(kv.data.has("agent-autopilot:last"), true);
+});
+
+test("shared decision response cache ignores account-specific execution context but preserves a single snapshot", async () => {
+  let count = 0;
+  const shared = shareAutopilotDecisionResponses({ fetch: async () => { count++; return Response.json({ snapshot: count }); } });
+  const make = (account: number) => new Request("https://eti.internal/api/agents/analyze", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ symbol: "XAUUSDT", interval: "1m", account: { equityUsd: account }, execution: { broker: account === 100 ? "bitget_demo" : "bitget" }, record: true }),
+  });
+  const [a, b] = await Promise.all([shared.fetch(make(100), {}), shared.fetch(make(900), {})]);
+  assert.deepEqual(await a.json(), await b.json());
+  assert.equal(count, 1);
 });
