@@ -137,6 +137,21 @@ fun TradeScreen(
             }
         }
     }
+    var confirmCloseAll by remember { mutableStateOf(false) }
+    if (confirmCloseAll) {
+        AlertDialog(
+            onDismissRequest = { confirmCloseAll = false },
+            title = { Text("Close all live trades?") },
+            text = { Text("This sends a separate real market-close request to Bitget for every confirmed open position currently listed. Each result is reconciled independently; positions opened after this confirmation are not included.") },
+            confirmButton = { TextButton(onClick = {
+                confirmCloseAll = false
+                openLiveOrders.toList().forEach { entry ->
+                    runClose(entry.clientOrderId) { ExecutionRouter.closeLiveManually(entry.clientOrderId).message }
+                }
+            }) { Text("Close all trades", color = BearRed) } },
+            dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("Cancel") } }
+        )
+    }
     var editLive by remember { mutableStateOf<LedgerEntry?>(null) }
     editLive?.let { entry ->
         val held = livePositions[entry.clientOrderId]
@@ -321,6 +336,11 @@ fun TradeScreen(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
                             )
                         }
+                    }
+                }
+                if (bottomPanelTab == "Positions" && openLiveOrders.isNotEmpty()) {
+                    TextButton(onClick = { confirmCloseAll = true }, enabled = closingIds.isEmpty()) {
+                        Text("Close all (${openLiveOrders.size})", color = BearRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
