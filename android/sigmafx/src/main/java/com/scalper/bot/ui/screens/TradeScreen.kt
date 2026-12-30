@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.scalper.bot.trading.EntryStopPolicy
 import com.scalper.bot.trading.ExecutionRouter
+import com.scalper.bot.trading.ManualClosePolicy
 import com.scalper.bot.trading.NetProfitTpsl
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.ExecutionRepository
@@ -139,19 +140,21 @@ fun TradeScreen(
             }
         }
     }
-    var confirmCloseAll by remember { mutableStateOf(false) }
-    if (confirmCloseAll) {
+    // The positions listed when Close all was tapped; anything opened after that is left alone.
+    var closeAllSnapshot by remember { mutableStateOf<List<LedgerEntry>>(emptyList()) }
+    if (closeAllSnapshot.isNotEmpty()) {
         AlertDialog(
-            onDismissRequest = { confirmCloseAll = false },
+            onDismissRequest = { closeAllSnapshot = emptyList() },
             title = { Text("Close all live trades?") },
-            text = { Text("This sends a separate real market-close request to Bitget for every confirmed open position currently listed. Each result is reconciled independently; positions opened after this confirmation are not included.") },
+            text = { Text("This sends a real market-close request to Bitget for each of the ${closeAllSnapshot.size} open position(s) listed now, at the current price, including any that are losing. A closed loss is final. Each result is reconciled independently; positions opened from now on are not included.") },
             confirmButton = { TextButton(onClick = {
-                confirmCloseAll = false
-                openLiveOrders.toList().forEach { entry ->
+                val targets = closeAllSnapshot
+                closeAllSnapshot = emptyList()
+                targets.forEach { entry ->
                     runClose(entry.clientOrderId) { ExecutionRouter.closeLiveManually(entry.clientOrderId).message }
                 }
             }) { Text("Close all trades", color = BearRed) } },
-            dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { closeAllSnapshot = emptyList() }) { Text("Cancel") } }
         )
     }
     if (confirmDeleteLogs) {
@@ -183,8 +186,8 @@ fun TradeScreen(
         AlertDialog(
             onDismissRequest = { confirmClose = null },
             title = { Text("Close ${entry.symbol} ${entry.side} on Live?") },
-            text = { Text("This sends a real market order that closes the whole ${entry.symbol} ${entry.side} position on Bitget at the current price. " +
-                "The position is managed on Bitget. If Auto is on, agents may open another position when a new setup qualifies.") },
+            text = { Text("This sends a real market order that closes the whole ${entry.symbol} ${entry.side} position on Bitget at the current price, " +
+                "even if it is losing. The position is managed on Bitget. If Auto is on, agents may open another position when a new setup qualifies.") },
             confirmButton = { TextButton(onClick = {
                 confirmClose = null
                 runClose(entry.clientOrderId) { ExecutionRouter.closeLiveManually(entry.clientOrderId).message }
@@ -298,7 +301,7 @@ fun TradeScreen(
             title = { Text("Start Live auto-trading?") },
             text = { Text(
                 "Allow real Live orders to go from this phone to Bitget with your saved keys. " +
-                    "The phone checks the strategy, contract, session and weekend rules. Trading, records and reports stay on this device; orders go directly to Bitget. ${EntryStopPolicy.entryProtection} " +
+                    "The phone checks the strategy, contract, session and weekend rules. Orders go directly from this phone to Bitget; order records and reports are kept on this phone. ${EntryStopPolicy.entryProtection} " +
                     "Without phone orders, no Live order is sent."
             ) },
             confirmButton = { TextButton(onClick = {
@@ -349,8 +352,8 @@ fun TradeScreen(
                     }
                 }
                 if (bottomPanelTab == "Positions" && openLiveOrders.isNotEmpty()) {
-                    TextButton(onClick = { confirmCloseAll = true }, enabled = closingIds.isEmpty()) {
-                        Text("Close all (${openLiveOrders.size})", color = BearRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { closeAllSnapshot = ManualClosePolicy.closeAllTargets(openLiveOrders) }, enabled = closingIds.isEmpty()) {
+                        Text("Close all (${ManualClosePolicy.closeAllTargets(openLiveOrders).size})", color = BearRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 

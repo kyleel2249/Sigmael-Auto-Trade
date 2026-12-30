@@ -1,5 +1,6 @@
 package com.scalper.bot.trading
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -27,5 +28,16 @@ class ManualClosePolicyTest {
     @Test fun aSecondTapDoesNotSendASecondCloseAtOnce() {
         assertNotNull(ManualClosePolicy.refusal(entry(), 100_000L, 100_000L + ManualClosePolicy.RESEND_AFTER_MS - 1))
         assertNull(ManualClosePolicy.refusal(entry(), 100_000L, 100_000L + ManualClosePolicy.RESEND_AFTER_MS))
+    }
+
+    @Test fun closeAllSendsOneCloseForEachExchangePosition() {
+        val first = entry().copy(clientOrderId = "order-1")
+        val samePosition = entry().copy(clientOrderId = "order-2")
+        val otherSide = entry().copy(clientOrderId = "order-3", side = "SHORT")
+        val otherAccount = entry().copy(clientOrderId = "order-4", route = "direct-bitget")
+        assertEquals(
+            listOf("order-1", "order-3", "order-4"),
+            ManualClosePolicy.closeAllTargets(listOf(first, samePosition, otherSide, otherAccount)).map { it.clientOrderId }
+        )
     }
 }

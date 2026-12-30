@@ -62,4 +62,17 @@ class HistoryTest {
             assertTrue(pdf.substring(line.take(10).toInt()).startsWith("${i + 1} 0 obj"))
         }
     }
+
+    @Test fun deletingLogsRemovesOnlyLogDayFiles() {
+        val dir = tmp.newFolder()
+        val logs = LogArchive(dir, ZoneOffset.UTC)
+        logs.append("a", day * 10)
+        logs.append("b", day * 11)
+        val other = File(dir, "journal_events.jsonl").apply { writeText("keep") }
+        assertEquals(2, logs.deleteAll())
+        assertEquals(0, logs.days())
+        assertEquals("keep", other.readText())
+        logs.append("c", day * 12)
+        assertEquals(listOf("c"), logs.recent(5).map { it.message })
+    }
 }
