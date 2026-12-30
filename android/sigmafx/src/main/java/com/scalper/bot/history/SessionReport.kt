@@ -1,6 +1,8 @@
 package com.scalper.bot.history
 
 import com.scalper.bot.agents.TradeReport
+import com.scalper.bot.trading.LedgerEntry
+import com.scalper.bot.trading.OrderState
 import com.scalper.bot.trading.SessionSchedule
 import com.scalper.bot.trading.TradingSession
 import java.time.Instant
@@ -11,7 +13,7 @@ data class SessionWindow(val session: TradingSession, val startMs: Long, val end
     val id: String get() = "${session.name}-$endMs"
 }
 
-/** Builds the full report written after each trading session. */
+/** Builds the full report written after each trading session in which a trade was executed. */
 object SessionReport {
     private const val HOUR = 3_600_000L
 
@@ -39,9 +41,13 @@ object SessionReport {
         return "$label: ${list.size} trades, $wins wins (${num(if (list.isEmpty()) 0.0 else wins * 100.0 / list.size, 1)}%), net ${num(list.sumOf { it.pnlUsd }, 4)} USDT, profit factor $pf"
     }
 
-    /** Anything worth reporting: a closed trade, or activity other than the session clock itself. */
-    fun hasContent(window: SessionWindow, reports: List<TradeReport>, events: List<JournalEvent>): Boolean =
-        reports.any { it.atMs in window.startMs..window.endMs } || events.any { it.type != EventType.SESSION }
+    /** Reports exist only for executed trades: a Live position opened or closed in [fromMs]..[toMs]. */
+    fun tradeExecuted(fromMs: Long, toMs: Long, journal: List<TradeReport>, orders: List<LedgerEntry>): Boolean =
+        journal.any { it.executionMode.equals("LIVE", true) && (it.atMs in fromMs..toMs || it.openedAtMs in fromMs..toMs) } ||
+            orders.any {
+                it.mode.equals("live", true) && it.createdAt in fromMs..toMs &&
+                    (it.state == OrderState.CONFIRMED || it.state == OrderState.CLOSED)
+            }
 
     /**
      * [reports] is the whole journal; trades closed in the window are detailed, and trades closed between

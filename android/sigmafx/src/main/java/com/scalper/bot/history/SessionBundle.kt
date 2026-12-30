@@ -97,7 +97,7 @@ object SessionBundle {
             yield("Ideas all time: ${allTime.evaluated} evaluated, ${allTime.discarded} discarded (${allTime.insufficient} insufficient evidence, ${allTime.failed} failed)")
 
             yieldAll(part(1, PARTS[0]) {
-                SessionReport.lines(window, closed, s.events, s.openPositions, previousEndMs.coerceAtMost(window.startMs), zone)
+                SessionReport.lines(window, s.journal.filter { it.executionMode.equals("LIVE", true) }, s.events, s.openPositions, previousEndMs.coerceAtMost(window.startMs), zone)
             })
 
             yieldAll(part(2, PARTS[1]) {

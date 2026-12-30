@@ -12,6 +12,10 @@ import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.TradingDept
+import com.scalper.bot.AppGraph
+import com.scalper.bot.history.SessionReport
+import com.scalper.bot.trading.OrderLedger
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -347,7 +351,7 @@ object DeskRuntime {
 
     private fun pct(d: Double) = String.format(java.util.Locale.US, "%.3f%%", d)
 
-    private fun dailyReport(now: Long) {
+    private suspend fun dailyReport(now: Long) {
         val c = appContext ?: return
         try {
             val prefs = c.getSharedPreferences("desk_state", Context.MODE_PRIVATE)
@@ -358,11 +362,16 @@ object DeskRuntime {
                 return
             }
             if (day > last) {
+                val journal = withContext(Dispatchers.Main.immediate) { AppGraph.hub.fullJournal() }
+                val executed = SessionReport.tradeExecuted(now - DeskReport.DAY_MS, now, journal, OrderLedger.history())
                 prefs.edit().putLong("last_report_day", day).apply()
+                if (!executed) return
                 val text = DeskReport.daily(now, desk.leaderboard(), desk.departments(), desk.events(), desk.outcomes())
                 DeskNotifier.send(c, 7001, "Trading desk daily report", text)
                 AgentActivityBus.operation("DESK", "DESK DAILY REPORT", text.replace('\n', ' '))
             }
+        } catch (c: CancellationException) {
+            throw c
         } catch (e: Exception) {
             Log.w(TAG, "daily report failed", e)
         }

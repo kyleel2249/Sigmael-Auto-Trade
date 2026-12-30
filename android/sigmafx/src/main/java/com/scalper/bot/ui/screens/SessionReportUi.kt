@@ -121,7 +121,7 @@ fun SessionReportList(period: ExportRange? = null) {
         if (period == null) PeriodChips(own) { own = it; status = "" }
         if (names.isEmpty()) {
             Text(
-                if (SessionReportCenter.reports.isEmpty()) "The first report appears when a session ends."
+                if (SessionReportCenter.reports.isEmpty()) "A report appears after a session in which a trade was executed."
                 else "No session reports for ${range.label.lowercase(Locale.US)}.",
                 color = TextSecondary, fontSize = 10.sp
             )

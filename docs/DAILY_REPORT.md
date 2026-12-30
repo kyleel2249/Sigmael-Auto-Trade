@@ -1,6 +1,8 @@
 # ETI Daily Intelligence Report (ETI GLOBAL MARKET INTELLIGENCE)
 
-A structured report for every trading day, served by the Worker.
+A structured report served by the Worker, only for days on which a trade was executed.
+
+A trade is a demo or live fill, closure, or accepted/filled order in the execution ledger on that UTC day. Without one, `/api/daily-report` returns 404 `no_trade_executed`; if the ledger cannot be read it returns 503. The Android session PDF and desk daily notification follow the same rule for Live trades.
 
 | Route | Purpose |
 |---|---|
@@ -41,7 +43,7 @@ The final verdict follows the most cautious assessed asset and is capped at UNCE
 
 ## Scheduling and storage
 
-The Worker's non-minute cron ticks run `runDailyReportCycle`: on UTC weekdays, from `ETI_DAILY_HOUR_UTC` (default 6), it generates and stores one report per day through the D1-backed compatibility store. Set `ETI_DAILY_ENABLED=false` to turn it off. The app exposes report content only as a downloadable PDF.
+The Worker's non-minute cron ticks run `runDailyReportCycle`: on UTC weekdays, from `ETI_DAILY_HOUR_UTC` (default 6), after the day's first executed trade, it generates and stores one report per day through the D1-backed compatibility store. Set `ETI_DAILY_ENABLED=false` to turn it off. The app exposes report content only as a downloadable PDF.
 
 ## Subrequest budget
 

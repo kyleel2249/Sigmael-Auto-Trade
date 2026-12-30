@@ -10,6 +10,8 @@ import com.scalper.bot.agents.TradeReport
 import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
 import com.scalper.bot.history.SessionReport
+import com.scalper.bot.trading.LedgerEntry
+import com.scalper.bot.trading.OrderState
 import com.scalper.bot.trading.MarketCandle
 import com.scalper.bot.trading.MarketRegime
 import com.scalper.bot.trading.StrategyIndicatorLibrary
@@ -82,8 +84,24 @@ class SessionReportAndCriticTest {
         assertTrue(text.contains("CRITIC REWRITES (1)"))
         assertTrue(text.contains("IDEA DISCARD EVENTS (1)"))
         assertTrue(text.contains("REJECTED TRADES AND VETOES (0)"))
-        assertTrue(SessionReport.hasContent(window, emptyList(), events))
-        assertTrue(!SessionReport.hasContent(window, emptyList(), emptyList()))
+    }
+
+    @Test fun onlyAnExecutedLiveTradeWarrantsAReport() {
+        val from = ms("2026-12-03T08:00:00Z")
+        val to = ms("2026-12-03T17:02:00Z")
+        val inside = ms("2026-12-03T10:00:00Z")
+        fun order(state: OrderState, at: Long = inside) = LedgerEntry(
+            "o", "BTCUSDT", "bitget", "LONG", 10.0, 1, 1.0, 1.0, "live", "direct", state, null, null, 10.0, at, at, "", false, "bot", null, false
+        )
+        assertTrue(!SessionReport.tradeExecuted(from, to, emptyList(), emptyList()))
+        listOf(OrderState.PENDING, OrderState.SENT, OrderState.REJECTED, OrderState.AMBIGUOUS).forEach {
+            assertTrue(!SessionReport.tradeExecuted(from, to, emptyList(), listOf(order(it))))
+        }
+        assertTrue(SessionReport.tradeExecuted(from, to, emptyList(), listOf(order(OrderState.CONFIRMED))))
+        assertTrue(SessionReport.tradeExecuted(from, to, emptyList(), listOf(order(OrderState.CLOSED))))
+        assertTrue(!SessionReport.tradeExecuted(from, to, emptyList(), listOf(order(OrderState.CLOSED, from - 1))))
+        assertTrue(SessionReport.tradeExecuted(from, to, listOf(trade(inside, "LIVE", 1.0)), emptyList()))
+        assertTrue(!SessionReport.tradeExecuted(from, to, listOf(trade(inside, "FORWARD", 1.0)), emptyList()))
     }
 
     @Test fun criticSeesForwardAndLiveTrades() {

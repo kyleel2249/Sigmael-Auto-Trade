@@ -4,6 +4,7 @@ import { buildDailyReport, tradingDayInfo, actionable, type AssetResult, type Co
 import { collectDailyData, setupFromPrecision, setupFromSignal, budgetOf } from "./daily/collect.ts";
 import { handleDailyReport, runDailyReportCycle, resetDailyMemo, keyFor } from "./daily/api.ts";
 import { withDailyReport } from "./daily/route.ts";
+import { tradeExecutedBetween } from "./records/ledger.ts";
 import { signalFromCandles } from "./signals.ts";
 import { series } from "./algo/fixtures.ts";
 
@@ -160,7 +161,7 @@ const req = (path: string, method = "GET") => new Request(`https://eti.test${pat
 
 test("API returns the report, caches it, rate-limits refresh and validates input", async () => {
   resetDailyMemo(); let calls = 0, t = NOW;
-  const deps = { collect: async () => { calls++; return data({ now: t }); }, now: () => t };
+  const deps = { collect: async () => { calls++; return data({ now: t }); }, now: () => t, executed: async () => true };
   const env: any = {};
   const r1 = await handleDailyReport(req("/api/daily-report"), env, deps), b1: any = await r1.json();
   assert.equal(r1.status, 200); assert.equal(b1.sections.length, 16); assert.equal(b1.cache.hit, false); assert.equal(calls, 1);
@@ -183,14 +184,14 @@ test("API returns the report, caches it, rate-limits refresh and validates input
 
 test("generation failures are reported, never papered over", async () => {
   resetDailyMemo();
-  const res = await handleDailyReport(req("/api/daily-report"), {} as any, { collect: async () => { throw new Error("boom"); }, now: () => NOW });
+  const res = await handleDailyReport(req("/api/daily-report"), {} as any, { collect: async () => { throw new Error("boom"); }, now: () => NOW, executed: async () => true });
   assert.equal(res.status, 502); const b: any = await res.json(); assert.equal(b.error, "report_generation_failed"); assert.match(b.detail, /boom/);
   assert.equal(b.sections, undefined);
 });
 
 test("reports are stored in KV, served by date, and the scheduler generates once per weekday", async () => {
   resetDailyMemo(); const kv = fakeKv(), env: any = { ETI_EXECUTION_LOG: kv }; let calls = 0;
-  const deps = (now: number) => ({ collect: async () => { calls++; return data({ now }); }, now: () => now });
+  const deps = (now: number) => ({ collect: async () => { calls++; return data({ now }); }, now: () => now, executed: async () => true });
   assert.equal(await runDailyReportCycle({} as any, NOW, deps(NOW)), "no_storage");
   assert.equal(await runDailyReportCycle({ ...env, ETI_DAILY_ENABLED: "false" }, NOW, deps(NOW)), "disabled");
   assert.equal(await runDailyReportCycle(env, Date.parse("2026-11-14T09:00:00Z"), deps(NOW)), "weekend");
@@ -219,4 +220,29 @@ test("route wrapper serves /daily and the API and delegates everything else unto
   assert.doesNotMatch(html, /<script>|Opportunity table|Final market-readiness verdict/);
   assert.equal(await (await app.fetch(req("/api/signals"), {} as any)).text(), "base:/api/signals");
   assert.equal((await app.fetch(req("/api/daily-report/status"), {} as any)).status, 200);
+});
+
+test("no report is generated or served unless a trade was executed", async () => {
+  resetDailyMemo(); let calls = 0;
+  const kv = fakeKv(), env: any = { ETI_EXECUTION_LOG: kv };
+  const base = { collect: async () => { calls++; return data(); }, now: () => NOW };
+  const none = { ...base, executed: async () => false };
+  assert.equal(await runDailyReportCycle(env, NOW, none), "no_trade");
+  for (const path of ["/api/daily-report", "/api/daily-report?refresh=1", "/api/daily-report?format=pdf", "/api/daily-report?date=2026-11-10"]) {
+    const res = await handleDailyReport(req(path), env, none);
+    assert.equal(res.status, 404, path); assert.equal((await res.json() as any).error, "no_trade_executed");
+  }
+  const broken = await handleDailyReport(req("/api/daily-report"), env, { ...base, executed: async () => { throw new Error("d1 down"); } });
+  assert.equal(broken.status, 503);
+  assert.equal(calls, 0); assert.equal(kv.m.size, 0);
+});
+
+test("only executed orders, fills and closures count as a trade", async () => {
+  const rows = (list: any[]) => ({ ETI_PORTFOLIO_DB: { prepare: () => ({ bind: (mode: string) => ({ all: async () => ({ results: list.filter(r => r.mode === mode).map(r => ({ body: JSON.stringify(r) })) }) }) }) } });
+  const check = (list: any[]) => tradeExecutedBetween(rows(list), 0, NOW);
+  assert.equal(await check([]), false);
+  for (const status of ["rejected", "cancelled", "open", "unknown", "submitted", "expired"]) assert.equal(await check([{ mode: "live", kind: "order", status }]), false, status);
+  for (const status of ["accepted", "filled", "partially_filled"]) assert.equal(await check([{ mode: "demo", kind: "order", status }]), true, status);
+  assert.equal(await check([{ mode: "live", kind: "closure", status: null }]), true);
+  assert.equal(await tradeExecutedBetween({}, 0, NOW), false);
 });

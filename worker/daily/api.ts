@@ -1,11 +1,13 @@
 // HTTP surface and scheduler for the ETI Daily Intelligence Report.
 //   GET /api/daily-report[?format=json|markdown|text][&refresh=1][&date=YYYY-MM-DD]   today's report (cached a few minutes); date= returns a stored past report
 //   GET /api/daily-report/status                                                          which inputs are connected and the generation limits
+// A report is generated and served only for a UTC day on which a demo or live trade was executed.
 // Read-only and analytical. It never places an order. Generated reports are stored in the ETI_EXECUTION_LOG KV namespace (14 days) when it is bound.
 import { buildDailyReport, tradingDayInfo, type CollectedData, type DailyReport } from "./report.ts";
 import { collectDailyData, budgetOf, riskPctOf, COST, type DailyEnv } from "./collect.ts";
 import { sourceFor } from "../readiness/sources.ts";
 import { eventsFor } from "../readiness/api.ts";
+import { tradeExecutedBetween } from "../records/ledger.ts";
 import { buildTextPdf } from "../reports/pdf.ts";
 
 const HEADERS = { "cache-control": "no-store", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
@@ -14,7 +16,7 @@ const FORMATS = ["json", "markdown", "text", "pdf"];
 export const FRESH_MS = 5 * 60_000, REFRESH_MIN_MS = 60_000, TTL_SECONDS = 14 * 86_400;
 export const keyFor = (date: string) => `daily:report:${date}`, LATEST_KEY = "daily:report:latest";
 
-export interface DailyDeps { collect?: (env: DailyEnv, now: number) => Promise<CollectedData>; now?: () => number }
+export interface DailyDeps { collect?: (env: DailyEnv, now: number) => Promise<CollectedData>; now?: () => number; executed?: (env: DailyEnv, from: number, to: number) => Promise<boolean> }
 interface Stored { report: DailyReport; generatedAtMs: number }
 // Per-isolate memo so polling cannot multiply upstream calls; the KV copy is shared across isolates.
 let memo: Stored | null = null;
@@ -33,6 +35,13 @@ async function kvPut(env: DailyEnv, report: DailyReport, now: number): Promise<b
     return true;
   } catch { return false; }
 }
+
+const DAY_MS = 86_400_000;
+/** Whether a trade was executed on the UTC day [date], up to [now]. Throws when the ledger cannot be read. */
+const tradedOn = (env: DailyEnv, date: string, now: number, deps: DailyDeps): Promise<boolean> => {
+  const start = Date.parse(`${date}T00:00:00Z`);
+  return (deps.executed ?? tradeExecutedBetween)(env, start, Math.min(start + DAY_MS, now + 1));
+};
 
 export async function generateAndStore(env: DailyEnv, now: number, deps: DailyDeps = {}): Promise<Stored & { stored: boolean }> {
   const data = await (deps.collect ?? collectDailyData)(env, now);
@@ -60,15 +69,22 @@ export async function handleDailyReport(req: Request, env: DailyEnv, deps: Daily
         storage: env.ETI_EXECUTION_LOG ? "D1-backed report storage available: generated reports are kept 14 days" : "D1 portfolio database unavailable: reports are generated on demand and not stored",
       },
       limits: { subrequestBudget: budgetOf(env), costs: COST, watchlist: ["XAUUSD", "GBPUSD", "EURUSD"], planningRiskPerTradePct: riskPctOf(env), cacheSeconds: FRESH_MS / 1000, minRefreshSeconds: REFRESH_MIN_MS / 1000 },
-      schedule: { automatic: env.ETI_DAILY_ENABLED === "false" ? "disabled (ETI_DAILY_ENABLED=false)" : `weekdays from ${String(dailyHour(env)).padStart(2, "0")}:00 UTC on the Worker cron ticks, once per day`, d1StorageAvailable: !!env.ETI_EXECUTION_LOG }, submitsOrders: false });
+      schedule: { automatic: env.ETI_DAILY_ENABLED === "false" ? "disabled (ETI_DAILY_ENABLED=false)" : `weekdays from ${String(dailyHour(env)).padStart(2, "0")}:00 UTC on the Worker cron ticks, once per day, only after a trade has been executed that day`, d1StorageAvailable: !!env.ETI_EXECUTION_LOG }, submitsOrders: false });
   }
   if (path !== "/api/daily-report" && path !== "/api/daily-report/latest") return json({ error: "not_found" }, 404);
 
   const format = (q.get("format") || "json").toLowerCase();
   if (!FORMATS.includes(format)) return json({ error: "invalid_format", formats: FORMATS }, 400);
   const date = q.get("date");
+  if (date !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(`${date}T00:00:00Z`)))) return json({ error: "invalid_date", detail: "date must be YYYY-MM-DD" }, 400);
+  const day = date ?? new Date(now).toISOString().slice(0, 10);
+  try {
+    if (!(await tradedOn(env, day, now, deps))) return json({ error: "no_trade_executed", detail: `No trade was executed on ${day} (UTC), so there is no report.` }, 404);
+  } catch (e) {
+    console.error("daily report: trade ledger", e instanceof Error ? e.message : e);
+    return json({ error: "trade_ledger_unavailable", detail: "Executed trades cannot be verified, so no report is produced." }, 503);
+  }
   if (date !== null) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(`${date}T00:00:00Z`))) return json({ error: "invalid_date", detail: "date must be YYYY-MM-DD" }, 400);
     const old = await kvGet(env, keyFor(date));
     if (!old) return json({ error: "not_found", detail: env.ETI_EXECUTION_LOG ? `No stored report for ${date} (reports are kept 14 days and only exist for days a report was generated).` : "No KV namespace is bound, so past reports are not stored." }, 404);
     return format === "pdf" ? pdf(old.report) : format === "json" ? json({ ...old.report, cache: { hit: true, stored: true, ageSeconds: Math.round((now - old.generatedAtMs) / 1000) } }, 200, { "x-eti-cache": "stored" }) : text(old.report);
@@ -93,12 +109,14 @@ export async function handleDailyReport(req: Request, env: DailyEnv, deps: Daily
 export const dailyHour = (env: { ETI_DAILY_HOUR_UTC?: string }): number => { const n = Number(env.ETI_DAILY_HOUR_UTC); return Number.isInteger(n) && n >= 0 && n <= 23 ? n : 6; };
 
 /** Cron entry: generate and store one report per UTC weekday once the configured hour has passed. Returns what it did, for logs and tests. */
-export async function runDailyReportCycle(env: DailyEnv, now = Date.now(), deps: DailyDeps = {}): Promise<"disabled" | "no_storage" | "weekend" | "too_early" | "exists" | "generated" | "generated_not_stored"> {
+export async function runDailyReportCycle(env: DailyEnv, now = Date.now(), deps: DailyDeps = {}): Promise<"disabled" | "no_storage" | "weekend" | "too_early" | "exists" | "no_trade" | "generated" | "generated_not_stored"> {
   if (env.ETI_DAILY_ENABLED === "false") return "disabled";
   if (!env.ETI_EXECUTION_LOG) return "no_storage";
   const d = new Date(now); if (!tradingDayInfo(now).isTradingDay) return "weekend";
   if (d.getUTCHours() < dailyHour(env)) return "too_early";
-  if (await kvGet(env, keyFor(d.toISOString().slice(0, 10)))) return "exists";
+  const today = d.toISOString().slice(0, 10);
+  if (await kvGet(env, keyFor(today))) return "exists";
+  if (!(await tradedOn(env, today, now, deps))) return "no_trade";
   const g = await generateAndStore(env, now, deps);
   return g.stored ? "generated" : "generated_not_stored";
 }

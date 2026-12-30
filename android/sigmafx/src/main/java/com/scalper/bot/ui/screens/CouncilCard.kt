@@ -51,7 +51,7 @@ fun CouncilCard() {
             Text("TRADE COUNCIL", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             val counts = state.rulings.values.groupingBy { it.ruling }.eachCount()
             Text(
-                if (state.rulings.isEmpty()) "Sits after every trading session. No rulings yet."
+                if (state.rulings.isEmpty()) "Sits after each trading session with an executed trade. No rulings yet."
                 else "${counts[Ruling.APPROVED] ?: 0} approved • ${counts[Ruling.OBSERVE] ?: 0} observing • ${counts[Ruling.PROBATION] ?: 0} probation • ${counts[Ruling.BENCHED] ?: 0} benched • ${state.actions.size} action(s)",
                 color = TextPrimary, fontSize = 11.sp
             )

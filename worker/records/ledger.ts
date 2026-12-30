@@ -41,6 +41,17 @@ export async function readRows(env: any, mode: Mode, options: { kind?: LedgerRow
   return (results ?? []).map((x: any) => JSON.parse(x.body));
 }
 
+const EXECUTED: ReadonlySet<Status> = new Set<Status>(["accepted", "filled", "partially_filled"]);
+
+/** True when a demo or live trade was executed in [from, to). Cancel requests, rejections, resting and unconfirmed orders do not count. */
+export async function tradeExecutedBetween(env: any, from: number, to: number): Promise<boolean> {
+  for (const mode of ["live", "demo"] as const) {
+    const rows = await readRows(env, mode, { from, to });
+    if (rows.some((r) => r.kind !== "order" || (r.status !== null && EXECUTED.has(r.status)))) return true;
+  }
+  return false;
+}
+
 export function modeOf(r: any): Mode | null {
   if (r?.mode === "live" || r?.environment === "live") return r?.mode && r.mode !== "live" ? null : "live";
   if (["demo", "paper", "testnet", "internal_paper"].includes(r?.mode) || ["bitget_demo", "internal_paper", "exchange_testnet", "oanda_practice"].includes(r?.environment)) return "demo";

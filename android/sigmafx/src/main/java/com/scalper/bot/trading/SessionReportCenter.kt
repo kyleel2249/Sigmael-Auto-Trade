@@ -44,7 +44,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Writes ONE combined PDF after every trading session ([SessionBundle]: session report, trade journal, order records,
+ * Writes ONE combined PDF after every trading session in which a trade was executed ([SessionBundle]: session report, trade journal, order records,
  * hypothesis ledger, desk and department research, activity timeline, the complete log and the Strategy Lab), keeps it on the phone, and announces it with a notification and an in-app pop-up. If Android stopped the
  * app, missed sessions are packaged the next time it runs.
  */
@@ -138,10 +138,14 @@ object SessionReportCenter {
         listOf(placeholder("[$label could not be read completely: ${e.message ?: e.javaClass.simpleName}]"))
     }
 
-    /** Returns the stored PDF filename, or null only when report storage is unavailable. */
+    /** Returns the stored PDF filename, or null when no trade was executed or report storage is unavailable. */
     private suspend fun write(window: SessionWindow, previousEndMs: Long): String? {
         val folder = dir ?: return null
         val journal = withContext(Dispatchers.Main.immediate) { AppGraph.hub.fullJournal() }
+        val executed = withContext(Dispatchers.IO) {
+            SessionReport.tradeExecuted(window.startMs, window.endMs + GRACE_MS, journal, OrderLedger.history())
+        }
+        if (!executed) return null
         val open = withContext(Dispatchers.Main.immediate) {
             OrderLedger.openLive().map { "LIVE ${it.symbol} ${it.side} state ${it.state} capital ${it.capitalUsd} x${it.leverage} strategy ${it.strategyId ?: "none"} protection verified=${it.protectionVerified}" }
         }
@@ -190,7 +194,6 @@ object SessionReportCenter {
                 lab = lab,
                 hypotheses = com.scalper.bot.history.Hypotheses.records()
             )
-            // Emit a package for every completed market session, even when it had zero trades or decisions.
             val day = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm", Locale.US).format(Instant.ofEpochMilli(window.endMs).atZone(zone))
             val name = "sigmael-session-${window.session.label.replace(' ', '-')}_$day.pdf"
             val tmp = File(folder, "$name.tmp")
