@@ -187,8 +187,8 @@ object ExecutionRouter {
         val intent = requested
         val exchange = intent.broker.trim().lowercase()
         if (exchange != "bitget") return fail("Only Bitget execution is supported.")
-        if (BackendConfig.isConfigured.not()) return fail("The Cloudflare live execution endpoint is not configured.")
-        val token = AuthRepository.idToken() ?: return fail("Sign in to the authorised Sigmael Auto Trade account before live execution.")
+        // Execution is device-to-Bitget only. Backend credentials and availability are not prerequisites.
+        val token = AuthRepository.idToken().orEmpty()
         val session = callerEvidence?.optString("session")?.takeIf { it.isNotBlank() }
 
         val now = System.currentTimeMillis()
@@ -745,7 +745,7 @@ object ExecutionRouter {
             scope.launch { tick(full = true) }
             return ManualClose(false, "Bitget no longer reports this position; nothing was sent.")
         }
-        val (status, detail) = sendFullClose(open, position, "closed manually", isDirect, creds, token, retried = false)
+        val (status, detail) = sendFullClose(open, position, "closed manually", isDirect, creds, token, retried = false, forceManual = true)
         return when (status) {
             DirectStatus.ACCEPTED -> ManualClose(true, "Bitget accepted the close. The position leaves this page once Bitget no longer reports it.")
             DirectStatus.AMBIGUOUS -> ManualClose(false, "Close outcome unknown ($detail). Check the position on Bitget before trying again.")
@@ -760,11 +760,12 @@ object ExecutionRouter {
 
     /** [retried] says whether reconciliation will try again by itself after a failure. */
     private suspend fun sendFullClose(
-        entry: LedgerEntry, position: ExchangePosition, why: String, isDirect: Boolean, creds: VenueCredentials?, token: String?, retried: Boolean
+        entry: LedgerEntry, position: ExchangePosition, why: String, isDirect: Boolean, creds: VenueCredentials?, token: String?, retried: Boolean,
+        forceManual: Boolean = false
     ): Pair<DirectStatus, String> {
         if (entry.exchange != "bitget") return DirectStatus.NOT_SENT to "only Bitget positions can be closed"
         val mark = MarketRepository.lastPrice(entry.symbol, entry.exchange)
-        if (!NetProfitTpsl.closesInProfit(entry.side, position.entryPrice, position.size, position.fundingPaid, mark)) {
+        if (!forceManual && !NetProfitTpsl.closesInProfit(entry.side, position.entryPrice, position.size, position.fundingPaid, mark)) {
             return DirectStatus.NOT_SENT to "not in net profit after fees and charges"
         }
         val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol)
