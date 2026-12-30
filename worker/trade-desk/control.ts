@@ -17,7 +17,7 @@ export function parseControl(v: any): Control | null {
   const tradeAmountUsd = own(v.tradeAmountUsd), equityUsd = own(v.equityUsd);
   const requested = v.enabled === true;
   const demoEnabled = typeof v.demoEnabled === "boolean" ? v.demoEnabled : requested;
-  const liveEnabled = typeof v.liveEnabled === "boolean" ? v.liveEnabled : requested && v.mode === "live";
+  const liveEnabled = typeof v.liveEnabled === "boolean" ? v.liveEnabled : requested;
   return { ...(tradeAmountUsd ? { tradeAmountUsd } : {}), ...(equityUsd ? { equityUsd } : {}), enabled: demoEnabled || liveEnabled, demoEnabled, liveEnabled, mode: v.mode, symbols, styles, leverage, marginMode: v.marginMode === "crossed" ? "crossed" : "isolated", updatedAt: String(v.updatedAt ?? "") };
 }
 
