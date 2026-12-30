@@ -10,7 +10,7 @@ import { agentSchedule } from "./agents/schedule.ts";
 /** Worker entrypoint: wraps main.ts with the trade desk (order entry + auto-trade control) without changing existing layers. */
 import main from "./main.ts";
 import { handleTesting } from "./testing/route.ts";
-import { runAgentAutopilotCycle } from "./agents/autopilot.ts";
+import { runParallelAgentAutopilotCycle } from "./agents/autopilot.ts";
 import { authenticate, isOperator, rateLimit } from "./auth/session.ts";
 import { AGENT_FLOOR_CSS, AGENT_FLOOR_JS } from "./agents/floor.ts";
 import { bitgetLimits } from "./bitget/limits.ts";
@@ -53,7 +53,7 @@ async function autotrade(request: Request, env: any): Promise<Response> {
     let last: unknown = null;
     try { last = JSON.parse((await kv?.get("agent-autopilot:last")) || "null"); } catch { last = null; }
     // Without a saved selection the schedule does not trade, so report it as off.
-    return reply({ schedule: agentSchedule(e), control, source: control ? "trade_desk" : "worker_defaults", enabled: control?.enabled === true && !(control.mode === "live" && serverExecutionOff(e)), mode: eff.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live" ? "live" : "demo", liveBlockers: liveBlockers(e), last });
+    return reply({ schedule: agentSchedule(e), control, source: control ? "trade_desk" : "worker_defaults", enabled: !!control && (control.demoEnabled || (control.liveEnabled && !serverExecutionOff(e))), mode: control?.mode ?? "demo", demoEnabled: control?.demoEnabled === true, liveEnabled: control?.liveEnabled === true, liveBlockers: liveBlockers(e), last });
   }
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   const auth = await authenticate(request, e), operator = isOperator(auth) || auth.open === true;
@@ -63,15 +63,16 @@ async function autotrade(request: Request, env: any): Promise<Response> {
   if (!operator) {
     // The saved switch is shared by everyone, so a demo session may not start live trading or override live agents.
     const current = await readControl(kv);
-    const liveNow = current ? current.enabled && current.mode === "live" : e.ETI_AGENT_AUTOPILOT_ENABLED === "true" && e.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
-    if (body?.mode === "live" || (body?.action !== "run" && liveNow)) return reply({ error: "live_requires_operator", message: liveNow ? "Agents are trading live. Changing that needs an administrator signed in with MFA. You can still run a demo cycle." : "Starting live agents needs an administrator signed in with MFA." }, 403);
+    const liveNow = current ? current.liveEnabled : e.ETI_AGENT_AUTOPILOT_ENABLED === "true" && e.ETI_BITGET_LIVE_ENABLED === "true";
+    if (body?.mode === "live") return reply({ error: "live_requires_operator", message: liveNow ? "Live execution is already independently configured. Changing Live settings needs an administrator signed in with MFA." : "Starting Live trading needs an administrator signed in with MFA." }, 403);
     // Counted once per request. Cycles have their own allowance so the phone's loop does not block Start and Stop.
     const rl = await rateLimit(e, (body?.action === "run" ? "autorun:" : "autotrade:") + (auth.refs.paper || "anon"), body?.action === "run" ? 20 : 10, 600, Date.now());
     if (!rl.ok) return reply({ error: "rate_limited", message: "Too many requests; wait a few minutes." }, 429);
   }
   if (body?.action === "stop") {
     const previous = await readControl(kv);
-    const control = { enabled: false, mode: previous?.mode ?? "demo", symbols: TRADING_SYMBOLS, styles: previous?.styles ?? ["day_trading"], leverage: previous?.leverage ?? 1, marginMode: previous?.marginMode ?? "isolated", updatedAt: new Date().toISOString() };
+    const liveEnabled = previous?.liveEnabled === true;
+    const control = { enabled: liveEnabled, demoEnabled: false, liveEnabled, mode: previous?.mode ?? "demo", symbols: TRADING_SYMBOLS, styles: previous?.styles ?? ["day_trading"], leverage: previous?.leverage ?? 1, marginMode: previous?.marginMode ?? "isolated", updatedAt: new Date().toISOString() };
     await saveControl(kv, control);
     return reply({ ok: true, control });
   }
@@ -79,7 +80,7 @@ async function autotrade(request: Request, env: any): Promise<Response> {
     // Applies a changed pair selection, style, leverage or margin mode to running agents. Never starts them or changes mode.
     const current = await readControl(kv);
     if (!current?.enabled) return reply({ ok: true, control: current });
-    const control = parseControl({ ...current, ...body, mode: current.mode, enabled: true, updatedAt: new Date().toISOString() });
+    const control = parseControl({ ...current, ...body, mode: current.mode, enabled: true, demoEnabled: current.demoEnabled, liveEnabled: current.liveEnabled, updatedAt: new Date().toISOString() });
     if (!control) return reply({ error: "invalid_settings", message: "Keep at least one pair and one style." }, 400);
     const refused = await refusePairs(control);
     if (refused) return refused;
@@ -87,7 +88,8 @@ async function autotrade(request: Request, env: any): Promise<Response> {
     return reply({ ok: true, control });
   }
   if (body?.action !== "start" && body?.action !== "run") return reply({ error: "invalid_action" }, 400);
-  const control = parseControl({ ...body, enabled: true, updatedAt: new Date().toISOString() });
+  const previous = await readControl(kv);
+  const control = parseControl({ ...body, enabled: true, demoEnabled: true, liveEnabled: body.mode === "live" ? true : previous?.liveEnabled === true, updatedAt: new Date().toISOString() });
   if (!control) return reply({ error: "invalid_settings", message: "Choose demo or live, at least one pair and at least one style." }, 400);
   if (control.mode === "live") {
     const blockers = liveBlockers(e);
@@ -102,7 +104,7 @@ async function autotrade(request: Request, env: any): Promise<Response> {
   }
   // "run" executes one immediate cycle per style with these settings; it does not change the saved schedule.
   const runEnv = { ...env, ...overrides(control) }, results = [];
-  for (const style of control.styles) results.push(await runAgentAutopilotCycle(full(runEnv), { fetch: (r: Request) => main.fetch(r, runEnv) }, Date.now(), style));
+  for (const style of control.styles) results.push(await runParallelAgentAutopilotCycle(full(runEnv), { fetch: (r: Request, scoped?: any) => main.fetch(r, scoped ?? runEnv) }, Date.now(), style, { demoEnabled: control.demoEnabled, liveEnabled: control.liveEnabled }));
   return reply({ ok: true, results });
 }
 
