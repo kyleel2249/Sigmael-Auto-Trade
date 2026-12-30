@@ -54,10 +54,18 @@ export interface ParallelAutopilotOptions { demoEnabled: boolean; liveEnabled: b
 /** Runs enabled environments concurrently; display selection never controls either engine. */
 export async function runParallelAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, now = Date.now(), style: "scalping" | "day_trading" = "day_trading", options: ParallelAutopilotOptions = { demoEnabled: true, liveEnabled: true }, deps: AutopilotDeps = {}) {
   const sharedApp = shareAutopilotDecisionResponses(app);
-  const jobs: Promise<any>[] = [];
-  if (options.demoEnabled) jobs.push(runAgentAutopilotCycle(env, sharedApp, now, style, deps, "bitget_demo"));
-  if (options.liveEnabled) jobs.push(runAgentAutopilotCycle(env, sharedApp, now, style, deps, "bitget_live"));
-  const environments = await Promise.all(jobs);
+  const jobs: Array<{ mode: "bitget_demo" | "bitget_live"; run: Promise<any> }> = [];
+  if (options.demoEnabled) jobs.push({ mode: "bitget_demo", run: runAgentAutopilotCycle(env, sharedApp, now, style, deps, "bitget_demo") });
+  if (options.liveEnabled) jobs.push({ mode: "bitget_live", run: runAgentAutopilotCycle(env, sharedApp, now, style, deps, "bitget_live") });
+  // A failure in one adapter must never reject or cancel the other environment's cycle.
+  const environments = await Promise.all(jobs.map(async ({ mode, run }) => {
+    try { return await run; }
+    catch (error) {
+      const failure = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode, liveOrdersAllowed: false, at: new Date(now).toISOString(), tradingStyle: style, submitted: 0, evaluated: 0, outcomes: [], skipped: "environment_cycle_error", error: error instanceof Error ? error.message : "unknown_error" };
+      await env.ETI_EXECUTION_LOG?.put("agent-autopilot:last:" + mode, JSON.stringify(failure), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
+      return failure;
+    }
+  }));
   const summary: any = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode: environments.length === 1 ? environments[0].mode : "parallel", at: new Date(now).toISOString(), tradingStyle: style, environments,
     submitted: environments.reduce((n, x) => n + Number(x.submitted || 0), 0), evaluated: environments.reduce((n, x) => n + Number(x.evaluated || 0), 0),
     liveEnabled: options.liveEnabled, demoEnabled: options.demoEnabled, displaySelectionIndependent: true,
