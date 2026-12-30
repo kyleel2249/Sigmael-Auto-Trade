@@ -104,6 +104,18 @@ class SessionReportAndCriticTest {
         assertTrue(!SessionReport.tradeExecuted(from, to, listOf(trade(inside, "FORWARD", 1.0)), emptyList()))
     }
 
+    @Test fun anUnsettledOrderKeepsTheSessionOpenForAReport() {
+        val from = ms("2026-12-03T08:00:00Z")
+        val to = ms("2026-12-03T17:02:00Z")
+        val at = ms("2026-12-03T10:00:00Z")
+        fun order(state: OrderState) = LedgerEntry(
+            "o", "BTCUSDT", "bitget", "LONG", 10.0, 1, 1.0, 1.0, "live", "direct", state, null, null, 10.0, at, at, "", false, "bot", null, false
+        )
+        assertTrue(SessionReport.awaitingOutcome(from, to, listOf(order(OrderState.AMBIGUOUS)), to))
+        assertTrue(!SessionReport.awaitingOutcome(from, to, listOf(order(OrderState.REJECTED)), to))
+        assertTrue(!SessionReport.awaitingOutcome(from, to, listOf(order(OrderState.AMBIGUOUS)), to + SessionReport.SETTLE_LIMIT_MS))
+    }
+
     @Test fun criticSeesForwardAndLiveTrades() {
         val all = listOf(trade(10L, "FORWARD", -1.0, opened = 5L), trade(20L, "LIVE", -2.0, opened = 15L), trade(30L, "LIVE", 3.0, "ETHUSDT"))
         val brief = CriticDesk.brief(all, "BTCUSDT", null)

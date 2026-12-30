@@ -8,6 +8,12 @@ Live and internal Demo are two independent execution environments driven by the 
 
 A change is not complete if one environment has been updated while the other has been left behind.
 
+**Every change made in Demo must also be made in Live, and every change made in Live must also be made in Demo.**
+
+## Frozen: stop-loss and TPSL behaviour
+
+**No change may be made to the existing state of stop-losses (SL) and take-profit/stop-loss (TPSL) settings or behaviour**, in Live or Demo. This covers values, defaults, placement, modification, cancellation, enablement and the code paths that do them. Only an explicit request from the repository owner that names SL or TPSL can lift this for that one change.
+
 ## Architecture
 
 - **Shared decision layer:** one source of truth for market-data normalization, candle/timeframe construction, agent orchestration, strategy evaluation, indicators, signal fusion, entry/exit intent, risk policy and trade eligibility.
@@ -25,7 +31,7 @@ A change is not complete if one environment has been updated while the other has
 4. A Demo simulator failure must not stop Live. A Live broker failure must not stop Demo.
 5. Shared strategy decisions must be identical when both environments receive the same normalized market snapshot, portfolio-independent signal inputs and strategy version. Account-specific sizing and execution outcomes may differ only because the two accounts have independent balances, positions, fees and simulated-versus-real fills.
 6. Every simulated fill and report must be unmistakably labelled simulated; never label a simulated fill as an exchange fill.
-7. Preserve existing TPSL configuration and intended exit behaviour. Do not introduce a conventional stop-loss as part of parity work.
+7. Preserve the existing SL and TPSL configuration and behaviour exactly. Do not add, remove or alter either one.
 
 ## Required verification for every change
 

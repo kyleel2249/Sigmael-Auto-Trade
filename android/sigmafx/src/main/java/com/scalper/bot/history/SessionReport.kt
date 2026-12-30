@@ -49,6 +49,13 @@ object SessionReport {
                     (it.state == OrderState.CONFIRMED || it.state == OrderState.CLOSED)
             }
 
+    /** How long a report waits for the exchange to settle an order of unknown outcome. */
+    const val SETTLE_LIMIT_MS = 24 * HOUR
+
+    /** An order sent in [fromMs]..[toMs] may still turn out to be a trade, so the session is not yet decided. */
+    fun awaitingOutcome(fromMs: Long, toMs: Long, orders: List<LedgerEntry>, nowMs: Long): Boolean =
+        nowMs - toMs < SETTLE_LIMIT_MS && orders.any { it.mode.equals("live", true) && it.createdAt in fromMs..toMs && it.unresolved }
+
     /**
      * [reports] is the whole journal; trades closed in the window are detailed, and trades closed between
      * [previousEndMs] and the window start are listed separately so none goes unreported.

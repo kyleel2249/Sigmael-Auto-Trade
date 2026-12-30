@@ -10,6 +10,8 @@ Deterministic, LLM-free trading system with exactly three enabled portfolios and
 
 **Permanent development rule:** every future code, strategy, agent, bot, indicator, risk, execution, configuration, bug-fix and architecture change must apply to BOTH Live and Demo in the same change. Live and Demo must run in parallel, independently, using the same market data and shared trading decision logic with separate execution adapters and isolated accounts. Selecting an environment in the app is display-only and must never stop or alter either engine.
 
+**Every change made in Demo must also be made in Live. No change may be made to the existing state of SLs and TPSLs** unless the repository owner explicitly asks for it.
+
 All changes must include Live/Demo parity and isolation tests. Demo must never submit real exchange orders or require exchange credentials. See [Permanent Live + Demo parity policy](docs/LIVE_DEMO_PARITY_POLICY.md) for mandatory architecture, safety and verification requirements.
 
 

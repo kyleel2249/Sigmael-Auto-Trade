@@ -120,6 +120,8 @@ object SessionReportCenter {
                     AutoTradeController.log("[SESSION REPORT] ${window.session.label} complete session package (one PDF: report, journal, orders, desk, departments, logs, Strategy Lab) is ready to download.")
                 }
                 notify(app, name)
+            } else if (SessionReport.awaitingOutcome(window.startMs, window.endMs + GRACE_MS, OrderLedger.history(), now)) {
+                break // look at this session again once the order is settled
             }
             p.edit().putLong("checked", window.endMs).apply()
         }

@@ -749,6 +749,8 @@ export async function bitgetAwareFetch(input: RequestInfo | URL, init?: RequestI
   });
 }
 const RELAY_TIMEOUT_MS = 8_000;
+/** Bitget refuses some Cloudflare egress addresses and accepts others, so a refused public read is tried again. */
+const BLOCKED_RETRY_DELAYS_MS = [250, 750];
 /** Route Bitget requests through the private smart-placed Worker when the binding is configured. */
 export function createMarketFetcher(env: MarketEnv, fetchImpl: typeof fetch = fetch): typeof fetch {
   return (input, init) => {
@@ -768,7 +770,19 @@ export function createMarketFetcher(env: MarketEnv, fetchImpl: typeof fetch = fe
     const proxyPath = "/proxy" + url.pathname + url.search;
     const binding = env.MARKET_DATA_GATEWAY;
     // The private service binding authenticates with the execution token. That token never leaves Cloudflare.
-    const viaBinding = () => binding!.fetch(new Request(new URL(proxyPath, "https://market-gateway.internal"), { ...init, headers: withAuth(env.ETI_EXECUTION_TOKEN) }));
+    const sendViaBinding = () => binding!.fetch(new Request(new URL(proxyPath, "https://market-gateway.internal"), { ...init, headers: withAuth(env.ETI_EXECUTION_TOKEN) }));
+    const viaBinding = async () => {
+      let response = await sendViaBinding();
+      if ((init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase() !== "GET") return response;
+      for (const delay of BLOCKED_RETRY_DELAYS_MS) {
+        // Only a 403 that came from Bitget: the gateway's own refusals carry no upstream header and would not change.
+        if (response.status !== 403 || !response.headers.has("x-eti-upstream-host") || init?.signal?.aborted) break;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (init?.signal?.aborted) break;
+        response = await sendViaBinding();
+      }
+      return response;
+    };
 
     // Prefer a non-Cloudflare relay when configured: Bitget's edge blocks Cloudflare Worker egress.
     if (env.ETI_MARKET_GATEWAY_URL) {
