@@ -394,3 +394,27 @@ test("shared decision response cache ignores account-specific execution context 
   assert.deepEqual(await a.json(), await b.json());
   assert.equal(count, 1);
 });
+
+test("a Demo simulator failure is isolated and does not cancel the Live cycle", async () => {
+  const kv = memoryKV();
+  const originalGet = kv.get.bind(kv);
+  kv.get = async (key: string) => {
+    if (key.startsWith("demo-sim:pending:")) throw new Error("demo_store_unavailable");
+    return originalGet(key);
+  };
+  const env: any = {
+    ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_DB: {}, ETI_EXECUTION_LOG: kv,
+    ETI_BITGET_LIVE_ENABLED: "true", ETI_BITGET_EGRESS_VERIFIED: "true",
+    BITGET_API_KEY: "key", BITGET_API_SECRET: "secret", BITGET_API_PASSPHRASE: "pass",
+  };
+  const app = { fetch: async () => Response.json({ decision: { action: "NO_TRADE", confidence: 0, consensus: { agreement: 0 } }, risk: { approved: true }, security: { severity: "none" } }) };
+  const result = await runParallelAgentAutopilotCycle(env, app, 2_100_000, "scalping", { demoEnabled: true, liveEnabled: true }, {
+    loadBitgetState: async () => ({ positions: [], orders: [] }),
+  });
+  const demo = result.environments.find((x: any) => x.mode === "bitget_demo");
+  const live = result.environments.find((x: any) => x.mode === "bitget_live");
+  assert.equal(demo.skipped, "environment_cycle_error");
+  assert.match(demo.error, /demo_store_unavailable/);
+  assert.notEqual(live.skipped, "environment_cycle_error");
+  assert.equal(kv.data.has("agent-autopilot:last:bitget_live"), true);
+});
