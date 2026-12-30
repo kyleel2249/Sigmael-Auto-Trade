@@ -31,3 +31,29 @@ test("only the two registered trading cadences resolve to agent styles", () => {
   assert.equal(styleForCron("*/15 * * * *"), "day_trading");
   assert.equal(styleForCron("0 * * * *"), null);
 });
+
+test("assessment selection is independent from both environment run states", () => {
+  const live = parseControl({ mode: "live", enabled: true });
+  assert.ok(live);
+  assert.equal(live.liveEnabled, true);
+  assert.equal(live.demoEnabled, true);
+  const selectedDemo = parseControl({ ...live, mode: "demo", enabled: true, liveEnabled: live.liveEnabled, demoEnabled: true });
+  assert.ok(selectedDemo);
+  assert.equal(selectedDemo.mode, "demo");
+  assert.equal(selectedDemo.liveEnabled, true, "choosing Demo must not disable Live");
+  assert.equal(selectedDemo.demoEnabled, true);
+  const env = overrides(selectedDemo);
+  assert.equal(env.ETI_AGENT_AUTOPILOT_LIVE_ENABLED, "true");
+  assert.equal(env.ETI_AGENT_AUTOPILOT_DEMO_ENABLED, "true");
+});
+test("stopping Demo preserves an independently enabled Live engine", () => {
+  const control = parseControl({ mode: "demo", enabled: true, liveEnabled: true, demoEnabled: false });
+  assert.ok(control);
+  assert.equal(control.enabled, true);
+  assert.equal(control.liveEnabled, true);
+  assert.equal(control.demoEnabled, false);
+  const env = overrides(control);
+  assert.equal(env.ETI_AGENT_AUTOPILOT_ENABLED, "true");
+  assert.equal(env.ETI_AGENT_AUTOPILOT_LIVE_ENABLED, "true");
+  assert.equal(env.ETI_AGENT_AUTOPILOT_DEMO_ENABLED, "false");
+});
