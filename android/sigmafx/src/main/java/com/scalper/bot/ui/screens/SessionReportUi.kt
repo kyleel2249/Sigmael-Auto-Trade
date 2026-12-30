@@ -145,6 +145,9 @@ fun SessionReportList(period: ExportRange? = null) {
                 Text(SessionReportCenter.title(name), color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { save(name) }) { Text("Save", color = BullCyan, fontSize = 11.sp) }
                 TextButton(onClick = { status = shareReport(context, name) }) { Text("Share", color = BullCyan, fontSize = 11.sp) }
+                TextButton(onClick = {
+                    status = if (SessionReportCenter.deleteReport(name)) "Report deleted from this device." else "Could not delete report."
+                }) { Text("Delete", color = com.scalper.bot.ui.theme.BearRed, fontSize = 11.sp) }
             }
         }
         if (names.size > shown) TextButton(onClick = { shown += 10 }) { Text("Show more (${names.size - shown})", color = BullCyan, fontSize = 11.sp) }
