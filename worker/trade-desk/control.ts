@@ -5,7 +5,7 @@ import { serverExecutionOff } from "../server-execution.ts";
 
 export const CONTROL_KEY = "autotrade:control";
 export type Style = "scalping" | "day_trading";
-export interface Control { enabled: boolean; mode: "demo" | "live"; symbols: string[]; styles: Style[]; leverage: number; marginMode: "isolated" | "crossed"; updatedAt: string; tradeAmountUsd?: number; equityUsd?: number }
+export interface Control { enabled: boolean; demoEnabled: boolean; liveEnabled: boolean; mode: "demo" | "live"; symbols: string[]; styles: Style[]; leverage: number; marginMode: "isolated" | "crossed"; updatedAt: string; tradeAmountUsd?: number; equityUsd?: number }
 
 export function parseControl(v: any): Control | null {
   if (!v || (v.mode !== "demo" && v.mode !== "live")) return null;
@@ -15,7 +15,10 @@ export function parseControl(v: any): Control | null {
   // Owner-chosen amounts. Zero, blank or invalid means automatic sizing.
   const own = (x: unknown) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : undefined);
   const tradeAmountUsd = own(v.tradeAmountUsd), equityUsd = own(v.equityUsd);
-  return { ...(tradeAmountUsd ? { tradeAmountUsd } : {}), ...(equityUsd ? { equityUsd } : {}), enabled: v.enabled === true, mode: v.mode, symbols, styles, leverage, marginMode: v.marginMode === "crossed" ? "crossed" : "isolated", updatedAt: String(v.updatedAt ?? "") };
+  const requested = v.enabled === true;
+  const demoEnabled = typeof v.demoEnabled === "boolean" ? v.demoEnabled : requested;
+  const liveEnabled = typeof v.liveEnabled === "boolean" ? v.liveEnabled : requested && v.mode === "live";
+  return { ...(tradeAmountUsd ? { tradeAmountUsd } : {}), ...(equityUsd ? { equityUsd } : {}), enabled: demoEnabled || liveEnabled, demoEnabled, liveEnabled, mode: v.mode, symbols, styles, leverage, marginMode: v.marginMode === "crossed" ? "crossed" : "isolated", updatedAt: String(v.updatedAt ?? "") };
 }
 
 export async function readControl(kv: { get(k: string): Promise<string | null> } | undefined, strict = false): Promise<Control | null> {
@@ -30,6 +33,8 @@ export async function readControl(kv: { get(k: string): Promise<string | null> }
 
 export const overrides = (c: Control): Record<string, string> => ({
   ETI_AGENT_AUTOPILOT_ENABLED: String(c.enabled),
+  ETI_AGENT_AUTOPILOT_DEMO_ENABLED: String(c.demoEnabled),
+  ETI_AGENT_AUTOPILOT_LIVE_ENABLED: String(c.liveEnabled),
   ETI_AGENT_AUTOPILOT_EXECUTION_MODE: c.mode === "live" ? "bitget_live" : "bitget_demo",
   ETI_AGENT_AUTOPILOT_LEVERAGE: String(c.leverage),
   ETI_AGENT_AUTOPILOT_MARGIN_MODE: c.marginMode,
