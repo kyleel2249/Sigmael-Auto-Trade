@@ -89,7 +89,8 @@ async function autotrade(request: Request, env: any): Promise<Response> {
   }
   if (body?.action !== "start" && body?.action !== "run") return reply({ error: "invalid_action" }, 400);
   const previous = await readControl(kv);
-  const control = parseControl({ ...body, enabled: true, demoEnabled: true, liveEnabled: body.mode === "live" ? true : previous?.liveEnabled === true, updatedAt: new Date().toISOString() });
+  const configuredLive = e.ETI_AGENT_AUTOPILOT_ENABLED === "true" && e.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live" && e.ETI_BITGET_LIVE_ENABLED === "true";
+  const control = parseControl({ ...body, enabled: true, demoEnabled: true, liveEnabled: body.mode === "live" ? true : previous?.liveEnabled === true || (!previous && configuredLive), updatedAt: new Date().toISOString() });
   if (!control) return reply({ error: "invalid_settings", message: "Choose demo or live, at least one pair and at least one style." }, 400);
   if (control.mode === "live") {
     const blockers = liveBlockers(e);
