@@ -60,9 +60,11 @@ Open `/testing` (or tap **Backtest** / **Forward test** in the app). Both run on
 
 The live agent council, liquidity/FVG vote and position sizing are not replayed, so live results can differ. After changing engine code run `npm run build:testing`.
 
-## Demo (no keys, no sign-in)
+## Production Demo environment
 
-`/demo` on the Worker, or open [`demo/sigmael-demo.html`](demo/sigmael-demo.html) straight from disk. It trades virtual funds on Bitget's public market data and switches to clearly labelled simulated prices when Bitget cannot be reached. It never sends an order to an exchange. Its six agents use a simple demo rule, not the production engine. Edit `demo/src/`, then run `npm run build:demo`.
+The production Demo environment is the Worker-backed `bitget_demo` execution adapter. It runs the same six-agent autopilot, strategy, market-analysis, signal-fusion and risk-decision pipeline as Live, while routing approved intents only to the internal simulator. Demo uses no exchange credentials and never contacts exchange order APIs. Its virtual orders, fills, positions, fees, P/L, history and reports are isolated from Live. Live and Demo are dispatched together by the saved auto-trade control; the selected environment is an assessment/display preference, not an engine switch.
+
+The standalone `/demo` page and [`demo/sigmael-demo.html`](demo/sigmael-demo.html) are legacy local practice sandboxes with their own simplified rules and local account storage. They are not the production Demo engine and do not feed production agent decisions. The production simulator is implemented in `worker/demo-simulator.ts` and exposed through the Worker Demo API.
 
 ## Android application
 
