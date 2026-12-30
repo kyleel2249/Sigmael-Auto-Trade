@@ -443,7 +443,7 @@ object ExecutionRouter {
         if (full || now - lastReconcileTry >= 10_000L) {
             lastReconcileTry = now
             reconcile()
-            syncDirectOrders()
+            // Order and activity records remain on-device; no background upload to the server.
         }
         ExecutionVerification.advanceIfDue(now)
         if (now - lastPhoneCheck >= 60_000L) {
