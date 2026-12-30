@@ -39,8 +39,9 @@ test("a demo session trades without a token but cannot touch live", async () => 
   assert.equal(session.status, 201);
   const headers = { ...origin, cookie: session.headers.get("set-cookie")!.split(";")[0] };
   const demo = { mode: "demo", symbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], styles: ["scalping", "day_trading"] };
-  for (const body of [{ ...demo, action: "stop" }, { ...demo, action: "start" }, { ...demo, action: "start", mode: "live", confirm: "LIVE" }])
-    assert.equal((await entry.fetch(order("/api/autotrade", body, undefined, headers), e)).status, 403);
+  assert.equal((await entry.fetch(order("/api/autotrade", { ...demo, action: "stop" }, undefined, headers), e)).status, 200, "a paper session may stop the Demo engine");
+  assert.equal((await entry.fetch(order("/api/autotrade", { ...demo, action: "start" }, undefined, headers), e)).status, 200, "a paper session may start Demo without live authority");
+  assert.equal((await entry.fetch(order("/api/autotrade", { ...demo, action: "start", mode: "live", confirm: "LIVE" }, undefined, headers), e)).status, 403, "a Demo session cannot enable or change Live");
   assert.equal((await entry.fetch(order("/api/agents/execute", { execution: { broker: "bitget" } }, undefined, headers), e)).status, 403);
 });
 
