@@ -45,7 +45,8 @@ interface Who { strategy: string; agent: string; entryReason: string; attributio
 const UNKNOWN: Who = { strategy: "Not recorded", agent: "Not opened by this app, or the record has expired", entryReason: "No entry record is stored for this trade.", attribution: "none" };
 
 async function who(kv: any, record: any, clientOrderId: string, attribution: string): Promise<Who> {
-  const s = record?.executionSource ?? {}, why = await parse(kv, "trade-reason:" + clientOrderId);
+  const s = record?.executionSource ?? {}, mode = record?.environment === "bitget_demo" || record?.mode === "demo" ? "bitget_demo" : "bitget_live";
+  const why = await parse(kv, "trade-reason:" + mode + ":" + clientOrderId) ?? await parse(kv, "trade-reason:" + clientOrderId);
   const detail = why ? [why.rationale?.join?.("; "), why.confidence ? "confidence " + Math.round(why.confidence * 100) + "%" : "", why.agreement ? "agreement " + Math.round(Math.abs(why.agreement) * 100) + "%" : "",
     why.strategies?.length ? "aligned strategies: " + why.strategies.join(", ") : "", why.agents?.length ? why.agents.join(" | ") : ""].filter(Boolean).join(". ") : "";
   return {
