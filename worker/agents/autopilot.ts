@@ -19,6 +19,52 @@ import { readLedger, recordSignal, resolveSignals, thresholdReport } from "./sig
 import { agentProviderOrder, createMarketFetcher, getMarketData, type Kline } from "../market.ts";
 import { atrSeries, lastFinite } from "./math.ts";
 
+/** Prefixes the measured signal ledger by environment, so Demo outcomes cannot calibrate Live. */
+function scopedSignalLedger(kv: any, mode: string) {
+  const prefix = "agent-autopilot:signals:" + mode + ":";
+  return { get: (key: string) => kv.get(prefix + key), put: (key: string, value: string, options?: any) => kv.put(prefix + key, value, options) };
+}
+
+/** Shares read-only analysis responses during a paired run so both adapters decide from one market snapshot. */
+export function shareAutopilotDecisionResponses(app: App): App {
+  const cache = new Map<string, Promise<{ body: string; status: number; statusText: string; headers: [string, string][] }>>();
+  return { fetch: async (request: Request, env: any) => {
+    const url = new URL(request.url), path = url.pathname;
+    if (!((path === "/api/agents/analyze" && request.method === "POST") || path === "/api/analysis/liquidity-fvg" || path === "/api/omnisignal")) return app.fetch(request, env);
+    let key = request.method + ":" + path + url.search;
+    if (path === "/api/agents/analyze") {
+      const body: any = await request.clone().json().catch(() => ({}));
+      delete body.account; delete body.execution;
+      key += ":" + JSON.stringify(body);
+    }
+    let pending = cache.get(key);
+    if (!pending) {
+      pending = (async () => {
+        const response = await app.fetch(request, env);
+        return { body: await response.text(), status: response.status, statusText: response.statusText, headers: [...response.headers.entries()] as [string, string][] };
+      })();
+      cache.set(key, pending);
+    }
+    const value = await pending;
+    return new Response(value.body, { status: value.status, statusText: value.statusText, headers: value.headers });
+  } };
+}
+
+export interface ParallelAutopilotOptions { demoEnabled: boolean; liveEnabled: boolean }
+/** Runs enabled environments concurrently; display selection never controls either engine. */
+export async function runParallelAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, now = Date.now(), style: "scalping" | "day_trading" = "day_trading", options: ParallelAutopilotOptions = { demoEnabled: true, liveEnabled: true }, deps: AutopilotDeps = {}) {
+  const sharedApp = shareAutopilotDecisionResponses(app);
+  const jobs: Promise<any>[] = [];
+  if (options.demoEnabled) jobs.push(runAgentAutopilotCycle(env, sharedApp, now, style, deps, "bitget_demo"));
+  if (options.liveEnabled) jobs.push(runAgentAutopilotCycle(env, sharedApp, now, style, deps, "bitget_live"));
+  const environments = await Promise.all(jobs);
+  const summary = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode: "parallel", at: new Date(now).toISOString(), tradingStyle: style, environments,
+    submitted: environments.reduce((n, x) => n + Number(x.submitted || 0), 0), evaluated: environments.reduce((n, x) => n + Number(x.evaluated || 0), 0),
+    liveEnabled: options.liveEnabled, demoEnabled: options.demoEnabled, displaySelectionIndependent: true };
+  if (env.ETI_EXECUTION_LOG) await env.ETI_EXECUTION_LOG.put("agent-autopilot:last", JSON.stringify(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
+  return summary;
+}
+
 /** Agreement is signed by direction; strength is its absolute magnitude. */
 export function agreementMagnitudeMeetsThreshold(agreement: number, minimum: number): boolean {
   return Number.isFinite(agreement) && Number.isFinite(minimum) && minimum >= 0 && Math.abs(agreement) >= minimum;
@@ -34,6 +80,8 @@ export interface AgentAutopilotEnv extends ExecutionEnv {
   ETI_BITGET_DEMO_ENABLED?: string;
   ETI_BITGET_DEMO_EGRESS_VERIFIED?: string;
   ETI_AGENT_AUTOPILOT_EXECUTION_MODE?: string;
+  ETI_AGENT_AUTOPILOT_DEMO_ENABLED?: string;
+  ETI_AGENT_AUTOPILOT_LIVE_ENABLED?: string;
   ETI_AGENT_AUTOPILOT_LEVERAGE?: string;
   ETI_AGENT_TRADE_AMOUNT_USD?: string;
   ETI_AGENT_EQUITY_USD?: string;
@@ -48,9 +96,9 @@ export interface AutopilotDeps {
   /** Candles used to score recorded signals. */
   loadCandles?: (symbol: string, interval: string) => Promise<Kline[]>;
 }
-function autopilotMode(env: AgentAutopilotEnv) {
-  const liveRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
-  const demoRequested = !liveRequested; // bitget_demo is the default: agents never use the internal ledger
+function autopilotMode(env: AgentAutopilotEnv, modeOverride?: "bitget_demo" | "bitget_live") {
+  const liveRequested = modeOverride ? modeOverride === "bitget_live" : env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
+  const demoRequested = modeOverride ? modeOverride === "bitget_demo" : !liveRequested; // explicit environment selection;
   const creds = bitgetCreds(env as any);
   const ready = demoRequested
     ? !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true"
@@ -137,7 +185,7 @@ function accountFromLedger(ledger: any, symbol: string, now: number) {
 /** Persist early scheduler/preflight outcomes so the dashboard never keeps showing an old successful cycle. */
 async function skippedResult(env: AgentAutopilotEnv, disabled: { enabled: boolean; mode: string; liveOrdersAllowed: boolean }, reason: string, now: number) {
   const summary = { ...disabled, at: new Date(now).toISOString(), submitted: 0, evaluated: 0, outcomes: [], skipped: reason };
-  if (env.ETI_EXECUTION_LOG) await env.ETI_EXECUTION_LOG.put("agent-autopilot:last", json(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
+  if (env.ETI_EXECUTION_LOG) await env.ETI_EXECUTION_LOG.put("agent-autopilot:last:" + disabled.mode, json(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
   return summary;
 }
 
@@ -155,7 +203,10 @@ export function scheduleAgentAutopilot(cron: string | undefined, env: AgentAutop
     // from a slow or failed cycle, even when the final summary has not yet been written.
     await writeHeartbeat({ status: "started", cron, at: startedAt, enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", ...mode });
     try {
-      const result = await runAgentAutopilotCycle(env, app, Date.now(), style);
+      const result = await runParallelAgentAutopilotCycle(env, app, Date.now(), style, {
+        demoEnabled: env.ETI_AGENT_AUTOPILOT_DEMO_ENABLED !== "false",
+        liveEnabled: env.ETI_AGENT_AUTOPILOT_LIVE_ENABLED === "true",
+      });
       const completedAt = new Date().toISOString();
       await writeHeartbeat({
         status: "completed", cron, at: startedAt, completedAt,
@@ -178,8 +229,8 @@ export function scheduleAgentAutopilot(cron: string | undefined, env: AgentAutop
 }
 
 /** Runs one bounded batch. A run is a no-op unless explicitly enabled in Worker configuration. */
-export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, now = Date.now(), style: "scalping" | "day_trading" = "day_trading", deps: AutopilotDeps = {}) {
-  const mode = autopilotMode(env);
+export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, now = Date.now(), style: "scalping" | "day_trading" = "day_trading", deps: AutopilotDeps = {}, modeOverride?: "bitget_demo" | "bitget_live") {
+  const mode = autopilotMode(env, modeOverride);
 
   const phone = deps.phone;
   if (phone) { mode.mode = "bitget_live"; mode.liveOrdersAllowed = false; }
@@ -236,7 +287,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const slot = autopilotSlot(style, now);
   const strict = config.confirmation === "strict";
   // Score earlier signals first so the threshold reflects the latest outcomes. The phone's request-local store has no history.
-  const ledgerKv = phone?.ledger ?? env.ETI_EXECUTION_LOG;
+  const ledgerKv = phone?.ledger ?? (exchangeMode ? scopedSignalLedger(env.ETI_EXECUTION_LOG, mode.mode) : env.ETI_EXECUTION_LOG);
   if (phone || style === "day_trading") {
     // The phone supplies one page per series, so it asks for less history than the server does.
     const load = deps.loadCandles ?? (async (s: string, i: string) => (await getMarketData("klines", { symbol: s, interval: i, limit: phone ? 200 : 1000, market: "futures" }, agentProviderOrder("futures"), createMarketFetcher(env as any, fetch))).data as Kline[]);
@@ -253,13 +304,13 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
     const pairStrategy = assignment.strategy;
     const recordOutcome = (value: Record<string, unknown>) => outcomes.push({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, strategy: pairStrategy, symbol, ...value });
     // Paper runs claim separately, so an on-demand demo run can never take the live schedule's slot.
-    const claim = "agent-autopilot:slot:" + (exchangeMode ? (demoMode ? "demo:" : "") : "paper:") + symbol + ":" + interval + ":" + slot;
+    const claim = "agent-autopilot:slot:" + (exchangeMode ? (demoMode ? "demo:" : "live:") : "paper:") + symbol + ":" + interval + ":" + slot;
     if (await env.ETI_EXECUTION_LOG.get(claim)) { recordOutcome({ symbol, status: "skipped", reason: "already_processed_this_slot" }); continue; }
     // Claim before analysis; a duplicate cron delivery must not submit a second order.
     await env.ETI_EXECUTION_LOG.put(claim, "running", { expirationTtl: 60 * 60 * 24 * 3 });
     try {
       const account = exchangeMode ? undefined : accountBySymbol(symbol);
-      const clientOrderId = ("eti-" + symbol + "-" + slot).slice(0, 36);
+      const clientOrderId = ("eti-" + (demoMode ? "d-" : liveMode ? "l-" : "p-") + symbol + "-" + slot).slice(0, 36);
       const body: Record<string, unknown> = { symbol, interval, strategy: pairStrategy, provider: "bitget", market: "futures" };
       if (phone) { const own = phone.accountFor(symbol); if (own) body.account = own; }
       else if (exchangeMode) body.execution = { broker: demoMode ? "bitget_demo" : "bitget", marketDataProvider: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
@@ -368,7 +419,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       }
       if (!taken) { skip("below_measured_threshold", { score: fused.score, threshold: minScore }); continue; }
 
-      const liveLock = "agent-autopilot:live-lock:" + symbol;
+      const liveLock = "agent-autopilot:lock:" + mode.mode + ":" + symbol;
       if (exchangeMode) {
         // One position per symbol: whichever agent holds it, the other waits, so long and short never fight.
         if (await env.ETI_EXECUTION_LOG.get(liveLock)) { recordOutcome({ symbol, status: "skipped", reason: "live_symbol_lock_active" }); continue; }
@@ -422,7 +473,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         submitted++;
         if (exchangeMode) await env.ETI_EXECUTION_LOG.put(ownerKey(demoMode, symbol), json({ agentId: assignment.agentId, role: assignment.role, direction: tradeAction === "BUY" ? "long" : "short" }), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
         // Kept so the open position can show why it was entered and which agents agreed.
-        await env.ETI_EXECUTION_LOG.put("trade-reason:" + clientOrderId, json({ style, confidence, agreement, rationale: councilDiagnostics.rationale, strategies: alignedStrategies.map(x => x.strategy),
+        await env.ETI_EXECUTION_LOG.put("trade-reason:" + mode.mode + ":" + clientOrderId, json({ style, confidence, agreement, rationale: councilDiagnostics.rationale, strategies: alignedStrategies.map(x => x.strategy),
           agents: councilDiagnostics.reports.filter((r: any) => r.stance === "bullish" || r.stance === "bearish").map((r: any) => r.agent + ": " + r.stance).slice(0, 12) }), { expirationTtl: 60 * 60 * 24 * 90 }).catch(() => undefined);
         recordOutcome({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, signalSide: tradeAction, score: fused.score, strategy: pairStrategy, symbol, status: exchangeMode ? (demoMode ? (result.broker?.outcome === "resting" ? "demo_order_resting" : "demo_order_accepted") : (result.broker?.outcome === "filled" ? "live_order_filled" : "live_order_accepted")) : "paper_order_submitted", action: result.decision?.action, confidence, agreement, alignedStrategies: alignedStrategies.length, strategies: strategyResults, broker: exchangeMode ? (demoMode ? "bitget_demo" : "bitget") : "eti_paper", mode: demoMode ? "demo" : liveMode ? "live" : "paper", simulated: demoMode || !exchangeMode, exchangeOrderPlaced: liveMode, order: result.broker?.order ?? result.broker?.fill ?? null });
       } else {
@@ -435,12 +486,12 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
     }
   }
   const summary = { ...disabled, at: new Date(now).toISOString(), interval, tradingStyle: style, symbols, portfolios: TRADING_PORTFOLIOS, assignments: TRADING_PORTFOLIOS.map((p) => tradingAssignment(p.symbol, style)), submitted, evaluated: outcomes.length, outcomes, policy: { minConfidence, minAgreement, minOmniConfidence, strategies, minStrategyAgreement, maxPositions, maxPerCycle, market: "bitget_perpetual_futures", noPyramiding: true, noDuplicateLiveOrders: true, riskManagerVetoBinding: env.ETI_RISK_MANAGER_MODE === "enforce", confirmation: config.confirmation, directions: ["BUY", "SELL"], scoreThreshold: minScore, thresholdSource: config.minScore === null ? "measured_outcomes" : "configured", resolvedSignals: measured.resolved } };
-  await env.ETI_EXECUTION_LOG.put("agent-autopilot:last", json(summary), { expirationTtl: 60 * 60 * 24 * 30 });
-  await env.ETI_EXECUTION_LOG.put("agent-autopilot:last:" + style, json(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
-  if (outcomes.length) await env.ETI_EXECUTION_LOG.put("feed:cycle:" + summary.at + ":" + style, json(summary), { expirationTtl: 60 * 60 * 24 * 3 }).catch(() => undefined);
+  await env.ETI_EXECUTION_LOG.put("agent-autopilot:last:" + mode.mode, json(summary), { expirationTtl: 60 * 60 * 24 * 30 });
+  await env.ETI_EXECUTION_LOG.put("agent-autopilot:last:" + style + ":" + mode.mode, json(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
+  if (outcomes.length) await env.ETI_EXECUTION_LOG.put("feed:cycle:" + summary.at + ":" + style + ":" + mode.mode, json(summary), { expirationTtl: 60 * 60 * 24 * 3 }).catch(() => undefined);
   await saveReports(env.ETI_EXECUTION_LOG, summary, evidence).catch((e) => console.error("trade intelligence not saved", e instanceof Error ? e.message : e));
   // A scan succeeded only if at least one pair was actually analysed.
   const scanned = outcomes.filter((o) => o.status !== "error" && o.status !== "skipped" && o.reason !== "agent_analysis_unavailable").length;
-  if (scanned) await env.ETI_EXECUTION_LOG.put("agent-autopilot:last-success", json({ at: summary.at, scanned, tradingStyle: style }), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
+  if (scanned) await env.ETI_EXECUTION_LOG.put("agent-autopilot:last-success:" + mode.mode, json({ at: summary.at, scanned, tradingStyle: style, mode: mode.mode }), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
   return summary;
 }
