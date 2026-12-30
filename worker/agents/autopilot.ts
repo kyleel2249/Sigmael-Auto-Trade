@@ -104,10 +104,11 @@ export interface AutopilotDeps {
 function autopilotMode(env: AgentAutopilotEnv, modeOverride?: "bitget_demo" | "bitget_live") {
   const liveRequested = modeOverride ? modeOverride === "bitget_live" : env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
   const demoRequested = modeOverride ? modeOverride === "bitget_demo" : !liveRequested; // explicit environment selection;
-  const creds = bitgetCreds(env as any);
+  // Demo never reads, requires or forwards exchange credentials. Only the Live adapter inspects Bitget secrets.
+  const creds = liveRequested ? bitgetCreds(env as any) : null;
   const ready = demoRequested
     ? !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true"
-    : liveRequested && env.ETI_BITGET_LIVE_ENABLED === "true" && env.ETI_BITGET_EGRESS_VERIFIED === "true" && creds.complete && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true";
+    : liveRequested && env.ETI_BITGET_LIVE_ENABLED === "true" && env.ETI_BITGET_EGRESS_VERIFIED === "true" && creds?.complete === true && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true";
   return { mode: demoRequested ? "bitget_demo" : liveRequested ? "bitget_live" : "internal_paper_only", liveOrdersAllowed: ready };
 }
 async function loadBitgetState(env: AgentAutopilotEnv, market: BitgetMarket): Promise<AutopilotLiveState> {
@@ -497,6 +498,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   await saveReports(env.ETI_EXECUTION_LOG, summary, evidence).catch((e) => console.error("trade intelligence not saved", e instanceof Error ? e.message : e));
   // A scan succeeded only if at least one pair was actually analysed.
   const scanned = outcomes.filter((o) => o.status !== "error" && o.status !== "skipped" && o.reason !== "agent_analysis_unavailable").length;
+  (summary as any).scanned = scanned;
   if (scanned) await env.ETI_EXECUTION_LOG.put("agent-autopilot:last-success:" + mode.mode, json({ at: summary.at, scanned, tradingStyle: style, mode: mode.mode }), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
   return summary;
 }
