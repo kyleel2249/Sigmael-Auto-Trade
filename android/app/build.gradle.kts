@@ -12,8 +12,8 @@ android {
         applicationId = "com.sigmael.bot"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("sigmaelVersionCode").orElse("79").get().toInt()
-        versionName = providers.gradleProperty("sigmaelVersionName").orElse("1.2.79").get()
+        versionCode = providers.gradleProperty("sigmaelVersionCode").orElse("80").get().toInt()
+        versionName = providers.gradleProperty("sigmaelVersionName").orElse("1.2.80").get()
         val webUrl = providers.gradleProperty("sigmaelWebUrl").orElse("https://sigmael-auto-trade.cintexatechnologies.workers.dev/").get()
         buildConfigField("String", "WEB_APP_URL", "\"$webUrl\"")
     }
@@ -46,6 +46,15 @@ kotlin {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
+
+// Bundles the agent engine (worker/*.ts) into the APK so it runs on the phone.
+val buildPhoneEngine = tasks.register<Exec>("buildPhoneEngine") {
+    workingDir = rootDir.parentFile
+    val script = "node android/engine/build.mjs"
+    if (System.getProperty("os.name").startsWith("Windows")) commandLine("cmd", "/c", "(if not exist node_modules\\esbuild npm ci) && $script")
+    else commandLine("sh", "-c", "{ test -d node_modules/esbuild || npm ci; } && $script")
+}
+tasks.named("preBuild") { dependsOn(buildPhoneEngine) }
 
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
