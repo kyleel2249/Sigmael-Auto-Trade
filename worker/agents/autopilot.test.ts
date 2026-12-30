@@ -146,6 +146,8 @@ test("autopilot preflights Commander, confidence and Risk Manager before demo or
   assert.equal(calls[3].body.execution.executionSource.actorType, "automation");
   assert.equal(result.mode, "bitget_demo");
   assert.equal(result.liveOrdersAllowed, true, "demo orders are simulated");
+  assert.equal(result.outcomes[0].simulated, true, "internal Demo fills must be labelled simulated");
+  assert.equal(result.outcomes[0].exchangeOrderPlaced, false, "internal Demo must never claim an exchange order was placed");
 });
 
 test("live autopilot opens guarded Bitget futures in either direction after account and strategy approval",async()=>{
