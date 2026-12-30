@@ -691,6 +691,13 @@ object AutoTradeController {
 
     // ---- Helpers -----------------------------------------------------------------------------------------------------
 
+    /** Clear the visible and archived device logs without touching orders, fills, or trade history. */
+    fun deleteAllLogs(): Int {
+        val deleted = TradeHistory.deleteAllLogs()
+        logs.clear()
+        return deleted
+    }
+
     fun log(message: String) {
         TradeHistory.record(message)
         if (JOURNAL_TAGS.any { message.startsWith(it) }) {
