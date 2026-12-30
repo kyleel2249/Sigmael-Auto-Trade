@@ -298,7 +298,7 @@ fun TradeScreen(
             title = { Text("Start Live auto-trading?") },
             text = { Text(
                 "Allow real Live orders to go from this phone to Bitget with your saved keys. " +
-                    "The phone checks the strategy, contract, session and weekend rules; the server does not. ${EntryStopPolicy.entryProtection} " +
+                    "The phone checks the strategy, contract, session and weekend rules. Trading, records and reports stay on this device; orders go directly to Bitget. ${EntryStopPolicy.entryProtection} " +
                     "Without phone orders, no Live order is sent."
             ) },
             confirmButton = { TextButton(onClick = {
@@ -306,12 +306,7 @@ fun TradeScreen(
                 TradingSettings.deviceExecution = true
                 AutoTradeController.start()
             }) { Text("Start with phone orders") } },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { confirmLiveStart = false }) { Text("Cancel") }
-                    TextButton(onClick = { confirmLiveStart = false; AutoTradeController.start() }) { Text("Server only") }
-                }
-            }
+            dismissButton = { TextButton(onClick = { confirmLiveStart = false }) { Text("Cancel") } }
         )
     }
 
