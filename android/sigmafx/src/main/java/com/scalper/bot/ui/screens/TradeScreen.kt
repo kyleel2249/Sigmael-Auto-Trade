@@ -95,6 +95,8 @@ fun TradeScreen(
     var activeBroker by remember { mutableStateOf(initialBroker) }
     var bottomPanelTab by remember { mutableStateOf("Positions") }
     var logFilter by remember { mutableStateOf("") }
+    var confirmDeleteLogs by remember { mutableStateOf(false) }
+    var logDeleteStatus by remember { mutableStateOf("") }
 
     // The order ledger is a plain in-memory/file store, not observable, so refresh it on a short poll.
     var ledgerOrders by remember { mutableStateOf<List<LedgerEntry>>(emptyList()) }
@@ -150,6 +152,19 @@ fun TradeScreen(
                 }
             }) { Text("Close all trades", color = BearRed) } },
             dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("Cancel") } }
+        )
+    }
+    if (confirmDeleteLogs) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteLogs = false },
+            title = { Text("Delete archived logs?") },
+            text = { Text("This permanently deletes the device's archived activity-log files and clears the visible log list. Open positions, orders, fills, closed-trade records and PDF reports are not deleted.") },
+            confirmButton = { TextButton(onClick = {
+                confirmDeleteLogs = false
+                val count = AutoTradeController.deleteAllLogs()
+                logDeleteStatus = "$count archived log file(s) deleted."
+            }) { Text("Delete logs", color = BearRed) } },
+            dismissButton = { TextButton(onClick = { confirmDeleteLogs = false }) { Text("Cancel") } }
         )
     }
     var editLive by remember { mutableStateOf<LedgerEntry?>(null) }
@@ -473,6 +488,12 @@ fun TradeScreen(
 
             "Logs" -> {
                 item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { confirmDeleteLogs = true }) {
+                            Text("Delete archived logs", color = BearRed, fontSize = 11.sp)
+                        }
+                    }
+                    if (logDeleteStatus.isNotBlank()) Text(logDeleteStatus, color = TextSecondary, fontSize = 10.sp)
                     OutlinedTextField(
                         value = logFilter,
                         onValueChange = { logFilter = it },
