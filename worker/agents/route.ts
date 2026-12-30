@@ -32,7 +32,7 @@ import { getAssets as getBitgetAssets, getOpenOrders as getBitgetOpenOrders, get
 import type { BitgetMarket } from "../bitget/api.ts";
 import type { SymbolFilters } from "./filters.ts";
 import { DASHBOARD_HTML } from "./dashboard.ts";
-import { readAutopilotConfig, runAgentAutopilotCycle } from "./autopilot.ts";
+import { readAutopilotConfig, runParallelAgentAutopilotCycle } from "./autopilot.ts";
 import { CONTROL_KEY, readControl, parseControl, overrides } from "../trade-desk/control.ts";
 import type { Strategy } from "../algo/timeframes.ts";
 import { readLedger, thresholdReport } from "./signal-ledger.ts";
@@ -209,7 +209,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const cycleEnv = { ...env, ...overrides({ ...control, enabled: true }), ETI_BITGET_DEMO_ENABLED: env.ETI_BITGET_DEMO_ENABLED, ETI_BITGET_DEMO_EGRESS_VERIFIED: env.ETI_BITGET_DEMO_EGRESS_VERIFIED };
         const styles = Array.isArray(body?.styles) ? body.styles : ["scalping", "day_trading"];
         const results = [];
-        for (const style of ["scalping", "day_trading"] as const) if (styles.includes(style)) results.push(await runAgentAutopilotCycle(cycleEnv as any, withAgents(base, deps), clock(), style));
+        for (const style of ["scalping", "day_trading"] as const) if (styles.includes(style)) results.push(await runParallelAgentAutopilotCycle(cycleEnv as any, withAgents(base, deps), clock(), style, { demoEnabled: control.demoEnabled, liveEnabled: control.liveEnabled }));
         return reply({ ok: true, results, mode: control.mode });
       }
       if (!path.startsWith("/api/agents")) return base.fetch(request, env);
