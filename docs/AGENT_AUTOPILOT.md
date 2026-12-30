@@ -34,11 +34,16 @@ Every directional candidate is recorded, taken or not, and replayed against cand
 
 By default it sizes positions (1% risk, 20% maximum position) and records warnings for spread, volatility, stop distance, reward:risk, daily loss, drawdown, open risk, event windows and security severity. None of these stop a trade. Only execution preconditions do: kill switch, account state, fresh data, stop and target on the correct side, and a non-zero size. No setting turns these limits into vetoes.
 
+## Parallel Live + Demo execution
+
+The scheduled and manual autopilot dispatches run two independent cycles for each selected trading profile: `bitget_demo` and `bitget_live`. Both use the same shared read-only analysis responses for the same symbol/profile cycle. Each cycle has separate mode-scoped idempotency claims, signal-calibration ledger, position/order checks, execution adapter, result record and report. Demo uses `worker/demo-simulator.ts`; Live uses the gated Bitget adapter. A failure in one environment is recorded for that environment and does not reject or cancel the other cycle.
+
+`ETI_AGENT_AUTOPILOT_DEMO_ENABLED` and `ETI_AGENT_AUTOPILOT_LIVE_ENABLED` control engine availability independently. The saved assessment selection (`mode`) does not set either engine's enabled state. A saved start enables both by default; explicit per-engine booleans are preserved when present. Live still fails closed unless the existing Bitget live flag, verified egress, complete credentials, execution audit storage and inactive kill switch pass. Demo never reads those credentials.
+
 ## Execution modes
 
 - Longs and shorts run through the Demo simulator or the gated live Bitget futures path.
 - Internal paper records longs only; short signals are reported as `short_entry_requires_bitget_futures`.
-- Live execution requires the existing Bitget live enablement, verified Worker egress, complete credentials, execution audit storage and inactive kill switch.
 - A live order acknowledgement is not a guaranteed fill; exchange reconciliation remains required.
 
 ## Scope enforcement
