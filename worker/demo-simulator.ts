@@ -66,6 +66,13 @@ async function record(kv: KV, oid: string, at: string, value: Record<string, unk
   await kv.put("order:" + at + ":demo:" + oid, json(value), TTL);
 }
 
+/** A resting order that leaves the book unfilled is recorded, so it is not lost. */
+async function recordUnfilled(kv: KV, o: DemoPending, outcome: "expired" | "cancelled", reason: string, now: number) {
+  const at = new Date(now).toISOString();
+  await kv.put("order:" + at + ":demo:" + o.clientOrderId, json({ outcome, broker: "eti_demo_simulator", mode: "demo", environment: "bitget_demo", simulated: true, exchangeOrderPlaced: false, brokerOrderId: "sim-" + o.clientOrderId, clientOrderId: o.clientOrderId,
+    symbol: o.symbol, side: o.side, type: "limit", quantity: o.quantity, limitPrice: o.limitPrice, reason, at, executedAt: at, executionSource: { actorType: "automation", actorId: o.agentId, strategyId: o.strategyId, sourceName: o.agentId } }), TTL);
+}
+
 export async function demoPositions(env: DemoEnv, priceOf?: PriceOf): Promise<DemoPosition[]> {
   const kv = env.ETI_EXECUTION_LOG;
   if (!kv) return [];
@@ -122,7 +129,8 @@ async function settle(kv: KV, symbol: string, price: number, reason: string, now
   const side = p.direction === "long" ? "sell" : "buy";
   const fill = { id: "sim-" + id, orderId: "sim-" + id, symbol, side, quantity: qty, price: exit, notional: exit * qty, fee: exitFee, feeRate: FEE_RATE, slippageBps: SLIPPAGE_BPS, filledAt: at };
   const value = { ok: true as const, outcome: "filled", broker: "eti_demo_simulator", mode: "demo", environment: "bitget_demo", simulated: true, exchangeOrderPlaced: false, brokerContacted: false,
-    clientOrderId: id, symbol, side, quantity: qty, referencePrice: price, reduceOnly: true, tradeSide: "close", order: fill, fill, position, trade, reason, at, executedAt: at };
+    clientOrderId: id, symbol, side, quantity: qty, referencePrice: price, reduceOnly: true, tradeSide: "close", order: fill, fill, position, trade, reason, at, executedAt: at,
+    executionSource: { actorType: "automation", actorId: p.agentId, strategyId: p.strategyId, sourceName: p.agentId } };
   await record(kv, id, at, value);
   return value;
 }
@@ -189,7 +197,7 @@ export async function sweepDemoPositions(env: DemoEnv, priceOf: PriceOf, now = D
   const kv = env.ETI_EXECUTION_LOG, closed: string[] = [];
   if (!kv) return closed;
   for (const o of await demoPending(env)) {
-    if (now >= o.expiresAt) { await dropPending(kv, o.symbol); continue; }
+    if (now >= o.expiresAt) { await recordUnfilled(kv, o, "expired", "entry price not reached in time", now); await dropPending(kv, o.symbol); continue; }
     if (env.ETI_KILL_SWITCH === "true") continue;
     const price = await priceOf(o.symbol);
     if (!price || (o.side === "buy" ? price > o.limitPrice : price < o.limitPrice)) continue;
@@ -246,6 +254,7 @@ export async function handleDemo(request: Request, env: any, priceOf: PriceOf = 
     // Any positive starting balance; omitted keeps the current one.
     const startingBalance = body.startingBalance === undefined ? (await readAccount(kv)).startingBalance ?? DEMO_STARTING_BALANCE : Number(body.startingBalance);
     if (!(Number.isFinite(startingBalance) && startingBalance > 0)) return reply({ error: "invalid_starting_balance", message: "Enter a starting balance above zero." }, 400);
+    for (const o of await demoPending(env)) await recordUnfilled(kv, o, "cancelled", "Demo account reset", now);
     for (const symbol of TRADING_SYMBOLS) { await dropPosition(kv, symbol); await dropPending(kv, symbol); }
     await kv.put(ACCOUNT_KEY, json({ closed: [], startingBalance }), TTL);
     return reply({ ok: true, ...(await demoState(env)) });

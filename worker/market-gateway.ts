@@ -28,7 +28,7 @@ export const PRIVATE_GET = new Set([
   "/api/v2/spot/account/assets", "/api/v2/spot/trade/fills", "/api/v2/spot/trade/history-orders", "/api/v2/spot/trade/unfilled-orders", "/api/v2/spot/trade/orderInfo",
   "/api/v2/margin/crossed/account/assets", "/api/v2/margin/crossed/fills", "/api/v2/margin/crossed/history-orders", "/api/v2/margin/crossed/open-orders",
   "/api/v2/margin/isolated/account/assets", "/api/v2/margin/isolated/fills", "/api/v2/margin/isolated/history-orders", "/api/v2/margin/isolated/open-orders",
-  "/api/v2/mix/account/accounts", "/api/v2/mix/account/account", "/api/v2/mix/order/fills", "/api/v2/mix/order/orders-history", "/api/v2/mix/order/orders-pending",
+  "/api/v2/mix/account/accounts", "/api/v2/mix/account/account", "/api/v2/mix/order/fills", "/api/v2/mix/order/fill-history", "/api/v2/mix/order/orders-history", "/api/v2/mix/order/orders-pending",
   "/api/v2/mix/order/detail", "/api/v2/mix/order/orders-plan-pending", "/api/v2/mix/position/all-position", "/api/v2/mix/position/history-position",
   "/api/v3/account/assets", "/api/v3/account/settings", "/api/v3/position/current-position", "/api/v3/position/history-position",
   "/api/v3/trade/unfilled-orders", "/api/v3/trade/history-orders", "/api/v3/trade/fills", "/api/v3/trade/order-info",

@@ -4,6 +4,7 @@ import { tradingAssignmentByAgentId } from "../agents/portfolio-config.ts";
 import { openStore } from "../portfolio/store.ts";
 import { readRecords } from "./unknown.ts";
 import type { Control } from "./control.ts";
+import { tradeHistory, type Trade } from "./history.ts";
 
 export type AgentStatus = "Monitoring" | "Analysing" | "Executing" | "Managing position" | "Idle" | "Execution error";
 export interface AgentCard {
@@ -32,6 +33,8 @@ export async function workforce(env: any, mode: "live" | "demo", control: Contro
   ]);
   const mine = records.map((r: any) => r.record).filter((r: any) => (r.mode === "live") !== demo);
   const ledger: any = demo ? await guard("Paper ledger", (async () => (await openStore(env, "internal_paper")?.ledger())?.ledger ?? null)(), null) : null;
+  // Closed trades of this mode from every book, so performance covers the venue the agents really traded on.
+  const past: Trade[] = (await guard("Trade history", tradeHistory(env, mode), null))?.trades ?? [];
   const alive = !!beat && Number.isFinite(Date.parse(beat.at)) && now - Date.parse(beat.at) < 180_000;
   const cards: AgentCard[] = [];
 
@@ -45,9 +48,12 @@ export async function workforce(env: any, mode: "live" | "demo", control: Contro
     const orders = mine.filter((r: any) => r.executionSource?.actorId === agent.id);
     const ids = new Set(orders.map((r: any) => r.clientOrderId));
     const orderMatches = (orderId: unknown) => ids.has(ledger?.orders?.[String(orderId)]?.clientOrderId);
-    const closed: AgentCard["history"] | null = ledger ? ((ledger.closed ?? []) as any[])
+    const booked: AgentCard["history"] | null = ledger ? ((ledger.closed ?? []) as any[])
       .filter((t: any) => orderMatches(t.fills?.[0]?.orderId) && t.symbol === assignment.symbol)
       .map((t: any) => ({ symbol: t.symbol, side: t.direction, pnl: typeof t.net === "number" ? t.net : null, at: Number(t.exitAt ?? 0), note: "Entry " + t.entryPrice + ", exit " + t.exitPrice })) : null;
+    const own = past.filter((t) => t.agentId === agent.id && t.symbol === assignment.symbol && !(ledger?.closed ?? []).some((c: any) => c.id === t.ref))
+      .map((t) => ({ symbol: t.symbol, side: String(t.side ?? ""), pnl: t.net, at: t.closedAt, note: "Entry " + (t.entry ?? "?") + ", exit " + (t.exit ?? "?") }));
+    const closed: AgentCard["history"] | null = booked || own.length ? [...(booked ?? []), ...own].sort((a, b) => a.at - b.at) : null;
     const held = positions.filter((p: any) => p.agent === agent.id || p.agentId === agent.id || p.executionSource?.actorId === agent.id);
     const enabled = !!control?.enabled && control.mode === mode && control.styles.includes(style);
     const stuck = orders.find((r: any) => r.outcome === "unknown");

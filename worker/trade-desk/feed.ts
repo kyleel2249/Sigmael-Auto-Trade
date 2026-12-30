@@ -1,6 +1,7 @@
 /** One chronological timeline, built only from what the system recorded: agent cycles, order records and the paper ledger. */
 import { openStore } from "../portfolio/store.ts";
 import { readRecords } from "./unknown.ts";
+import { readRows, type LedgerRow } from "../records/ledger.ts";
 
 export const KINDS = ["Market analysis", "Trading signal", "Strategy confirmation", "Agent decision", "Order submission", "Exchange acknowledgement", "Position opening", "Position modification", "TPSL update", "Partial closure", "Full closure", "Execution failure", "Reconciliation"] as const;
 export interface FeedEvent { id: string; at: number; kind: (typeof KINDS)[number]; title: string; detail: string; agent: string; symbol: string | null; ref: string | null }
@@ -61,6 +62,17 @@ export function ledgerEvents(ledger: any): FeedEvent[] {
   return out;
 }
 
+/** Events only the permanent ledger holds: closures of simulated and imported demo trades, and demo exchange fills and cancellations. */
+export function storedEvents(rows: LedgerRow[]): FeedEvent[] {
+  return rows.flatMap((r): FeedEvent[] => {
+    const at = (kind: FeedEvent["kind"], title: string, detail: string) => [{ id: "stored:" + r.mode + ":" + r.source + ":" + r.kind + ":" + r.uid, at: r.at, kind, title, detail, agent: r.agent === "Not recorded" ? r.venue : r.agent, symbol: r.symbol, ref: r.clientOrderId }];
+    if (r.kind === "closure" && (r.source === "simulator" || r.source === "bitget_demo_exchange")) return at("Full closure", "Position closed", `${r.venue}: ${r.qty ?? "?"} at ${r.price ?? "?"}, net result ${r.net === null ? "not recorded" : r.net.toFixed(2)}.`);
+    if (r.source === "bitget_demo_exchange" && r.kind === "fill") return at("Exchange acknowledgement", "Demo exchange fill", `${r.side} ${r.qty} at ${r.price}.`);
+    if (r.kind === "order" && (r.status === "cancelled" || r.status === "expired" || r.status === "partially_filled")) return at("Reconciliation", r.status === "partially_filled" ? "Order partly filled" : "Order " + r.status, `${r.venue}: ${r.side ?? ""} ${r.qty ?? ""}, filled ${r.filled ?? 0}.`);
+    return [];
+  });
+}
+
 export async function activityFeed(env: any, mode: "live" | "demo", positions: any[], closed: any[] = []) {
   const kv = env.ETI_EXECUTION_LOG, demo = mode === "demo", warnings: string[] = [], events: FeedEvent[] = [];
   const read = async (label: string, job: () => Promise<void>) => job().catch(() => { warnings.push(label + " could not be read"); });
@@ -77,6 +89,7 @@ export async function activityFeed(env: any, mode: "live" | "demo", positions: a
       for (const raw of await Promise.all(names.map((k) => kv.get(k)))) { const c = JSON.parse(raw || "null"); if (c && (c.mode !== "bitget_live") === demo) events.push(...cycleEvents(c)); }
     }),
     read("Order records", async () => { for (const { record: r } of await readRecords(kv)) if ((r.mode === "live") !== demo) events.push(...recordEvents(r)); }),
+    read("Saved records", async () => { events.push(...storedEvents(await readRows(env, mode, { limit: 300 }))); }),
     read("Paper ledger", async () => { if (demo) events.push(...ledgerEvents((await openStore(env, "internal_paper")?.ledger())?.ledger)); }),
   ]);
   if (!demo) for (const p of positions) if (p.openedAt) events.push({ id: "live:" + p.key, at: p.openedAt, kind: "Position opening", title: "Position confirmed", detail: `The exchange reports an open ${p.side} of ${p.size} at ${p.entry}.`, agent: "Exchange reconciliation", symbol: p.symbol, ref: null });

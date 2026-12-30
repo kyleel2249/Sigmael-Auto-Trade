@@ -1,9 +1,13 @@
+import { mirrorWrite } from "../records/ledger.ts";
+
 /** D1-backed compatibility adapter for legacy KV-style features. Schema is installed by migrations-agent/0001_kv.sql. */
 type Stmt = { bind(...values: unknown[]): Stmt; first<T = any>(): Promise<T | null>; all<T = any>(): Promise<{ results: T[] }> ; run(): Promise<unknown> };
 type DB = { prepare(sql: string): Stmt };
 export class D1KvAdapter {
   private db: DB;
-  constructor(db: DB) { this.db = db; }
+  /** Audit writes are copied into the permanent execution ledger here. */
+  ledger?: unknown;
+  constructor(db: DB, ledger?: unknown) { this.db = db; this.ledger = ledger; }
   async get(key: string): Promise<string | null> {
     const row = await this.db.prepare("SELECT value, expires_at FROM eti_kv WHERE key = ?").bind(key).first<{ value: string; expires_at: number | null }>();
     if (!row) return null;
@@ -14,6 +18,7 @@ export class D1KvAdapter {
     const ttl = Number(options?.expirationTtl);
     const expires = Number.isFinite(ttl) && ttl > 0 ? Date.now() + Math.floor(ttl * 1000) : null;
     await this.db.prepare("INSERT INTO eti_kv (key, value, expires_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at").bind(key, value, expires).run();
+    await mirrorWrite(this.ledger, key, value);
   }
   async delete(key: string): Promise<void> {
     await this.db.prepare("DELETE FROM eti_kv WHERE key = ?").bind(key).run();
@@ -41,5 +46,6 @@ export function withD1KvCompatibility<T extends Record<string, any>>(env: T): T 
   if (!db || typeof db.prepare !== "function") return env;
   let adapter = adapters.get(db as object);
   if (!adapter) { adapter = new D1KvAdapter(db); adapters.set(db as object, adapter); }
+  adapter.ledger = env.ETI_PORTFOLIO_DB;
   return new Proxy(env, { get(target, property, receiver) { if (property === "ETI_EXECUTION_LOG") return adapter; return Reflect.get(target, property, receiver); } });
 }

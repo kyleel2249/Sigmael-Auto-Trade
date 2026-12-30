@@ -4,7 +4,7 @@ import type { Report } from "./intelligence.ts";
 
 export const REPORT_TYPES: Record<string, string> = {
   daily: "Daily trading summary", trade: "Individual trade report", agent: "Agent performance", scalping: "Scalping performance", day_trading: "Day-trading performance",
-  london: "London session", new_york: "New York session", strategy: "Strategy performance", rejected: "Rejected trade analysis", reconciliation: "Execution and exchange reconciliation",
+  london: "London session", new_york: "New York session", strategy: "Strategy performance", rejected: "Rejected trade analysis", reconciliation: "Execution and exchange reconciliation", records: "Orders, fills, closures and P/L",
 };
 export const SESSIONS = { london: { zone: "Europe/London", from: 8 * 60, to: 16 * 60 + 30, text: "08:00-16:30 London time" }, new_york: { zone: "America/New_York", from: 8 * 60, to: 17 * 60, text: "08:00-17:00 New York time" } };
 export function inSession(at: number, name: keyof typeof SESSIONS): boolean {

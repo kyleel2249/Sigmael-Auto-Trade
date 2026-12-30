@@ -33,6 +33,14 @@ export function filterTrades(trades: TradeRecord[], q: URLSearchParams): TradeRe
     && (!f("environment") || t.environment === f("environment")) && (!f("origin") || t.origin === f("origin")) && (!Number.isFinite(from) || t.lastAt >= from) && (!Number.isFinite(to) || t.firstAt <= to + 86_399_999));
 }
 
+/** A trade's mode, from its environment. Manual and analysis-only entries belong to neither. */
+export function entriesForMode(entries: JournalEntry[], mode: string | null): JournalEntry[] {
+  if (mode !== "demo" && mode !== "live") return entries;
+  const wanted = (e: string | null) => (mode === "live" ? e === "live" : ["internal_paper", "exchange_testnet", "bitget_demo", "paper", "testnet"].includes(e ?? ""));
+  const ids = new Set(buildTrades(entries).filter((t) => wanted(t.environment)).map((t) => t.tradeId));
+  return entries.filter((e) => (e.tradeId ? ids.has(e.tradeId) : wanted(e.environment)));
+}
+
 export async function handleJournal(req: Request, env: JournalApiEnv, now = Date.now()): Promise<Response> {
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, ""), sub = path.replace("/api/journal", "") || "/";
   const auth = await authenticate(req, env as any, now);
@@ -68,7 +76,9 @@ export async function handleJournal(req: Request, env: JournalApiEnv, now = Date
   }
   if (req.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
 
-  const { entries, truncated } = await st.all(), q = url.searchParams;
+  const all = await st.all(), q = url.searchParams, truncated = all.truncated;
+  // ?mode=demo|live keeps every view (summary, trades, statistics, export) to one execution mode.
+  const entries = sub === "/verify" ? all.entries : entriesForMode(all.entries, q.get("mode"));
   if (sub === "/entries") {
     const trade = q.get("trade"), kind = q.get("kind"), sym = (q.get("symbol") || "").toUpperCase(), from = Date.parse(q.get("from") || ""), to = Date.parse(q.get("to") || ""), before = Number(q.get("before")) || Infinity, limit = Math.min(500, Math.max(1, Number(q.get("limit")) || 100));
     if (kind && !(KINDS as readonly string[]).includes(kind)) return reply({ error: "invalid_kind", kinds: KINDS }, 400);

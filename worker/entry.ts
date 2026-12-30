@@ -3,6 +3,9 @@ import { phoneOnly } from "./phone/only.ts";
 import { demoVenueWrites, phoneTick } from "./phone/tick.ts";
 import { serverExecutionOff } from "./server-execution.ts";
 import { handleDemo, marketPrice, sweepDemoPositions } from "./demo-simulator.ts";
+import { handleRecords } from "./records/route.ts";
+import { backfill } from "./records/backfill.ts";
+import { lastReconciliation, reconcileDemo } from "./records/reconcile.ts";
 import { agentSchedule } from "./agents/schedule.ts";
 /** Worker entrypoint: wraps main.ts with the trade desk (order entry + auto-trade control) without changing existing layers. */
 import main from "./main.ts";
@@ -110,6 +113,7 @@ export default {
     const testing = await handleTesting(request, full(env));
     if (testing) return testing;
     if (path.startsWith("/api/demo/")) return handleDemo(request, full(env));
+    if (path === "/api/records" || path === "/api/records/reconcile") return handleRecords(request, full(env));
     if (path === "/api/phone/tick") return phoneTick(request, full(env));
     if (path === "/api/agents/phone-plan") return phonePlan(request, full(env), env, (r, scoped) => main.fetch(r, scoped));
     if (path === "/api/trade-desk/notifications") return tradeNotifications(request, full(env));
@@ -152,6 +156,13 @@ export default {
     const style = styleForCron(event.cron), kv = full(env).ETI_EXECUTION_LOG;
     if (!style || !kv) return main.scheduled(event, env, ctx);
     if (event.cron === "* * * * *") ctx.waitUntil(collectAlerts(full(env)));
+    // Recover older records into the permanent ledger, then compare demo with the demo exchange account every 15 minutes.
+    if (event.cron === "* * * * *") ctx.waitUntil((async () => {
+      const e = full(env);
+      await backfill(e, 40);
+      const last = await lastReconciliation(e);
+      if (!last || Date.now() - last.at >= 15 * 60_000) await reconcileDemo(e);
+    })().catch((e) => console.error("records", e instanceof Error ? e.message : e)));
     // TPSL only: every live position gets its trailing profit stop, and stop-loss orders are removed.
     if (event.cron === "* * * * *" && !(phoneOnly(full(env)) && demoVenueWrites(full(env)))) ctx.waitUntil(enforceLiveTpsl(full(env)).catch(() => undefined));
     // Simulated stop and take-profit exits. With phone-only execution the app drives these (/api/phone/tick).

@@ -17,9 +17,11 @@ export const actionId = (kind: string) => "eti-" + kind + "-" + crypto.randomUUI
 
 /** Records the intent before sending and the venue's answer after it. `pending` is "unknown" only when the order can be looked up by client id. */
 export async function audited(env: any, record: Record<string, any>, send: () => Promise<Response>, pending: "unknown" | "sending" = "sending"): Promise<Response> {
-  const at = new Date().toISOString(), key = "exec:live:rec:" + at + ":" + record.clientOrderId;
+  // The mode is the venue's: a demo or practice account is never recorded as live.
+  const demo = record.broker === "oanda" ? env.OANDA_ENVIRONMENT === "practice" : env.BITGET_DEMO_TRADING === "true";
+  const at = new Date().toISOString(), key = (demo ? "exec:bitget-demo:rec:" : "exec:live:rec:") + at + ":" + record.clientOrderId;
   const save = async (extra: Record<string, unknown>) => {
-    const put = async () => env.ETI_EXECUTION_LOG?.put(key, JSON.stringify({ mode: "live", at, ...record, ...extra }), { expirationTtl: 90 * 86400 });
+    const put = async () => env.ETI_EXECUTION_LOG?.put(key, JSON.stringify({ mode: demo ? "demo" : "live", ...(demo ? { environment: record.broker === "oanda" ? "oanda_practice" : "bitget_demo" } : {}), at, ...record, ...(demo && record.broker === "bitget" ? { broker: "bitget_demo" } : {}), ...extra }), { expirationTtl: 90 * 86400 });
     try { await put(); }
     catch {
       // KV allows one write per key per second.

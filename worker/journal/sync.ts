@@ -2,6 +2,7 @@
  * ETI AUTONOMOUS TRADE JOURNAL: backfill/sync. Idempotent: every entry has a deterministic id, so re-running never duplicates and
  * anything a live hook missed is picked up here. It only READS the ledger and execution records and APPENDS journal entries.
  */
+import { modeOf, readRows } from "../records/ledger.ts";
 import { openStore, type KVL } from "../portfolio/store.ts";
 import type { Environment, Ledger } from "../portfolio/ledger.ts";
 import { openJournal, sha256, type JournalEnv, type JournalStore, type NewEntry } from "./store.ts";
@@ -64,7 +65,10 @@ export async function syncJournal(env: SyncEnv, now = Date.now(), opts: { evalua
   const kv = env.ETI_EXECUTION_LOG as KVL | undefined;
   if (kv) {
     await guarded("rejections", async () => { for (const key of await listAll(kv, "reject:")) { if (res.added >= MAX_NEW_PER_RUN) break; if (await st.get(idForRejection(key))) { res.scanned++; continue; } const raw = await kv.get(key); if (!raw) continue; let rec: any; try { rec = JSON.parse(raw); } catch { continue; } await put(fromRejection(key, rec)); } });
-    await guarded("order_records", async () => { for (const prefix of ["order:", "exec:paper:rec:"]) for (const key of await listAll(kv, prefix)) { if (res.added >= MAX_NEW_PER_RUN) break; const raw = await kv.get(key); if (!raw) continue; let rec: any; try { rec = JSON.parse(raw); } catch { continue; } if (!rec?.clientOrderId) continue; await put(fromExecutionRecord(rec)); } });
+    await guarded("order_records", async () => { for (const prefix of ["order:", "exec:paper:rec:", "exec:live:rec:", "exec:bitget-demo:rec:"]) for (const key of await listAll(kv, prefix)) { if (res.added >= MAX_NEW_PER_RUN) break; const raw = await kv.get(key); if (!raw) continue; let rec: any; try { rec = JSON.parse(raw); } catch { continue; } if (!rec?.clientOrderId) continue;
+      // Only an order that reached a venue is "submitted"; the environment comes from the record's own mode.
+      if (["broker_rejected", "rejected", "unknown", "unconfirmed", "sending", "cancel_rejected", "cancelled", "expired"].includes(rec.outcome) || rec.action === "cancel") continue;
+      const mode = modeOf(rec); await put(fromExecutionRecord({ ...rec, executedAt: rec.executedAt ?? rec.at, environment: rec.environment ?? (mode === "live" ? "live" : mode === "demo" ? "bitget_demo" : null) })); } });
     await guarded("paper_engine", async () => {
       const raw = await kv.get("eti:paper:state"); if (!raw) return; const s = JSON.parse(raw);
       for (const t of Array.isArray(s?.closed) ? s.closed : []) {
@@ -75,6 +79,15 @@ export async function syncJournal(env: SyncEnv, now = Date.now(), opts: { evalua
       }
     });
   }
+  // Demo and live closures and cancellations kept in the permanent ledger (the paper book is journaled above).
+  for (const mode of ["demo", "live"] as const) await guarded("saved:" + mode, async () => {
+    for (const r of await readRows(env, mode)) {
+      if (r.source === "paper" || r.source === "testnet") continue;
+      const environment = mode === "live" ? "live" : "bitget_demo", common = { symbol: r.symbol, environment, source: "eti_auto" as const, actor: r.agentId ?? "eti" };
+      if (r.kind === "closure") await put({ ...common, id: `saved:${mode}:close:${r.uid}`, at: r.at, kind: "trade_closed", tradeId: r.clientOrderId ?? r.uid, data: { entryAt: r.openedAt, exitAt: r.at, holdingMs: r.openedAt ? r.at - r.openedAt : null, entryPrice: r.entry, exitPrice: r.price, qty: r.qty, gross: r.gross, fees: r.fee, net: r.net, unknownFees: r.fee === null ? 1 : 0, strategy: r.strategy, result: r.net === null ? null : r.net > 0 ? "win" : r.net < 0 ? "loss" : "breakeven", via: r.source } });
+      else if (r.kind === "order" && (r.status === "cancelled" || r.status === "expired")) await put({ ...common, id: `saved:${mode}:${r.status}:${r.uid}`, at: r.at, kind: r.status === "cancelled" ? "order_cancelled" : "order_expired", tradeId: r.clientOrderId ?? r.uid, data: { reason: r.reason, via: r.source } });
+    }
+  });
   if (opts.evaluate !== false) await guarded("predictions", async () => { res.predictionsEvaluated = await evaluatePredictions(env, st, now, opts.fetchImpl); });
   await st.setMeta("lastSync", { at: now, added: res.added, ok: res.ok });
   return res;

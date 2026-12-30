@@ -18,6 +18,8 @@ import { getMarketData, type Ticker } from "../market.ts";
 import { ensureInit } from "../portfolio/engine.ts";
 import { openStore } from "../portfolio/store.ts";
 import { tradeHistory } from "./history.ts";
+import { readRows } from "../records/ledger.ts";
+import { recordsBody } from "../records/report.ts";
 import { activityFeed } from "./feed.ts";
 import { workforce } from "./workforce.ts";
 import { orderAction, pendingOrders } from "./pending.ts";
@@ -59,7 +61,9 @@ export async function demoBook(env: any) {
   const start = n(ledger.startingBalance), unrealized = positions.reduce((s, p) => s + n(p.pnl), 0);
   const equity = n(ledger.cash) + positions.reduce((s, p) => s + n(p.mark ?? p.entry) * p.size, 0);
   const others = await otherDemoPositions(env, monitorAlive);
-  const done = (ledger.closed ?? []) as any[], today = new Date(now).setUTCHours(0, 0, 0, 0);
+  const today = new Date(now).setUTCHours(0, 0, 0, 0), history = await tradeHistory(env, "demo").catch(() => null);
+  // Trade counts, win rate and recent closures cover every demo book; the balances above are the paper account's.
+  const done = (history?.trades ?? []).filter((t) => t.net !== null).map((t) => ({ symbol: t.symbol, direction: t.side, net: t.net, entryPrice: t.entry, exitPrice: t.exit, exitAt: t.closedAt })).reverse();
   // Anything that depends on a price is withheld while a held symbol has no live one.
   const stale = positions.some((p) => p.attention.some((a) => /^(No current price|Price is not live)/.test(a)));
   const priced = (v: number) => (stale ? null : v);
@@ -77,7 +81,8 @@ export async function demoBook(env: any) {
   };
 }
 
-export async function liveBook(env: any) {
+export async function liveBook(source: any) {
+  const env = { ...source, BITGET_DEMO_TRADING: "false" };
   if (!bitgetCreds(env).complete) {
     if (!oandaConfigured(env)) return { error: "Bitget API credentials are missing on the Worker." };
     const only = await oandaPositions(env);
@@ -289,12 +294,14 @@ async function stored(kv: any, prefix: string, pages: number, warnings: string[]
 
 export async function tradeReport(request: Request, env: any): Promise<Response> {
   if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-  const auth = await authenticate(request, env), q = new URL(request.url).searchParams, mode = q.get("mode") === "live" ? "live" : "demo", kv = env.ETI_EXECUTION_LOG;
-  if (!isOperator(auth) && (mode === "live" || (!auth.open && !auth.scopes.has("paper")))) return reply({ error: "unauthorized", message: mode === "live" ? "Sign in on the trade page to download live reports." : "Start a demo session to download demo reports." }, 401);
+  const auth = await authenticate(request, env), q = new URL(request.url).searchParams, wanted = q.get("mode"), mode = wanted === "live" ? "live" : "demo", kv = env.ETI_EXECUTION_LOG;
+  const combined = wanted === "combined";
+  if (!isOperator(auth) && (mode === "live" || combined || (!auth.open && !auth.scopes.has("paper")))) return reply({ error: "unauthorized", message: mode === "live" || combined ? "Sign in on the trade page to download live reports." : "Start a demo session to download demo reports." }, 401);
   if (!kv?.list) return reply({ error: "audit_log_not_configured", message: "The audit log is not configured." }, 503);
   const type = q.get("type") ?? "daily", date = q.get("date") || new Date().toISOString().slice(0, 10), end = Date.parse(date + "T00:00:00Z") + 86_400_000;
-  if (!["list", "session", "session_list"].includes(type) && !Object.hasOwn(REPORT_TYPES, type)) return reply({ error: "unknown_report_type" }, 400);
+  if (![ "list", "session", "session_list"].includes(type) && !Object.hasOwn(REPORT_TYPES, type)) return reply({ error: "unknown_report_type" }, 400);
   if (!Number.isFinite(end)) return reply({ error: "invalid_date" }, 400);
+  if (combined && ["list", "session", "session_list", "trade"].includes(type)) return reply({ error: "not_available_combined", message: "A session or single trade belongs to one mode. Choose Demo or Live." }, 400);
   if (q.get("check")) return reply({ ok: true });
   const download = (title: string, text: string, name: string) => new Response(buildTextPdf(title, text) as any, { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${name}.pdf"`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   if (type === "session_list") return reply({ sessions: await listSessions(env, mode) });
@@ -302,16 +309,25 @@ export async function tradeReport(request: Request, env: any): Promise<Response>
     const id = q.get("ref") ?? "", text = /^(run|day)-[0-9TZ:.-]{10,30}$/.test(id) ? await sessionReport(env, mode, id) : null;
     return text ? download(`Sigmael session report (${mode.toUpperCase()})`, text, `sigmael-session-${mode}-${id.replace(/[^0-9A-Za-z-]/g, "")}`) : reply({ error: "session_not_found", message: "Nothing is recorded for that session." }, 404);
   }
-  const history = await tradeHistory(env, mode);
-  if (type === "list") return reply({ trades: history.trades.slice(0, 200) });
-  if (type === "trade" && !history.trades.some((t) => t.ref === q.get("ref"))) return reply({ error: "trade_not_found" }, 404);
-  const warnings = [...history.warnings], days = Math.min(30, Math.max(1, Number(q.get("days")) || 1));
-  const decisions = type === "rejected" || type === "reconciliation" ? [] : await stored(kv, `intel:${mode}:trade:`, 5, warnings);
-  const rejected = type === "rejected" ? await stored(kv, `intel:${mode}:cycle:`, 10, warnings) : [];
-  const records = type === "reconciliation" ? (await readRecords(kv).catch(() => { warnings.push("order records could not be read"); return []; })).map((r) => r.record).filter((r: any) => (r.mode === "live") === (mode === "live")) : [];
-  const body = reportBody({ type, from: end - days * 86_400_000, to: end, ref: q.get("ref") ?? undefined, trades: history.trades, decisions, rejected, records, warnings });
-  const pdf = buildTextPdf(`Sigmael ${REPORT_TYPES[type]} (${mode.toUpperCase()})`, body);
-  return new Response(pdf as any, { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="sigmael-${type}-${mode}-${date}.pdf"`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  const days = Math.min(30, Math.max(1, Number(q.get("days")) || 1)), from = end - days * 86_400_000;
+  const build = async (m: "demo" | "live"): Promise<string> => {
+    const history = await tradeHistory(env, m), warnings = [...history.warnings];
+    if (type === "records") {
+      const rows = await readRows(env, m, { from, to: end }).catch(() => { warnings.push("the execution ledger could not be read"); return []; });
+      return (warnings.length ? "INCOMPLETE DATA: " + warnings.join("; ") + "\n" : "") + recordsBody(m, rows, history.trades.filter((t) => t.closedAt >= from && t.closedAt < end));
+    }
+    const decisions = type === "rejected" || type === "reconciliation" ? [] : await stored(kv, `intel:${m}:trade:`, 5, warnings);
+    const rejected = type === "rejected" ? await stored(kv, `intel:${m}:cycle:`, 10, warnings) : [];
+    const records = type === "reconciliation" ? (await readRecords(kv).catch(() => { warnings.push("order records could not be read"); return []; })).map((r) => r.record).filter((r: any) => (r.mode === "live") === (m === "live")) : [];
+    return reportBody({ type, from, to: end, ref: q.get("ref") ?? undefined, trades: history.trades, decisions, rejected, records, warnings });
+  };
+  if (type === "list" || type === "trade") {
+    const history = await tradeHistory(env, mode);
+    if (type === "list") return reply({ trades: history.trades.slice(0, 200) });
+    if (!history.trades.some((t) => t.ref === q.get("ref"))) return reply({ error: "trade_not_found" }, 404);
+  }
+  if (combined) return download(`Sigmael ${REPORT_TYPES[type]} (DEMO and LIVE)`, "Demo and Live are reported separately and their money is never added together.\n\n=== DEMO ===\n" + (await build("demo")) + "\n\n=== LIVE ===\n" + (await build("live")), `sigmael-${type}-combined-${date}`);
+  return download(`Sigmael ${REPORT_TYPES[type]} (${mode.toUpperCase()})`, await build(mode), `sigmael-${type}-${mode}-${date}`);
 }
 
 export async function commandCentre(request: Request, env: any): Promise<Response> {

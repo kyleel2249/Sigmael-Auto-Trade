@@ -11,6 +11,7 @@ const BODY = `
 <section class="view" id="v-journal">
  <div class="card" style="margin-bottom:14px"><div class="row"><b>Journal</b>
   <select id="jStatus" aria-label="Status"><option value="">All trades</option><option value="closed">Closed</option><option value="open">Open</option><option value="analysed">Analysed only</option><option value="refused">Refused</option></select>
+  <select id="jMode" aria-label="Execution mode"><option value="demo">Demo</option><option value="live">Live</option><option value="">Demo and Live, every entry</option></select>
   <input id="jSymbol" placeholder="Symbol" style="width:120px"><button id="jApply">Apply</button><button id="jSync">Sync from ledger</button><button id="jVerify">Verify chain</button><button id="jCsv">Export CSV</button></div>
   <div class="foot">Append-only and hash-chained: entries are never edited or deleted. A correction is a new note that references the original entry.</div></div>
  <div class="grid">
@@ -48,7 +49,8 @@ async function startAuth(){
  try{if(LOADERS[S.view])LOADERS[S.view]();}catch(e){}
 }
 VIEWS.push('journal','analytics');
-var JR={status:'',symbol:''};
+var JR={status:'',symbol:'',mode:'demo'};
+function jrMode(sep){return JR.mode?sep+'mode='+JR.mode:'';}
 function jrReady(){return !!S.token||AUTH.mode==='auto';}
 function jrNeed(id){$(id).innerHTML='<div class="empty">'+(AUTH.mode==='manual'?'Automatic sessions are off. Paste the execution token on the Trading Dashboard.':'Waiting for a session. If this persists, check the Session indicator at the top.')+' No figure is shown without a real journal response.</div>';}
 function jrErr(e){return e.message==='unauthorized'?new Error('not authorised: no valid session or token'):e;}
@@ -59,7 +61,7 @@ function mny(v){return v==null?'\u2014':fmt(v,2);}
 function dur(ms){if(ms==null)return '\u2014';var m=Math.round(ms/60000);return m<90?m+' min':m<2880?(m/60).toFixed(1)+' h':(m/1440).toFixed(1)+' d';}
 async function loadJsum(){
  if(!jrReady()){jrNeed('b-jsum');$('b-jins').innerHTML='';return {source:'not loaded'};}
- var r;try{r=await jrApi('/api/journal/summary');}catch(e){throw jrErr(e);}
+ var r;try{r=await jrApi('/api/journal/summary'+jrMode('?'));}catch(e){throw jrErr(e);}
  var d=r.data,st=d.stats||{},p=st.performance||{},o=st.orders||{},v=d.verification||{},dq=st.dataQuality||{};
  $('jChain').textContent=v.ok?'CHAIN VERIFIED':'CHAIN PROBLEM';$('jChain').className='sev '+(v.ok?'LOW':'CRITICAL');
  var iv=p.winRateInterval;
@@ -74,7 +76,7 @@ async function loadJsum(){
 }
 async function loadJtrades(){
  if(!jrReady()){jrNeed('b-jtrades');return {source:'not loaded'};}
- var q='limit=200'+(JR.status?'&status='+encodeURIComponent(JR.status):'')+(JR.symbol?'&symbol='+encodeURIComponent(JR.symbol):'');
+ var q='limit=200'+jrMode('&')+(JR.status?'&status='+encodeURIComponent(JR.status):'')+(JR.symbol?'&symbol='+encodeURIComponent(JR.symbol):'');
  var r;try{r=await jrApi('/api/journal/trades?'+q);}catch(e){throw jrErr(e);}
  var t=r.data.trades||[];D.journalTrades=t;
  $('b-jtrades').innerHTML=t.length?'<table><tr><th>First seen (UTC)</th><th>Symbol</th><th>Env / origin</th><th>Strategy</th><th>Side</th><th>Status</th><th>Entry</th><th>Exit</th><th>Net P/L</th><th>R</th><th>Result</th><th>Held</th><th></th></tr>'+t.map(function(x){return '<tr><td>'+esc(utc(new Date(x.firstAt)))+'</td><td><b>'+esc(x.symbol||'\u2014')+'</b></td><td class="mut">'+esc(x.environment||'\u2014')+' / '+esc(x.origin||'\u2014')+'</td><td class="mut">'+esc(x.strategy||'\u2014')+'</td><td class="'+(x.side==='buy'||x.side==='BUY'?'pos':x.side?'neg':'mut')+'">'+esc(x.side||'\u2014')+'</td><td>'+esc(x.status)+'</td><td>'+(x.entryPrice==null?'\u2014':fmt(x.entryPrice,4))+'</td><td>'+(x.exitPrice==null?'\u2014':fmt(x.exitPrice,4))+'</td><td class="'+(x.feesKnown===false?'mut':pnlc(x.net))+'">'+(x.net==null?'\u2014':(x.feesKnown===false?mny(x.net)+' (fees unknown)':mny(x.net)))+'</td><td>'+(x.r==null?'\u2014':fmt(x.r,2))+'</td><td>'+esc(x.result||'\u2014')+'</td><td>'+dur(x.holdingMs)+'</td><td><button data-jt="'+esc(x.tradeId)+'">Open</button></td></tr>';}).join('')+'</table>':'<div class="empty">No trades match. The journal records executed, refused and analysed orders automatically as they happen.</div>';
@@ -106,7 +108,7 @@ async function jrSync(){
  catch(e){$('mb').innerHTML='<div class="err">Sync failed: '+esc(jrErr(e).message)+'</div>';}
 }
 async function jrCsv(){
- try{var res=await fetch('/api/journal/export?format=csv',{headers:bearer(),credentials:'same-origin',cache:'no-store'});if(!res.ok)throw new Error('HTTP '+res.status);var blob=await res.blob();var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='eti-journal.csv';document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);}
+ try{var res=await fetch('/api/journal/export?format=csv'+jrMode('&'),{headers:bearer(),credentials:'same-origin',cache:'no-store'});if(!res.ok)throw new Error('HTTP '+res.status);var blob=await res.blob();var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='eti-journal-'+(JR.mode||'all')+'.csv';document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);}
  catch(e){openModal('Export failed','<div class="err">'+esc(e.message)+'</div>');}
 }
 function grpTable(rows,label){
@@ -115,7 +117,7 @@ function grpTable(rows,label){
 }
 async function loadAnalytics(){
  if(!jrReady()){jrNeed('b-anal');['b-abs','b-absym','b-abenv','b-abwd','b-abhr','b-apred'].forEach(function(i){$(i).innerHTML='';});return {source:'not loaded'};}
- var r;try{r=await jrApi('/api/journal/stats');}catch(e){throw jrErr(e);}
+ var r;try{r=await jrApi('/api/journal/stats'+jrMode('?'));}catch(e){throw jrErr(e);}
  var s=r.data,p=s.performance||{},pr=s.predictions||{},dq=s.dataQuality||{};
  $('b-anal').innerHTML='<div class="kpis">'+kp('Closed trades',esc(p.closed))+kp('Win rate',pct1(p.winRate))+kp('Net P/L',mny(p.netPnl),pnlc(p.netPnl))+kp('Profit factor',p.profitFactor==null?'\u2014':fmt(p.profitFactor,2))+kp('Expectancy',mny(p.expectancy),pnlc(p.expectancy))+kp('Payoff ratio',p.payoffRatio==null?'\u2014':fmt(p.payoffRatio,2))+kp('Largest win / loss',mny(p.largestWin)+' / '+mny(p.largestLoss))+kp('Max drawdown',mny(p.maxDrawdown),'neg')+'</div>'+(dq.sampleWarning?'<div class="err" style="margin-top:8px">'+esc(dq.sampleWarning)+'</div>':'')+(s.truncated?'<div class="foot">The journal is larger than one analysis window: figures cover the most recent entries only.</div>':'');
  $('b-abs').innerHTML=grpTable(s.byStrategy,'Strategy');$('b-absym').innerHTML=grpTable(s.bySymbol,'Symbol');$('b-abenv').innerHTML=grpTable(s.byEnvironment,'Environment');$('b-abwd').innerHTML=grpTable(s.byWeekday,'Day');$('b-abhr').innerHTML=grpTable(s.byHourUtc,'Hour');
@@ -129,6 +131,7 @@ function loadJournalAll(){run('jsum',loadJsum);run('jtrades',loadJtrades);}
 LOADERS.journal=loadJournalAll;
 LOADERS.analytics=function(){run('anal',loadAnalytics);};
 $('jApply').onclick=function(){JR.status=$('jStatus').value;JR.symbol=$('jSymbol').value.trim().toUpperCase();run('jtrades',loadJtrades);};
+$('jMode').onchange=function(){JR.mode=$('jMode').value;loadJournalAll();};
 $('jSync').onclick=jrSync;$('jVerify').onclick=jrVerify;$('jCsv').onclick=jrCsv;
 (function(){var h=(location.hash||'').slice(1);if(h==='journal'||h==='analytics')showView(h);})();
 startAuth();

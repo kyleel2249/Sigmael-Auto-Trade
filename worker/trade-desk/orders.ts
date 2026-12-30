@@ -4,6 +4,7 @@ import { oandaApi, oandaConfigured } from "../oanda.ts";
 import { openStore } from "../portfolio/store.ts";
 import { orderState, type OrderState } from "./pending.ts";
 import { readRecords } from "./unknown.ts";
+import { readRows } from "../records/ledger.ts";
 
 export interface FinishedOrder {
   key: string; venue: string; symbol: string; orderId: string; clientOrderId: string; type: string; side: string;
@@ -26,14 +27,15 @@ export async function orderHistory(env: any, mode: "live" | "demo") {
   };
 
   if (mode === "live") {
-    if (bitgetCreds(env).complete) await Promise.all((["usdt-futures", "usdc-futures", "coin-futures", "spot"] as const).map((market) => safe("Bitget " + market, async () => {
-      for (const o of rows(await getOrders(env, market, { limit: 100 }))) {
+    const account = { ...env, BITGET_DEMO_TRADING: "false" };
+    if (bitgetCreds(account).complete) await Promise.all((["usdt-futures", "usdc-futures", "coin-futures", "spot"] as const).map((market) => safe("Bitget " + market, async () => {
+      for (const o of rows(await getOrders(account, market, { limit: 100 }))) {
         const filled = num(o.baseVolume) ?? num(o.filledQty) ?? 0;
         add({ key: "bitget:" + market + ":" + o.orderId, venue: "Bitget " + market, symbol: o.symbol, orderId: String(o.orderId), clientOrderId: String(o.clientOid ?? ""), type: String(o.orderType ?? ""), side: String(o.side ?? ""),
           requested: num(o.size), executed: filled, price: num(o.priceAvg) || num(o.price), status: orderState(o.status ?? o.state, filled), at: num(o.uTime ?? o.utime ?? o.cTime ?? o.ctime) });
       }
     })));
-    if (oandaConfigured(env)) await safe("OANDA", async () => {
+    if (oandaConfigured(env) && env.OANDA_ENVIRONMENT !== "practice") await safe("OANDA", async () => {
       const found: any = await oandaApi(env, "/v3/accounts/" + encodeURIComponent(env.OANDA_ACCOUNT_ID) + "/orders?state=ALL&count=100");
       for (const o of found.orders ?? []) {
         if (o.tradeID || o.state === "PENDING" || o.state === "TRIGGERED") continue;
@@ -52,6 +54,19 @@ export async function orderHistory(env: any, mode: "live" | "demo") {
       }
     })));
   }
+
+  // Finished orders kept permanently (simulator, demo exchange imports, anything older than the venue's own list).
+  await safe("Saved", async () => {
+    const have = new Set(orders.flatMap((o) => [o.clientOrderId, o.orderId]).filter(Boolean));
+    const title: Record<string, OrderState> = { filled: "Filled", cancelled: "Cancelled", rejected: "Rejected", expired: "Expired" };
+    const stored = await readRows(env, mode, { kind: "order", limit: 600 });
+    for (const o of stored.sort((a, b) => Number(b.source === "bitget_demo_exchange") - Number(a.source === "bitget_demo_exchange"))) {
+      const status = title[o.status ?? ""];
+      if (!status || have.has(o.clientOrderId ?? "\u0000") || have.has(o.brokerOrderId ?? "\u0000")) continue;
+      for (const id of [o.clientOrderId, o.brokerOrderId]) if (id) have.add(id);
+      orders.push({ key: "ledger:" + o.source + ":" + o.uid, venue: o.venue, symbol: o.symbol, orderId: o.brokerOrderId ?? o.uid, clientOrderId: o.clientOrderId ?? "", type: "market", side: o.side ?? "", requested: o.qty, executed: o.filled, price: o.price, status, at: o.at, agent: o.agent, reason: o.reason });
+    }
+  });
 
   // Refusals never reach a venue's order list, so they come from the system's own records.
   const known = new Set(orders.map((o) => o.clientOrderId));

@@ -5,15 +5,16 @@ import { KVPaperStore } from "../algo/paper.ts";
 import { openStore } from "../portfolio/store.ts";
 import { readRecords } from "./unknown.ts";
 import { demoState } from "../demo-simulator.ts";
+import { closureRow, ledgerDb, readRows, saveRows } from "../records/ledger.ts";
 
 export interface Trade {
   ref: string; venue: string; symbol: string; side: "buy" | "sell" | null; entry: number | null; exit: number | null; qty: number | null;
   openedAt: number | null; closedAt: number; gross: number | null; fees: number | null; funding: number | null; net: number | null;
-  agent: string; strategy: string; reason: string;
+  agent: string; strategy: string; reason: string; agentId?: string | null; mode?: "demo" | "live";
 }
 const num = (v: unknown) => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
 const BOT: Record<string, string> = { scalping: "Scalping bot", day_trading: "Day trading bot" };
-const who = (r: any) => ({ agent: BOT[r?.executionSource?.strategyId] ?? r?.executionSource?.sourceName ?? "Not recorded", strategy: r?.executionSource?.strategyId ?? (r?.executionSource?.actorType === "manual_user" ? "Manual" : "Not recorded") });
+const who = (r: any) => ({ agent: BOT[r?.executionSource?.strategyId] ?? r?.executionSource?.sourceName ?? "Not recorded", strategy: r?.executionSource?.strategyId ?? (r?.executionSource?.actorType === "manual_user" ? "Manual" : "Not recorded"), agentId: (r?.executionSource?.actorId ?? null) as string | null });
 const ARCHIVE = "trade-archive:live";
 
 export function paperTrades(ledger: any, records: any[] = [], venue = "ETI Paper"): Trade[] {
@@ -21,7 +22,7 @@ export function paperTrades(ledger: any, records: any[] = [], venue = "ETI Paper
   return ((ledger?.closed ?? []) as any[]).map((c) => {
     const first = ledger.orders?.[c.fills?.[0]?.orderId], last = ledger.orders?.[c.fills?.[c.fills.length - 1]?.orderId], info = who(byId.get(first?.clientOrderId));
     return { ref: c.id, venue, symbol: c.symbol, side: "buy" as const, entry: num(c.entryPrice), exit: num(c.exitPrice), qty: num(c.qty), openedAt: num(c.entryAt), closedAt: c.exitAt, gross: num(c.gross), fees: c.unknownFees ? null : num(c.fees), funding: null, net: num(c.net),
-      agent: info.agent, strategy: c.strategy ?? info.strategy, reason: String(last?.reason ?? "Manual or not recorded").replace(/_/g, " ") };
+      agent: info.agent, agentId: info.agentId, strategy: c.strategy ?? info.strategy, reason: String(last?.reason ?? "Manual or not recorded").replace(/_/g, " ") };
   });
 }
 
@@ -30,24 +31,8 @@ function opening(records: any[], symbol: string, side: string, openedAt: number 
   return openedAt ? records.find((r) => r.mode === "live" && !r.reduceOnly && r.tradeSide !== "close" && ["executed", "filled", "accepted"].includes(r.outcome) && r.symbol === symbol && r.side === side && Date.parse(r.at) <= openedAt + 120_000 && Date.parse(r.at) >= openedAt - 900_000) : null;
 }
 
-async function liveTrades(env: any, records: any[], warnings: string[], fetchImpl?: typeof fetch): Promise<Trade[]> {
+async function oandaTrades(env: any, records: any[], warnings: string[], fetchImpl?: typeof fetch): Promise<Trade[]> {
   const out: Trade[] = [];
-  if (bitgetCreds(env).complete) for (const productType of ["USDT-FUTURES", "USDC-FUTURES", "COIN-FUTURES"]) {
-    try {
-      let idLessThan: string | undefined;
-      for (let page = 0; page < 5; page++) {
-        const data: any = await bitgetGetSigned(env, "/api/v2/mix/position/history-position", { productType, limit: "100", idLessThan }, { fetchImpl });
-        const list: any[] = data?.list ?? [];
-        for (const h of list) {
-          const side = h.holdSide === "short" ? "sell" : "buy", openedAt = num(h.ctime ?? h.cTime), closedAt = num(h.utime ?? h.uTime)!, info = who(opening(records, h.symbol, side, openedAt)), open = num(h.openFee), close = num(h.closeFee);
-          out.push({ ref: String(h.positionId ?? h.symbol + ":" + closedAt), venue: "Bitget " + productType, symbol: h.symbol, side, entry: num(h.openAvgPrice), exit: num(h.closeAvgPrice), qty: num(h.closeTotalPos), openedAt, closedAt,
-            gross: num(h.pnl), fees: open === null || close === null ? null : -(open + close), funding: num(h.totalFunding), net: num(h.netProfit), ...info, reason: "Closed on the exchange" });
-        }
-        if (list.length < 100 || !data.endId) break;
-        idLessThan = String(data.endId);
-      }
-    } catch { warnings.push("Bitget " + productType + " history could not be read"); }
-  }
   if (oandaConfigured(env)) try {
     const data: any = await oandaApi(env, "/v3/accounts/" + encodeURIComponent(env.OANDA_ACCOUNT_ID) + "/trades?state=CLOSED&count=500", {}, { fetchImpl });
     for (const t of data.trades ?? []) {
@@ -59,7 +44,31 @@ async function liveTrades(env: any, records: any[], warnings: string[], fetchImp
   return out;
 }
 
-export async function tradeHistory(env: any, mode: "live" | "demo", deps: { fetchImpl?: typeof fetch } = {}) {
+async function liveTrades(env: any, records: any[], warnings: string[], fetchImpl?: typeof fetch): Promise<Trade[]> {
+  const out: Trade[] = [];
+  // The live account is always read as live, even when the Worker is switched to demo trading.
+  const account = { ...env, BITGET_DEMO_TRADING: "false" };
+  if (bitgetCreds(account).complete) for (const productType of ["USDT-FUTURES", "USDC-FUTURES", "COIN-FUTURES"]) {
+    try {
+      let idLessThan: string | undefined;
+      for (let page = 0; page < 5; page++) {
+        const data: any = await bitgetGetSigned(account, "/api/v2/mix/position/history-position", { productType, limit: "100", idLessThan }, { fetchImpl });
+        const list: any[] = data?.list ?? [];
+        for (const h of list) {
+          const side = h.holdSide === "short" ? "sell" : "buy", openedAt = num(h.ctime ?? h.cTime), closedAt = num(h.utime ?? h.uTime)!, info = who(opening(records, h.symbol, side, openedAt)), open = num(h.openFee), close = num(h.closeFee);
+          out.push({ ref: String(h.positionId ?? h.symbol + ":" + closedAt), venue: "Bitget " + productType, symbol: h.symbol, side, entry: num(h.openAvgPrice), exit: num(h.closeAvgPrice), qty: num(h.closeTotalPos), openedAt, closedAt,
+            gross: num(h.pnl), fees: open === null || close === null ? null : -(open + close), funding: num(h.totalFunding), net: num(h.netProfit), ...info, reason: "Closed on the exchange" });
+        }
+        if (list.length < 100 || !data.endId) break;
+        idLessThan = String(data.endId);
+      }
+    } catch { warnings.push("Bitget " + productType + " history could not be read"); }
+  }
+  if (env.OANDA_ENVIRONMENT !== "practice") out.push(...(await oandaTrades(env, records, warnings, fetchImpl)));
+  return out;
+}
+
+export async function tradeHistory(env: any, mode: "live" | "demo", deps: { fetchImpl?: typeof fetch } = {}): Promise<{ at: number; mode: "live" | "demo"; trades: Trade[]; warnings: string[] }> {
   const kv = env.ETI_EXECUTION_LOG, warnings: string[] = [], trades: Trade[] = [];
   const guard = async (label: string, job: () => Promise<void>) => job().catch(() => { warnings.push(label + " history could not be read"); });
   const records = (await readRecords(kv).catch(() => [])).map((r) => r.record);
@@ -80,8 +89,9 @@ export async function tradeHistory(env: any, mode: "live" | "demo", deps: { fetc
   } else {
     await Promise.all([
       ...(["internal_paper", "exchange_testnet"] as const).map((e) => guard(e === "internal_paper" ? "Paper" : "Testnet", async () => { const s = openStore(env, e); if (s) trades.push(...paperTrades((await s.ledger()).ledger, records, e === "internal_paper" ? "ETI Paper" : "Testnet")); })),
+      ...(env.OANDA_ENVIRONMENT === "practice" ? [guard("OANDA practice", async () => { trades.push(...(await oandaTrades(env, records.filter((r) => r.mode !== "live"), warnings, deps.fetchImpl))); })] : []),
       guard("Demo futures", async () => {
-        for (const t of (await demoState(env)).closed) trades.push({ ...t, venue: "Demo futures (simulated)", funding: null });
+        for (const t of (await demoState(env)).closed) trades.push({ ...t, agentId: t.agent, venue: "Demo futures (simulated)", funding: null });
       }),
       guard("Signal engine", async () => {
         for (const t of (kv ? (await new KVPaperStore(kv).load())?.closed ?? [] : []) as any[]) trades.push({ ref: t.id, venue: "Signal engine paper", symbol: t.symbol, side: t.direction ? (t.direction > 0 ? "buy" : "sell") : null, entry: num(t.entry), exit: num(t.exit), qty: num(t.qty), openedAt: t.openedAt, closedAt: t.closedAt,
@@ -89,5 +99,17 @@ export async function tradeHistory(env: any, mode: "live" | "demo", deps: { fetc
       }),
     ]);
   }
-  return { at: Date.now(), trades: trades.sort((a, b) => b.closedAt - a.closedAt), warnings };
+  // The permanent ledger adds what the other books no longer hold: imported demo exchange closures and trades from before a reset.
+  if (ledgerDb(env)) {
+    try {
+      const stored = await readRows(env, mode, { kind: "closure" }), seen = new Set(trades.map((t) => t.ref));
+      if (mode === "live") {
+        const have = new Set(stored.map((r) => r.uid));
+        await saveRows(ledgerDb(env), trades.filter((t) => !have.has(t.ref)).map((t) => closureRow("live", t.venue === "OANDA" ? "oanda" : "bitget", t.venue, t)));
+      }
+      for (const r of stored) if (!seen.has(r.uid)) trades.push({ ref: r.uid, venue: r.venue, symbol: r.symbol, side: r.side as Trade["side"], entry: r.entry, exit: r.price, qty: r.qty, openedAt: r.openedAt, closedAt: r.at,
+        gross: r.gross, fees: r.fee, funding: r.funding, net: r.net, agent: r.agent, agentId: r.agentId, strategy: r.strategy, reason: r.reason ?? "Not recorded" });
+    } catch { warnings.push("The permanent trade ledger could not be read"); }
+  }
+  return { at: Date.now(), mode, trades: trades.map((t) => ({ ...t, mode })).sort((a, b) => b.closedAt - a.closedAt), warnings };
 }

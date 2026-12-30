@@ -4,7 +4,8 @@ import { bitgetCreds } from "../bitget/api.ts";
 import { oandaConfigured } from "../oanda.ts";
 import { openStore } from "../portfolio/store.ts";
 import { readControl, type Control } from "./control.ts";
-import { cycleEvents, ledgerEvents, recordEvents, type FeedEvent } from "./feed.ts";
+import { cycleEvents, ledgerEvents, recordEvents, storedEvents, type FeedEvent } from "./feed.ts";
+import { readRows } from "../records/ledger.ts";
 import { tradeHistory, type Trade } from "./history.ts";
 import type { Report } from "./intelligence.ts";
 import { orderHistory } from "./orders.ts";
@@ -67,7 +68,8 @@ const daySession = (mode: Mode, from: number): Session => ({ id: "day-" + iso(fr
 export async function listSessions(env: any, mode: Mode, now = Date.now()): Promise<Session[]> {
   const kv = env.ETI_EXECUTION_LOG, runs = await runsFor(kv, mode);
   const [history, records, archived] = await Promise.all([tradeHistory(env, mode), readRecords(kv).catch(() => []), names(kv, `session-report:${mode}:day-`)]);
-  const stamps = [...history.trades.map((t) => t.closedAt), ...records.map((r) => r.record).filter((r: any) => (r.mode === "live") === (mode === "live")).map((r: any) => Date.parse(r.at))];
+  const saved = await readRows(env, mode).catch(() => []);
+  const stamps = [...saved.map((r) => r.at), ...history.trades.map((t) => t.closedAt), ...records.map((r) => r.record).filter((r: any) => (r.mode === "live") === (mode === "live")).map((r: any) => Date.parse(r.at))];
   const days = new Set<number>(stamps.filter((t) => Number.isFinite(t) && belongs(daySession(mode, dayStart(t)), runs, t, now)).map(dayStart));
   for (const k of archived) if (await kv.get(k)) days.add(Date.parse(k.slice(-10)));
   return [...runs, ...[...days].map((d) => daySession(mode, d))].sort((a, b) => b.from - a.from).slice(0, 300);
@@ -87,7 +89,7 @@ export async function sessionBody(env: any, s: Session, now = Date.now()): Promi
   const warnings: string[] = [];
   const safe = async <T>(label: string, job: () => Promise<T>, none: T): Promise<T> => job().catch(() => { warnings.push(label + " could not be read"); return none; });
 
-  const history = await safe("trade history", () => tradeHistory(env, mode), { at: now, trades: [] as Trade[], warnings: [] as string[] });
+  const history = await safe("trade history", () => tradeHistory(env, mode), { at: now, mode, trades: [] as Trade[], warnings: [] as string[] });
   warnings.push(...history.warnings);
   const trades = history.trades.filter((t) => inside(t.closedAt));
   const decisions = await safe("decision evidence", () => evidence(kv, `intel:${mode}:trade:`, (at) => at >= s.from - 900_000 && at < end, warnings), []);
@@ -107,6 +109,7 @@ export async function sessionBody(env: any, s: Session, now = Date.now()): Promi
     }
   }, undefined);
   if (!live) await safe("paper ledger", async () => { events.push(...ledgerEvents((await openStore(env, "internal_paper")?.ledger())?.ledger).filter((e) => inside(e.at))); }, undefined);
+  await safe("saved records", async () => { events.push(...storedEvents(await readRows(env, mode, { from: s.from, to: end }))); }, undefined);
   const log = [...new Map(events.map((e) => [e.id, e])).values()].sort((a, b) => a.at - b.at);
   const alerts: any[] = (await safe("alerts", async () => parse(await kv.get("notify:list:" + mode)) ?? [], [] as any[])).filter((n: any) => inside(n.at)).sort((a: any, b: any) => a.at - b.at);
 
