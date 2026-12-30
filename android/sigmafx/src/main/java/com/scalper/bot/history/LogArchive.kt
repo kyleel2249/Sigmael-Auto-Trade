@@ -73,6 +73,15 @@ class LogArchive(private val dir: File, private val zone: ZoneId = ZoneId.system
         return out
     }
 
+    /** Permanently deletes archived log day files on this device. */
+    @Synchronized
+    fun deleteAll(): Int {
+        val old = files()
+        var deleted = 0
+        old.forEach { if (it.delete()) deleted++ }
+        return deleted
+    }
+
     fun sizeBytes(): Long = files().sumOf { it.length() }
     fun days(): Int = files().size
 }
