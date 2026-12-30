@@ -10,9 +10,8 @@ android {
     compileSdk = 36
     defaultConfig {
         minSdk = 26
-        val backendUrl = providers.gradleProperty("sigmaBackendUrl").orNull?.trim()?.trimEnd('/')
-            ?.takeIf { it.isNotEmpty() } ?: "https://jp-bots.pages.dev"
-        buildConfigField("String", "BACKEND_BASE_URL", "\"$backendUrl\"")
+        // No hosted backend: this phone talks to Bitget itself.
+        buildConfigField("String", "BACKEND_BASE_URL", "\"\"")
         consumerProguardFiles("proguard-rules.pro")
     }
     buildFeatures {

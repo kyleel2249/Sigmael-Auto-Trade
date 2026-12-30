@@ -133,7 +133,7 @@ private enum class Destination(val label: String, val icon: Int) {
 @Composable
 private fun SigmaelApp() {
     var selected by rememberSaveable { mutableStateOf(Destination.MARKET) }
-    var connection by remember { mutableStateOf(ApiConnectivity(false, "Checking Worker API…")) }
+    var connection by remember { mutableStateOf(ApiConnectivity(false, "Checking Bitget…")) }
     var dashboard by remember { mutableStateOf<NativeDashboard?>(null) }
     var selectedSymbol by rememberSaveable { mutableStateOf("XAUUSDT") }
     var checking by remember { mutableStateOf(false) }
@@ -166,9 +166,9 @@ private fun SigmaelApp() {
                 result.onSuccess { loaded ->
                     dashboard = loaded
                     val available = loaded.ticker != null || loaded.providers.isNotEmpty()
-                    connection = ApiConnectivity(available, if (available) "Live public market and agent services responding" else loaded.warnings.firstOrNull() ?: "Worker API did not return verified data")
+                    connection = ApiConnectivity(available, if (available) "Live public market and agent services responding" else loaded.warnings.firstOrNull() ?: "Bitget did not return verified data")
                 }.onFailure { error ->
-                    connection = ApiConnectivity(false, error.message?.take(120) ?: "Worker API unavailable")
+                    connection = ApiConnectivity(false, error.message?.take(120) ?: "Bitget unavailable")
                 }
                 checking = false
             }
@@ -387,7 +387,7 @@ private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, dashboard
     Eyebrow("OVERVIEW")
     Text("Your trading command centre", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color.White)
     Spacer(Modifier.height(6.dp))
-    Text("Native Kotlin · live public market data · server-governed execution", fontSize = 13.sp, color = Muted)
+    Text("Native Kotlin · live public market data · runs on this phone", fontSize = 13.sp, color = Muted)
     Spacer(Modifier.height(18.dp))
     MarketPanel(dashboard)
     Spacer(Modifier.height(12.dp))
@@ -400,7 +400,7 @@ private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, dashboard
     Spacer(Modifier.height(12.dp))
     InfoCard("SYSTEM CONNECTION", connection.detail + if (checking) " · refreshing" else "")
     Spacer(Modifier.height(12.dp))
-    InfoCard("Execution authority", "New orders are assigned to one of the six portfolio roles. Every order and agent run passes the Worker's independent risk and execution gates; exchange keys never leave the server.")
+    InfoCard("Execution authority", "New orders are assigned to one of the six portfolio roles. Live orders are signed on this phone and sent straight to Bitget; your keys stay on this phone.")
     dashboard?.warnings?.takeIf { it.isNotEmpty() }?.let { InfoCard("Data quality notices", it.joinToString("\n")) }
 }
 
@@ -477,7 +477,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
     Eyebrow("INTELLIGENCE")
     Text("Six portfolio agents", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
-    Text("Live server roster · start or stop auto-trade from Trade → Bots", color = Muted, fontSize = 13.sp)
+    Text("Agent roster · start or stop auto-trade from Trade → Bots", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(16.dp))
     com.sigmael.bot.ui.SpecialistSquadSection()
     Spacer(Modifier.height(16.dp))
@@ -502,7 +502,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
                 "Successful executions recorded: ${it.executedPaper} · Average council confidence: ${String.format(java.util.Locale.US, "%.1f%%", it.averageConfidence * 100)}\n" +
                 "Latest record: ${it.latestAtMillis?.let { at -> java.text.DateFormat.getDateTimeInstance().format(java.util.Date(at)) } ?: "none"}\n" +
                 "Aggregated metadata only; private account details and raw agent messages are not exposed."
-        } ?: "Agent memory summary is unavailable. Refresh when the Worker API is reachable."
+        } ?: "Agent memory summary is unavailable. Refresh when Bitget is reachable."
     )
     Spacer(Modifier.height(10.dp))
     val agents = dashboard?.agents.orEmpty()

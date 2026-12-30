@@ -3,7 +3,7 @@
 Deterministic, LLM-free trading system with exactly three enabled portfolios and six dedicated directional agents.
 
 **Repository:** https://github.com/kyleel2249/Sigmael-Auto-Trade  
-**Production Worker:** `sigmael-auto-trade`  
+**Runs on:** the Android app  
 **Primary branch:** `main`
 
 ## Mandatory Live + Demo parity policy
@@ -38,20 +38,13 @@ New entries outside the three contracts are rejected before broker contact acros
 - One position per symbol, duplicate-cycle claims and execution auditing are always enforced.
 - Short entries need a Bitget futures route (live or demo). The internal paper ledger records longs only and refuses to simulate a short as a long-position sale.
 
-Live execution remains fail-closed unless Bitget credentials, the live enablement flag, verified Worker egress, audit storage, protective levels, exchange validation and the kill-switch checks all pass. An exchange acknowledgement is not treated as a confirmed fill; reconciliation determines final status.
+Live execution remains fail-closed unless Bitget credentials, the live enablement flag, audit storage, protective levels, exchange validation and the kill-switch checks all pass. An exchange acknowledgement is not treated as a confirmed fill; reconciliation determines final status.
 
 A Bitget order with an unknown outcome blocks new entries on that account. The next entry attempt first looks it up on the exchange: if the exchange has no such order (at least 60 seconds after sending), the entry goes ahead; if the order exists, it is reconciled and that one attempt is refused so positions can be checked; if the exchange cannot be read, the block stays. Margin orders, and unknown orders on other venues, are reconciled under Pending orders.
 
-## Cloudflare architecture
+## Architecture: device ↔ app ↔ Bitget
 
-- `ETI_PORTFOLIO_DB`: authoritative portfolio, order, fill, balance and reconciliation records.
-- `ETI_AGENT_DB`: agent state and durable agent records.
-- `ETI_MARKET_DB`: market catalogue and market metadata.
-- `ETI_EXECUTION_LOG`: execution idempotency, audit and scheduler state.
-
-Runtime schema creation is not performed on request paths. Database schema changes are migration-managed. Market catalogue and agent KV data are stored in their workload databases rather than duplicated in the portfolio database.
-
-See [D1 architecture](docs/D1_ARCHITECTURE.md), [environment variables](docs/ENVIRONMENT_VARIABLES.md), and [agent autopilot](docs/AGENT_AUTOPILOT.md).
+The app runs everything on the phone: its screens, engine and SQLite records. The only trading connection is to Bitget. See [device architecture](docs/DEVICE_ARCHITECTURE.md). The `ETI_*_DB` names in the code are now SQLite files on the phone.
 
 ## Backtest and forward test
 

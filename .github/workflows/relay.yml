@@ -1,12 +1,8 @@
 name: Deploy Bitget relay
 
+# Retired: the app runs on the phone and talks only to Bitget. Manual runs only.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "market-gateway/**"
-      - ".github/workflows/relay.yml"
 
 permissions:
   contents: read

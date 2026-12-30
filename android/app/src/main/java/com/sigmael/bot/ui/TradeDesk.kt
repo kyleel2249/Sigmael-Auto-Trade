@@ -308,7 +308,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         val result = when (action) {
             "stop" -> {
                 phone.agentsOn = false
-                val server = if (stopServer()) "" else " Server agents could not be reached."
+                val server = if (stopServer()) "" else " Demo agents could not be reached."
                 "Phone agents stopped. Open positions stay open and keep their trailing stop.$server"
             }
             else -> {

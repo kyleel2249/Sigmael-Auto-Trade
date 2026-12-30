@@ -1,6 +1,5 @@
 package com.sigmael.bot.data
 
-import com.sigmael.bot.BuildConfig
 import com.sigmael.bot.domain.DeskMode
 import com.sigmael.bot.domain.DeskStyle
 import com.sigmael.bot.domain.OrderTicket
@@ -16,7 +15,7 @@ import org.json.JSONObject
 
 open class TradeException(message: String) : Exception(message)
 
-/** Neither the Worker nor Bitget could be reached, so a symbol could not be checked either way. */
+/** Neither the on-phone engine nor Bitget could be reached, so a symbol could not be checked either way. */
 class UnreachableException : TradeException("Network unavailable.")
 
 private const val BITGET = "https://api.bitget.com/api/v2/mix/market/"
@@ -29,29 +28,23 @@ data class AgentStatus(val text: String, val enabled: Boolean, val live: Boolean
 data class LeverageRange(val min: Int, val max: Int)
 
 /**
- * Demo orders and server agent control. Live orders never go through the Worker: see [PhoneDirect].
+ * Demo orders and agent control, answered by the engine on this phone. Live orders never go through it: see [PhoneDirect].
  * No sign-in or token is needed; the paper session cookie lives in memory only.
  */
-/** Identifies this app to the server, which refuses orders from anything else. */
+/** Identifies this app to the engine, which refuses orders from anything else. */
 const val APP_USER_AGENT = "SigmaelApp/1"
 
-class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
-    private val base = baseUrl.trimEnd('/')
-    private val origin = URL(base).let { it.protocol + "://" + it.authority }
+class TradeApiClient {
     private val random = SecureRandom()
     @Volatile private var paperCookie: String? = null
     @Volatile private var paperSessionCreatedAt: Long = 0L
     @Volatile var leverage = 1
     @Volatile var marginMode = "isolated"
-    /** Owner amounts for the server's Demo agents. Null leaves the saved value alone; 0 clears it. */
+    /** Owner amounts for the Demo agents. Null leaves the saved value alone; 0 clears it. */
     @Volatile var tradeAmountUsd: Double? = null
     @Volatile var equityUsd: Double? = null
     /** Set when this phone holds its own Bitget keys; returns null while phone-direct is off. */
     @Volatile var direct: (suspend (OrderTicket) -> String?)? = null
-
-    init {
-        require(base.startsWith("https://")) { "Trading requires HTTPS" }
-    }
 
     private class Reply(val code: Int, val json: JSONObject, val body: String, val cookies: List<String>) {
         val ok get() = code in 200..299
@@ -59,31 +52,17 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     }
 
     private fun request(path: String, body: JSONObject? = null, cookie: String? = null, readTimeoutMs: Int = 20_000): Reply {
-        val connection = URL(base + path).openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = if (body == null) "GET" else "POST"
-            connection.instanceFollowRedirects = false // never follow redirects with a session
-            connection.connectTimeout = 10_000
-            connection.readTimeout = readTimeoutMs
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            connection.setRequestProperty("Origin", origin)
-            connection.setRequestProperty("User-Agent", APP_USER_AGENT) // the server takes orders only from this app
-            cookie?.let { connection.setRequestProperty("Cookie", it) }
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toString().toByteArray()) }
-            }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText().take(1_000_000) }.orEmpty()
-            val cookies = connection.headerFields.entries.filter { it.key.equals("Set-Cookie", true) }.flatMap { it.value }
-            val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
-            return Reply(code, json, text, cookies)
-        } finally {
-            connection.disconnect()
-        }
+        val headers = linkedMapOf(
+            "accept" to "application/json",
+            "cache-control" to "no-cache",
+            "origin" to LocalEngine.ORIGIN,
+            "user-agent" to APP_USER_AGENT // the engine takes orders only from this app
+        )
+        cookie?.let { headers["cookie"] = it }
+        if (body != null) headers["content-type"] = "application/json"
+        val response = LocalEngine.handle(if (body == null) "GET" else "POST", path, headers, body?.toString(), readTimeoutMs.toLong())
+        val text = response.text()
+        return Reply(response.status, runCatching { JSONObject(text) }.getOrElse { JSONObject() }, text, response.headers("set-cookie"))
     }
 
     private suspend fun <T> io(failure: String, block: () -> T): T = withContext(Dispatchers.IO) {
@@ -119,14 +98,14 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         }
     }
 
-    private fun workerPrice(symbol: String): Double? = runCatching {
+    private fun enginePrice(symbol: String): Double? = runCatching {
         val reply = request("/api/market/ticker?" + query(symbol), readTimeoutMs = 10_000)
         reply.json.optDouble("lastPrice", Double.NaN).takeIf { reply.ok && it.isFinite() && it > 0 }
     }.getOrNull()
 
-    /** The Worker first, then Bitget directly if the Worker cannot reach it. */
+    /** The engine first, then Bitget directly. */
     private fun tickerNow(symbol: String): Double {
-        workerPrice(symbol)?.let { return it }
+        enginePrice(symbol)?.let { return it }
         val row = bitget("ticker?productType=usdt-futures&symbol=$symbol").optJSONObject(0)
         return row?.optDouble("lastPr", Double.NaN)?.takeIf { it.isFinite() && it > 0 }
             ?: throw TradeException("No verified price for $symbol.")
@@ -161,7 +140,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             .takeIf { it.close.isFinite() && it.high.isFinite() && it.low.isFinite() }
     }.sortedBy { it.openedAt }
 
-    /** Bitget 15m candles for all three portfolios, served by the Worker, plus any per-symbol errors. */
+    /** Bitget 15m candles for all three portfolios, built by the engine, plus any per-symbol errors. */
     suspend fun spot(): Pair<Map<String, List<com.sigmael.bot.domain.Bar>>, String?> = io("Network unavailable.") {
         val reply = request("/api/analysts/spot")
         if (!reply.ok) throw TradeException(reply.error())
@@ -187,11 +166,11 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     suspend fun candles(symbol: String, interval: String): List<NativeCandle> {
         if (!TradeRules.isAllowedPortfolioSymbol(symbol)) throw TradeException("Only Gold, GBP and EUR portfolios are enabled.")
         return io("Network unavailable.") {
-        val fromWorker = runCatching {
+        val fromEngine = runCatching {
             val reply = request("/api/market/klines?" + query(symbol) + "&interval=$interval&limit=96")
             if (reply.ok) parseCandles(JSONArray(reply.body)) else emptyList()
         }.getOrDefault(emptyList())
-        fromWorker.ifEmpty { parseCandles(bitget("candles?productType=usdt-futures&symbol=$symbol&granularity=$interval&limit=96")) }
+        fromEngine.ifEmpty { parseCandles(bitget("candles?productType=usdt-futures&symbol=$symbol&granularity=$interval&limit=96")) }
         }
     }
 
@@ -237,7 +216,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     }
 
     private suspend fun placeDemo(ticket: OrderTicket): String =
-        io("No reply from the server. Check Bitget Demo order history before retrying.") {
+        io("No reply from the on-phone engine. Check Bitget Demo order history before retrying.") {
             val market = tickerNow(ticket.symbol)
             TradeRules.problem(ticket, market)?.let { throw TradeException(it) }
             val body = orderBody(ticket).put("broker", "bitget_demo")
@@ -256,11 +235,11 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         val reply = request("/api/demo/reset", body, cookie = session())
         if (!reply.ok) throw TradeException(reply.error())
         val applied = reply.json.optJSONObject("account")?.optDouble("startingBalance", 0.0) ?: 0.0
-        if (applied != startingBalance) throw TradeException("The server did not apply the new Demo balance.")
+        if (applied != startingBalance) throw TradeException("The engine did not apply the new Demo balance.")
         "Demo account restarted with ${java.math.BigDecimal.valueOf(startingBalance).toPlainString()} USDT."
     }
 
-    /** Has the server run Demo exits and resting fills. Returns how many Demo positions and orders are still open. */
+    /** Has the engine run Demo exits and resting fills. Returns how many Demo positions and orders are still open. */
     suspend fun tick(): Int = io("Demo check failed: network unavailable.") {
         val reply = request("/api/phone/tick", JSONObject())
         if (!reply.ok) throw TradeException(reply.error())
@@ -341,10 +320,10 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         if (!reply.ok) throw TradeException("Agents were not updated: " + reply.error())
     }
 
-    /** [action] is start, stop or run for the server's Demo agents. In LIVE mode only "stop" is accepted. */
+    /** [action] is start, stop or run for the Demo agents. In LIVE mode only "stop" is accepted. */
     suspend fun autoTrade(action: String, mode: DeskMode, symbols: List<String>, styles: Collection<DeskStyle>): String {
         if (mode == DeskMode.LIVE && action != "stop") throw TradeException("Live agents run on this phone only.")
-        return io("No reply from the server. Refresh agent status before trying again.") {
+        return io("No reply from the on-phone engine. Refresh agent status before trying again.") {
             val body = agentBody(action, symbols, styles).put("mode", mode.wire)
             val reply = request("/api/autotrade", body, cookie = if (mode == DeskMode.DEMO) session() else null, readTimeoutMs = 90_000)
             if (!reply.ok) throw TradeException(reply.error())

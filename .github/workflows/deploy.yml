@@ -1,27 +1,8 @@
 name: Deploy ETI to Cloudflare Workers
 
+# Retired: the app runs on the phone and talks only to Bitget. Manual runs only.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "worker/**"
-      - "app/**"
-      - "wrangler.jsonc"
-      - "wrangler-market-gateway.jsonc"
-      - "scripts/provision-d1.mjs"
-      - "scripts/migrate-agent-kv.mjs"
-      - "scripts/migrate-agent-audit.mjs"
-      - "scripts/migrate-market-catalogue.mjs"
-      - "migrations-market/**"
-      - "migrations-agent/**"
-      - "scripts/prune-cloudflare-vars.mjs"
-      - "migrations/**"
-      - "package.json"
-      - "docs/ENVIRONMENT_VARIABLES.md"
-      - "package-lock.json"
-      - ".github/workflows/deploy.yml"
-      - ".github/workflows/eti-diagnostics.yml"
 
 concurrency:
   group: eti-cloudflare-deploy

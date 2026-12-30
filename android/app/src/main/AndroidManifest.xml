@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <application android:allowBackup="false" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="Sigmael Auto Trade"
+    <application android:name=".SigmaelApplication" android:networkSecurityConfig="@xml/network_security_config" android:allowBackup="false" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="Sigmael Auto Trade"
         android:usesCleartextTraffic="false" android:theme="@style/SigmaelTheme">
         <activity android:name=".MainActivity" android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true" android:screenOrientation="unspecified">

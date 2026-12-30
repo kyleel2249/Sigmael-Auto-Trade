@@ -24,7 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Keeps the app running while auto-trade is on and shows the agents' latest status. With manual agents this phone triggers each cycle. Live orders are sent by this phone; only Demo orders are sent by the server. */
+/** Keeps the app running while auto-trade is on and shows the agents' latest status. With manual agents this phone triggers each cycle. Live and Demo orders are both handled on this phone. */
 class AgentService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var poll: Job? = null

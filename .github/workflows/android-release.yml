@@ -10,6 +10,9 @@ on:
       - "app/knowledge/**"
       - "scripts/build-knowledge.mjs"
       - "wrangler.jsonc"
+      - "migrations/**"
+      - "migrations-agent/**"
+      - "migrations-market/**"
       - "package-lock.json"
       - ".github/workflows/android-release.yml"
 

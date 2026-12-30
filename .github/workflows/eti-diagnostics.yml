@@ -1,10 +1,7 @@
 name: ETI Continuous Diagnostics & Recovery
 
+# Retired: the app runs on the phone and talks only to Bitget. Manual runs only.
 on:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "17 */6 * * *"
   workflow_dispatch:
 
 permissions:

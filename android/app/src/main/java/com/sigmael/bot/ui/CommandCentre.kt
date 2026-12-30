@@ -2,7 +2,6 @@ package com.sigmael.bot.ui
 
 import com.sigmael.bot.data.APP_USER_AGENT
 import android.annotation.SuppressLint
-import android.app.DownloadManager
 import android.os.Build
 import android.os.Environment
 import android.webkit.CookieManager
@@ -19,9 +18,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-import com.sigmael.bot.BuildConfig
+import com.sigmael.bot.data.LocalEngine
+import com.sigmael.bot.data.LocalServer
+import android.content.ContentValues
+import android.content.Context
+import android.provider.MediaStore
+import kotlin.concurrent.thread
 
-/** Live web command centre, so the app shows the same positions, orders, agents and PnL as the site. */
+/** The command centre, served by the engine on this phone: positions, orders, agents and PnL. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun CommandCentre(
@@ -32,7 +36,8 @@ fun CommandCentre(
     onSymbol: (String) -> Unit = {},
 ) {
     // With a tab, the app draws the tab bar and the page hides its own.
-    val url = BuildConfig.WEB_APP_URL.trimEnd('/') + path + (tab?.let { "&app=1&tab=$it" } ?: "")
+    val base = LocalServer.baseUrl
+    val url = base + path + (tab?.let { "&app=1&tab=$it" } ?: "")
     val currentOnTab by rememberUpdatedState(onTab)
     val currentOnSymbol by rememberUpdatedState(onSymbol)
     AndroidView(
@@ -47,7 +52,7 @@ fun CommandCentre(
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                        request.url.host != Uri.parse(BuildConfig.WEB_APP_URL).host
+                        request.url.toString().startsWith("$base/").not()
 
                     // A tap on a tab while the page was still loading is applied here.
                     override fun onPageFinished(view: WebView, url: String) = showTab(view)
@@ -64,21 +69,12 @@ fun CommandCentre(
                         }
                     }
                 }
-                // A WebView ignores downloads unless the app hands them to the system, with the session cookie.
+                // A WebView ignores downloads unless the app saves them itself.
                 setDownloadListener { link, _, disposition, mime, _ ->
-                    val uri = Uri.parse(link)
-                    if (uri.host == Uri.parse(BuildConfig.WEB_APP_URL).host && uri.scheme == "https") {
-                        val name = URLUtil.guessFileName(link, disposition, mime)
-                        val request = DownloadManager.Request(uri).setTitle(name).setMimeType(mime)
-                            .addRequestHeader("Cookie", CookieManager.getInstance().getCookie(link).orEmpty())
-                            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                        if (Build.VERSION.SDK_INT >= 29) request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-                        else request.setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, name)
-                        context.getSystemService(DownloadManager::class.java).enqueue(request)
-                        Toast.makeText(context, "Downloading $name", Toast.LENGTH_SHORT).show()
-                    }
+                    if (link.startsWith("$base/")) save(context, link.removePrefix(base), URLUtil.guessFileName(link, disposition, mime), mime)
                 }
                 tag = tab
+                CookieManager.getInstance().setCookie(base, LocalServer.accessCookie)
                 loadUrl(url)
             }
         },
@@ -90,6 +86,31 @@ fun CommandCentre(
         },
         onRelease = { it.destroy() },
     )
+}
+
+/** Writes one of the engine's files to the phone's Downloads. */
+private fun save(context: Context, path: String, name: String, mime: String?) {
+    val app = context.applicationContext
+    thread {
+        val saved = runCatching {
+            val headers = mapOf("cookie" to LocalServer.sessionCookie, "user-agent" to APP_USER_AGENT, "origin" to LocalEngine.ORIGIN)
+            val reply = LocalEngine.handle("GET", path, headers, null)
+            check(reply.status in 200..299) { "HTTP ${reply.status}" }
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(MediaStore.Downloads.MIME_TYPE, mime ?: "application/octet-stream")
+                }
+                val uri = checkNotNull(app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+                checkNotNull(app.contentResolver.openOutputStream(uri)).use { it.write(reply.body) }
+            } else {
+                java.io.File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), java.io.File(name).name).writeBytes(reply.body)
+            }
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            Toast.makeText(app, if (saved.isSuccess) "Saved $name" else "Could not save $name", Toast.LENGTH_SHORT).show()
+        }
+    }
 }
 
 private fun showTab(view: WebView) {

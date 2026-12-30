@@ -1,6 +1,5 @@
 package com.sigmael.bot.data
 
-import com.sigmael.bot.BuildConfig
 import com.sigmael.bot.domain.TradeRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -95,10 +94,8 @@ data class NativeDashboard(
  * No execution token, broker key, order submission, or credential persistence
  * is implemented here. Order entry and agent control live in [TradeApiClient].
  */
-class WorkerApiClient(
-    private val baseUrl: String = BuildConfig.WEB_APP_URL
-) {
-    /** Public, read-only device-side fallback when Cloudflare's Worker egress is blocked by Bitget. */
+class WorkerApiClient {
+    /** Public, read-only device-side fallback when the engine has no quote. */
     private fun directBitgetData(path: String): JSONArray {
         val connection = URL("https://api.bitget.com/api/v2/mix/market/$path").openConnection() as HttpURLConnection
         try {
@@ -163,9 +160,9 @@ class WorkerApiClient(
     suspend fun checkProviders(): ApiConnectivity = withContext(Dispatchers.IO) {
         val response = request("/api/market/providers")
         if (response.code in 200..299) {
-            ApiConnectivity(true, "Worker API responding · exchange registry available")
+            ApiConnectivity(true, "On-phone engine responding · exchange registry available")
         } else {
-            ApiConnectivity(false, "Worker API returned HTTP ${response.code}")
+            ApiConnectivity(false, "On-phone engine returned HTTP ${response.code}")
         }
     }
 
@@ -174,11 +171,11 @@ class WorkerApiClient(
         val warnings = mutableListOf<String>()
 
         val tickerResponse = request("/api/market/ticker?venue=bitget&market=futures&category=USDT-FUTURES&symbol=" + enc(symbol))
-        val workerTicker = if (tickerResponse.code in 200..299) runCatching {
+        val engineTicker = if (tickerResponse.code in 200..299) runCatching {
             val j = JSONObject(tickerResponse.body)
             NativeMarketTicker(
                 symbol = j.optString("symbol", symbol),
-                provider = tickerResponse.provider ?: "worker",
+                provider = tickerResponse.provider ?: "device",
                 lastPrice = j.optDouble("lastPrice", Double.NaN),
                 priceChangePercent = j.optDouble("priceChangePercent", Double.NaN),
                 highPrice = j.optDouble("highPrice", Double.NaN),
@@ -186,9 +183,9 @@ class WorkerApiClient(
                 volume = j.optDouble("volume", Double.NaN)
             ).takeIf { it.lastPrice.isFinite() && it.lastPrice > 0.0 }
         }.getOrNull() else null
-        val ticker = workerTicker ?: runCatching { directBitgetTicker(symbol) }.getOrNull().also {
-            if (it != null) warnings += "$symbol quote sourced directly from Bitget on this device; Worker market egress is unavailable."
-            else warnings += "Ticker unavailable from both Worker and direct Bitget mobile feed (HTTP ${tickerResponse.code})."
+        val ticker = engineTicker ?: runCatching { directBitgetTicker(symbol) }.getOrNull().also {
+            if (it != null) warnings += "$symbol quote sourced directly from Bitget on this device; the engine had no quote."
+            else warnings += "Ticker unavailable from both the engine and the direct Bitget mobile feed (HTTP ${tickerResponse.code})."
         }
 
         // Keep all three portfolio quotes visible while the selected portfolio drives candles and council analysis.
@@ -196,11 +193,11 @@ class WorkerApiClient(
             listOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT").filter { it != symbol }.map { portfolioSymbol ->
                 async {
                     val response = request("/api/market/ticker?venue=bitget&market=futures&category=USDT-FUTURES&symbol=" + enc(portfolioSymbol))
-                    val workerQuote = if (response.code in 200..299) runCatching {
+                    val engineQuote = if (response.code in 200..299) runCatching {
                         val j = JSONObject(response.body)
                         NativeMarketTicker(
                             symbol = j.optString("symbol", portfolioSymbol),
-                            provider = response.provider ?: "worker",
+                            provider = response.provider ?: "device",
                             lastPrice = j.optDouble("lastPrice", Double.NaN),
                             priceChangePercent = j.optDouble("priceChangePercent", Double.NaN),
                             highPrice = j.optDouble("highPrice", Double.NaN),
@@ -208,8 +205,8 @@ class WorkerApiClient(
                             volume = j.optDouble("volume", Double.NaN)
                         ).takeIf { it.lastPrice.isFinite() && it.lastPrice > 0.0 }
                     }.getOrNull() else null
-                    val quote = workerQuote ?: runCatching { directBitgetTicker(portfolioSymbol) }.getOrNull()
-                    Triple(portfolioSymbol, quote, workerQuote == null && quote != null)
+                    val quote = engineQuote ?: runCatching { directBitgetTicker(portfolioSymbol) }.getOrNull()
+                    Triple(portfolioSymbol, quote, engineQuote == null && quote != null)
                 }
             }.awaitAll()
         }
@@ -219,7 +216,7 @@ class WorkerApiClient(
                 if (quote != null) {
                     add(quote)
                     if (directFallback) warnings += "$portfolioSymbol quote sourced directly from Bitget on this device."
-                } else warnings += "$portfolioSymbol quote unavailable from Worker and direct Bitget mobile feed."
+                } else warnings += "$portfolioSymbol quote unavailable from the phone engine and Bitget."
             }
         }.distinctBy { it.symbol }.sortedBy { quote ->
             val index = listOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT").indexOf(quote.symbol)
@@ -237,7 +234,7 @@ class WorkerApiClient(
                 warnings += "$interval candles sourced directly from Bitget on this device."
                 return directCandles
             }
-            warnings += "$interval candles unavailable from Worker and direct Bitget mobile feed (HTTP ${response.code})."
+            warnings += "$interval candles unavailable from the phone engine and Bitget (HTTP ${response.code})."
             return emptyList()
         }
         val candles = loadCandles("15m", 240)
@@ -352,26 +349,11 @@ class WorkerApiClient(
 
     private data class HttpResult(val code: Int, val body: String, val provider: String?)
 
-    private fun request(path: String): HttpResult {
-        var connection: HttpURLConnection? = null
-        return try {
-            connection = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 12_000
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("Cache-Control", "no-cache")
-                instanceFollowRedirects = false
-            }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader()?.use { it.readText().take(1_000_000) }.orEmpty()
-            HttpResult(status, body, connection.getHeaderField("x-eti-provider"))
-        } catch (error: Exception) {
-            HttpResult(0, error.message?.take(160).orEmpty(), null)
-        } finally {
-            connection?.disconnect()
-        }
+    private fun request(path: String): HttpResult = try {
+        val response = LocalEngine.handle("GET", path, mapOf("accept" to "application/json", "user-agent" to APP_USER_AGENT), null, 20_000)
+        HttpResult(response.status, response.text(), response.header("x-eti-provider"))
+    } catch (error: Exception) {
+        HttpResult(0, error.message?.take(160).orEmpty(), null)
     }
 
     private fun enc(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())

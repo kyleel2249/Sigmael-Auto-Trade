@@ -1,11 +1,7 @@
 name: Cloudflare Worker Build Diagnostics
 
+# Retired: the app runs on the phone and talks only to Bitget. Manual runs only.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/diagnose-worker-builds.mjs"
-      - ".github/workflows/cloudflare-worker-build-diagnostics.yml"
   workflow_dispatch:
 
 permissions:
