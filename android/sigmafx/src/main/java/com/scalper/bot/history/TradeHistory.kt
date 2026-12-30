@@ -82,6 +82,12 @@ object TradeHistory {
         catch (e: Exception) { Log.w("TradeHistory", "Could not read the log history", e); emptySequence() }
     }
 
+    /** Delete archived activity logs on this device after flushing queued writes. */
+    fun deleteAllLogs(): Int {
+        flush()
+        return archive?.deleteAll() ?: 0
+    }
+
     fun sizeBytes(): Long = archive?.sizeBytes() ?: 0L
 
     fun title(kind: ExportKind, range: ExportRange): String = "Sigmael Auto Trade ${kind.label} (${range.label})"
