@@ -89,19 +89,6 @@ test("judge: hit, miss, stop-first on ambiguity, inconclusive without data", () 
   assert.equal(judge(a, [k(104, 99)]).outcome, "miss"); assert.equal(judge(a, []).outcome, "inconclusive"); assert.equal(judge({ ...a, decision: "SELL", stop: 105, targets: [90] }, [k(101, 89)]).outcome, "hit");
 });
 
-test("refusals recorded by the order flow are journaled, and sync backfills a missed one exactly once", async () => {
-  const kv = new MemKV(), env: any = { ETI_EXECUTION_LOG: kv, ETI_EXECUTION_TOKEN: TOKEN, ETI_READINESS_GATE: "off" };
-  const res = await handleExecution(new Request("https://x.test/api/orders", { method: "POST", headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" }, body: JSON.stringify({ broker: "eti_paper", symbol: "BTCUSDT", side: "buy", type: "market", quantity: 0 }) }), env, { now: () => T0 });
-  assert.ok(res.status >= 400 && res.status < 500, "refused: " + res.status);
-  const st = openJournal(env)!, before = (await st.all()).entries.filter(x => x.kind === "order_rejected");
-  assert.equal(before.length, 1, "the refusal is in the journal"); assert.equal(before[0].source, "eti_auto");
-  const key = [...kv.m.keys()].find(k => k.startsWith("reject:"))!, rec = JSON.parse(kv.m.get(key)!);
-  const r1 = await syncJournal(env, T0 + 1000, { evaluate: false }); assert.equal(r1.added, 0, "already journaled by the hook: no duplicate");
-  kv.m.set("reject:2026-11-10T12:30:00.000Z:zzzzzzzz", JSON.stringify({ ...rec, at: "2026-11-10T12:30:00.000Z", request: { ...rec.request, clientOrderId: "missed-1" } }));
-  const r2 = await syncJournal(env, T0 + 2000, { evaluate: false }); assert.equal(r2.byKind.order_rejected, 1);
-  const r3 = await syncJournal(env, T0 + 3000, { evaluate: false }); assert.equal(r3.added, 0, "idempotent");
-  assert.equal((await verifyChain(st)).ok, true);
-});
 
 test("api: auth required, append-only (PUT/PATCH/DELETE 405), manual/note/analysis POST, exports", async () => {
   const env: any = { ETI_PORTFOLIO_DB: sqliteD1(), ETI_EXECUTION_TOKEN: TOKEN }, H = { authorization: "Bearer " + TOKEN, "content-type": "application/json" };
@@ -124,6 +111,12 @@ test("api: auth required, append-only (PUT/PATCH/DELETE 405), manual/note/analys
 });
 test("api: no storage bound answers 503, never a silent success", async () => {
   const r = await handleJournal(new Request("https://x.test/api/journal/summary", { headers: { authorization: "Bearer " + TOKEN } }), { ETI_EXECUTION_TOKEN: TOKEN } as any, T0); assert.equal(r.status, 503);
+});
+test("sync journals a stored refusal exactly once", async () => {
+  const kv = new MemKV(), env: any = { ETI_EXECUTION_LOG: kv };
+  kv.m.set("reject:2026-11-10T12:30:00.000Z:zzzzzzzz", JSON.stringify({ at: "2026-11-10T12:30:00.000Z", outcome: "rejected", stage: "validation", reasons: ["refused"], request: { symbol: "XAUUSDT", clientOrderId: "missed-1" } }));
+  assert.equal((await syncJournal(env, T0 + 2000, { evaluate: false })).byKind.order_rejected, 1);
+  assert.equal((await syncJournal(env, T0 + 3000, { evaluate: false })).added, 0, "idempotent");
 });
 test("rejection mapping keeps the trade id of the request and marks broker outcomes", () => {
   const rec = { at: new Date(T0).toISOString(), outcome: "unknown", stage: "broker", reasons: ["no answer"], request: { symbol: "btcusdt", clientOrderId: "cid-9" }, environment: "exchange_testnet" };

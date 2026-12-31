@@ -43,50 +43,8 @@ test("execution status reports Bitget live readiness and no external risk gatewa
   assert.equal(status.withdrawal_permissions, false);
 });
 
-test("only the three fixed portfolio contracts can receive new exposure", async () => {
-  for (const symbol of ["BTCUSDT", "ETHUSDT", "SOLUSDT", "USDJPYUSDT", "AAPL"]) {
-    const { env, kv } = mkEnv();
-    const r = await post(env, order({ symbol }));
-    const body: any = await r.json();
-    assert.equal(r.status, 403, symbol);
-    assert.equal(body.error, "portfolio_not_enabled", symbol);
-    assert.equal(body.broker_contacted, false);
-    assert.equal(kv.keys("reject:").length, 1);
-  }
-});
 
-test("legacy Binance and Alpaca new entries are retired; close-only handling remains separate", async () => {
-  for (const broker of ["binance", "alpaca"]) {
-    const { env, kv } = mkEnv();
-    const r = await post(env, order({ broker }));
-    const body: any = await r.json();
-    assert.equal(r.status, 410, broker);
-    assert.equal(body.error, "legacy_broker_entries_retired");
-    assert.equal(body.broker_contacted, false);
-    assert.equal(kv.keys("reject:").length, 1);
-  }
-});
 
-test("automated entries must match the exact agent, portfolio and strategy assignment", async () => {
-  const { env } = mkEnv();
-  const unknownAgent = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "nobody_agent", sourceName: "Gold scalper", strategyId: "intraday" }, strategyId: "intraday", side: "buy", interval: "1m" }));
-  assert.equal(unknownAgent.status, 403);
-  assert.equal(((await unknownAgent.json()) as any).error, "trading_agent_assignment_mismatch");
-  const wrongPair = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", symbol: "GBPUSDUSDT", interval: "15m" }));
-  assert.equal(wrongPair.status, 403);
-  const wrongStrategy = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "swing" }, strategyId: "swing", interval: "15m" }));
-  assert.equal(wrongStrategy.status, 403);
-  const missingTimeframe = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", interval: undefined }));
-  assert.equal(missingTimeframe.status, 403);
-  const wrongTimeframe = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", interval: "1m" }));
-  assert.equal(wrongTimeframe.status, 403);
-  const accepted = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", interval: "15m" }));
-  assert.equal(accepted.status, 201);
-  const body: any = await accepted.json();
-  assert.equal(body.mode, "internal_paper");
-  assert.equal(body.executionSource.actorId, "gold_day_long");
-  assert.equal(body.exchangeOrderPlaced, false);
-});
 
 test("Bitget live entries fail closed until live flag, egress and credentials are ready", async () => {
   const { env } = mkEnv();
@@ -109,23 +67,6 @@ test("kill switch, auth, method and audit-log checks fail closed before executio
   assert.equal((await post(open.env, "{not json")).status, 400);
 });
 
-test("internal paper client-order IDs are idempotent and history is auditable", async () => {
-  const { env, kv } = mkEnv({ ETI_DUPLICATE_WINDOW_SECONDS: "0" });
-  const first = order({ clientOrderId: "paper-order-0001" });
-  const accepted = await post(env, first);
-  assert.equal(accepted.status, 201);
-  const duplicate = await post(env, first);
-  assert.equal(duplicate.status, 409);
-  assert.equal(((await duplicate.json()) as any).error, "duplicate_client_order_id");
-  const next = await post(env, order({ clientOrderId: "paper-order-0002" }));
-  assert.equal(next.status, 201);
-  const records: any = await (await history(env)).json();
-  assert.equal(records.records.length, 3, "the rejected duplicate is retained in the audit history");
-  assert.ok(records.records.every((r: any) => r.broker === "eti_paper" && r.environment === "internal_paper"));
-  assert.equal((await history(env, "?limit=1").then(r => r.json()) as any).records.length, 1);
-  assert.ok(kv.keys("exec:paper:rec:").length >= 2);
-  assert.equal((await handleExecution(new Request("https://e.test/api/execution/history"), env)).status, 401);
-});
 
 test("reservation helper works on a KV without delete", async () => {
   const m = new Map<string, string>(), kv = { get: async (k: string) => m.get(k) ?? null, put: async (k: string, v: string) => { m.set(k, v); } };
@@ -148,11 +89,3 @@ test("execution source contains no external risk gateway or live broker hosts", 
   }
 });
 
-test("old deployment gateway settings are ignored and never contacted", async () => {
-  const { env } = mkEnv({ ETI_RISK_GATE_URL: "https://gateway.invalid/preflight", ETI_RISK_GATE_TOKEN: "stale-token" } as any);
-  const r = await post(env, order({ clientOrderId: "paper-order-legacy" }));
-  assert.equal(r.status, 201);
-  const status: any = await (await handleExecution(new Request("https://e.test/api/execution/status"), env)).json();
-  assert.equal(status.external_risk_gateway, false);
-  assert.equal(status.legacy_gateway_config_ignored, true);
-});

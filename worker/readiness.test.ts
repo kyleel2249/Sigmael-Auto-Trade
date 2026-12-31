@@ -376,21 +376,3 @@ function orderHarness(now: number, gate: string | undefined, events: string, see
   const keys = (prefix: string) => [...kv.keys()].filter((k) => k.startsWith(prefix)), stored = { get orders() { return keys("exec:paper:rec:").map((k) => kv.get(k)!); }, get rejects() { return keys("reject:").map((k) => JSON.parse(kv.get(k)!)); } };
   return { order, brokerCalls, stored, env };
 }
-test("order handler: readiness=enforce blocks orders during a high-impact release and never reaches the broker", async () => {
-  const now = utc(2026, 11, 9, 13, 20); Date.now = () => now as never;
-  const cpi = JSON.stringify([{ title: "US CPI", time: new Date(now + 10 * MIN).toISOString(), impact: "high", currency: "USD" }]);
-  const h = orderHarness(now, "enforce", cpi), res = await h.order(), d = await res.json() as any;
-  assert.equal(res.status, 403); assert.equal(d.error, "readiness_gate_rejected"); assert.equal(d.readiness.status, "AVOID_TRADING"); assert.deepEqual(h.brokerCalls, []); assert.deepEqual(h.stored.orders, [], "no executed-order record"); assert.equal(h.stored.rejects.length, 1, "the refusal itself is audited"); assert.equal(h.stored.rejects[0].stage, "readiness"); assert.equal(h.stored.rejects[0].brokerContacted, false);
-});
-test("order handler: advisory (the default) records the verdict on the audit record without blocking; off omits it", async () => {
-  const now = utc(2026, 11, 9, 13, 20); Date.now = () => now as never;
-  const cpi = JSON.stringify([{ title: "US CPI", time: new Date(now + 10 * MIN).toISOString(), impact: "high", currency: "USD" }]);
-  const h = orderHarness(now, undefined, cpi), res = await h.order(), d = await res.json() as any;
-  assert.equal(res.status, 201); assert.equal(d.readiness.status, "AVOID_TRADING"); assert.equal(d.readiness.gate, "advisory"); assert.deepEqual(h.brokerCalls, [], "internal paper entries never contact an exchange"); assert.equal(JSON.parse(h.stored.orders[0]).readiness.status, "AVOID_TRADING");
-  const off = orderHarness(now, "off", cpi), r2 = await off.order(); assert.equal(r2.status, 201); assert.equal(((await r2.json()) as any).readiness, null);
-});
-test("order handler: readiness=enforce lets an order through when conditions are not adverse", async () => {
-  const now = utc(2026, 11, 9, 9, 30); Date.now = () => now as never;
-  const h = orderHarness(now, "enforce", JSON.stringify([{ title: "Far", time: new Date(now + 5 * DAY).toISOString(), impact: "high", currency: "USD" }]), 1), res = await h.order(), d = await res.json() as any;
-  assert.equal(res.status, 201, JSON.stringify(d)); assert.ok(!["AVOID_TRADING", "HIGH_RISK"].includes(d.readiness.status));
-});

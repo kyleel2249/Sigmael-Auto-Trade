@@ -193,7 +193,6 @@ for _module_path, _label in (
     ("app.api.adaptive_edge", "adaptive_edge"),
     ("app.api.alpha", "alpha"),
     ("app.api.auth_session", "auth_session"),
-    ("app.api.futures_paper", "futures_paper"),
     ("app.api.futures_calc", "futures_calc"),
     ("app.api.command_centre", "command_centre"),
     ("app.api.intel", "intel"),

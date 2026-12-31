@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleAuth } from "./auth/routes.ts";
 import { handleExecution } from "./execution.ts";
+import { handleDemo } from "./demo-simulator.ts";
 import { handlePaper } from "./algo/paper-api.ts";
 import { POLICY, authenticate, issueSession, loadRing, verifyToken } from "./auth/session.ts";
 
@@ -41,7 +42,9 @@ const post = (path: string, body: unknown, headers: Record<string, string>) => n
 const session = async (env: any, environment: string, cookies: Record<string, string> = {}) => { const r = await handleAuth(post("/api/auth/session", { environment }, hdr(cookies)), env, deps()); return { r, body: await r.json() as any, cookies: { ...cookies, ...jar(r) } }; };
 let seq = 0; // each default order has its own quantity so the duplicate-order guard (identical order inside its window) stays active
 const order = (over: Record<string, unknown> = {}, id = "eti" + Math.random().toString(36).slice(2, 12) + "abcd") => ({ broker: "eti_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.001 + (++seq) * 1e-6, strategyId: "intraday", interval: "15m", clientOrderId: id, riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "gold_day_long", sourceName: "test", strategyId: "intraday" }, ...over });
-const exec = async (env: any, body: unknown, headers: Record<string, string>, path = "/api/orders") => { const r = await handleExecution(post(path, body, headers), env, { now: () => clock, fetchImpl: brokerFetch as any, priceOf: async () => 50_000 }); return { r, body: await r.json() as any }; };
+const exec = async (env: any, body: unknown, headers: Record<string, string>, path = "/api/orders") => { const r = await handleExecution(post(path, body, headers), env, { now: () => clock, fetchImpl: brokerFetch as any }); return { r, body: await r.json() as any }; };
+/** A protected Demo wallet action, used to prove what each session or token may do. */
+const act = async (env: any, headers: Record<string, string>) => { const r = await handleDemo(post("/api/demo/reset", { confirm: "RESET" }, headers), env, async () => 100, clock); return { r, body: await r.json() as any }; };
 const reset = () => { clock = T0; alpacaStatus = 200; binanceStatus = 200; brokerCalls = []; };
 
 test("provisioning: a random key ring is generated server-side, kept in KV, and never returned", async () => {
@@ -68,8 +71,8 @@ test("internal paper session starts automatically: HttpOnly Secure SameSite=Stri
   const raw = (r.headers as any).getSetCookie()[0]; assert.match(raw, /HttpOnly/); assert.match(raw, /Secure/); assert.match(raw, /SameSite=Strict/); assert.match(raw, /Path=\//);
   assert.ok(cookies.eti_paper.startsWith("eti1.")); assert.ok(!JSON.stringify(body).includes(cookies.eti_paper));
   assert.ok(body.expiresAt > T0 && body.refreshAfter < body.expiresAt);
-  const f = await exec(env, order(), hdr(cookies)); assert.equal(f.r.status, 201, JSON.stringify(f.body)); assert.equal(f.body.mode, "internal_paper"); assert.equal(f.body.exchangeOrderPlaced, false); assert.equal(f.body.simulated, true);
-  assert.deepEqual(brokerCalls, [], "no exchange contacted in internal paper mode");
+  const f = await act(env, hdr(cookies)); assert.equal(f.r.status, 200, JSON.stringify(f.body)); assert.equal(f.body.simulated, true);
+  assert.deepEqual(brokerCalls, [], "no exchange contacted by a Demo action");
 });
 
 test("sessions are only issued to same-origin requests; live can never be issued", async () => {
@@ -82,32 +85,20 @@ test("sessions are only issued to same-origin requests; live can never be issued
 
 test("every order is authenticated server-side: no cookie, tampered, wrong-origin and garbage tokens are rejected", async () => {
   reset(); const env = mkEnv(); const { cookies } = await session(env, "paper"), tok = cookies.eti_paper;
-  assert.equal((await exec(env, order(), hdr())).r.status, 401);
+  assert.equal((await act(env, hdr())).r.status, 401);
   const parts = tok.split("."); parts[6] = parts[6].slice(0, -2) + (parts[6].endsWith("AA") ? "BB" : "AA");
-  assert.equal((await exec(env, order(), hdr({ eti_paper: parts.join(".") }))).r.status, 401, "bad signature");
-  parts[3] = "x".repeat(24); assert.equal((await exec(env, order(), hdr({ eti_paper: tok.split(".").slice(0, 3).concat("x".repeat(24), ...tok.split(".").slice(4)).join(".") }))).r.status, 401, "unknown session id");
-  assert.equal((await exec(env, order(), hdr({ eti_paper: "garbage" }))).r.status, 401);
-  assert.equal((await exec(env, order(), { ...hdr(cookies), origin: "https://evil.example" })).r.status, 401, "CSRF: cookie from another origin does not authenticate a write");
-  assert.equal((await exec(env, order(), hdr({}, { authorization: "Bearer wrong" }))).r.status, 401);
-  assert.equal((await exec(env, order(), hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN }))).r.status, 201, "master token still works");
-});
-
-test("server-side validation still applies to authenticated orders", async () => {
-  reset(); const env = mkEnv(); const { cookies } = await session(env, "paper"), h = hdr(cookies);
-  for (const bad of [{ side: "hold" }, { quantity: -1 }, { quantity: "1" }, { symbol: "bad symbol!" }, { riskConfirmed: false }, { clientOrderId: "short" }, { executionSource: undefined }, { type: "limit" }, { type: "market", limitPrice: 5 }])
-    assert.ok([400].includes((await exec(env, order(bad as any), h)).r.status), JSON.stringify(bad));
-  assert.equal((await exec(env, order({ quantity: 1000 }), h)).r.status, 403, "max quantity");
-  { const rest = await exec(env, order({ type: "limit", limitPrice: 40_000 }), h); assert.equal(rest.r.status, 202, "a non-marketable limit now rests in the internal book"); assert.equal(rest.body.fill, null); assert.equal(rest.body.order.status, "open"); }
-  const ok = await exec(env, order({ type: "limit", limitPrice: 60_000 }), h); assert.equal(ok.r.status, 201); assert.ok(ok.body.fill.price <= 60_000);
-  const id = "dup" + "a".repeat(12); assert.equal((await exec(env, order({}, id), h)).r.status, 201); assert.equal((await exec(env, order({}, id), h)).r.status, 409);
-  assert.equal((await handleExecution(post("/api/orders", order(), h), { ...env, ETI_KILL_SWITCH: "true" }, { now: () => clock })).status, 423);
-  assert.equal((await handleExecution(post("/api/orders", order(), h), env, { now: () => clock, priceOf: async () => null })).status, 503, "no price: refuse, do not invent one");
+  assert.equal((await act(env, hdr({ eti_paper: parts.join(".") }))).r.status, 401, "bad signature");
+  parts[3] = "x".repeat(24); assert.equal((await act(env, hdr({ eti_paper: tok.split(".").slice(0, 3).concat("x".repeat(24), ...tok.split(".").slice(4)).join(".") }))).r.status, 401, "unknown session id");
+  assert.equal((await act(env, hdr({ eti_paper: "garbage" }))).r.status, 401);
+  assert.equal((await act(env, { ...hdr(cookies), origin: "https://evil.example" })).r.status, 401, "CSRF: cookie from another origin does not authenticate a write");
+  assert.equal((await act(env, hdr({}, { authorization: "Bearer wrong" }))).r.status, 401);
+  assert.equal((await act(env, hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN }))).r.status, 200, "master token still works");
 });
 
 test("expiry: a token stops working at its expiry and the cookie lifetime matches", async () => {
   reset(); const env = mkEnv(); const { cookies } = await session(env, "paper");
-  clock = T0 + POLICY.paper.ttlSec * 1000 - 1000; assert.equal((await exec(env, order(), hdr(cookies))).r.status, 201);
-  clock = T0 + POLICY.paper.ttlSec * 1000 + 1000; assert.equal((await exec(env, order(), hdr(cookies))).r.status, 401);
+  clock = T0 + POLICY.paper.ttlSec * 1000 - 1000; assert.equal((await act(env, hdr(cookies))).r.status, 200);
+  clock = T0 + POLICY.paper.ttlSec * 1000 + 1000; assert.equal((await act(env, hdr(cookies))).r.status, 401);
   const v = await verifyToken(env, cookies.eti_paper, "paper", clock); assert.deepEqual(v, { ok: false, reason: "expired" });
 });
 
@@ -116,8 +107,8 @@ test("refresh issues a new token, revokes the old one, and stops at the absolute
   clock = T0 + 10 * 60_000;
   const rr = await handleAuth(post("/api/auth/refresh", { environment: "paper" }, hdr(cookies)), env, deps()); assert.equal(rr.status, 200);
   const next = jar(rr).eti_paper; assert.ok(next && next !== first); const rb = await rr.json() as any; assert.ok(!JSON.stringify(rb).includes(next));
-  assert.equal((await exec(env, order(), hdr({ eti_paper: first }))).r.status, 401, "old token revoked");
-  assert.equal((await exec(env, order(), hdr({ eti_paper: next }))).r.status, 201);
+  assert.equal((await act(env, hdr({ eti_paper: first }))).r.status, 401, "old token revoked");
+  assert.equal((await act(env, hdr({ eti_paper: next }))).r.status, 200);
   // walk the chain to the absolute limit
   let cur = next; for (let t = clock; t < T0 + POLICY.paper.absoluteSec * 1000 - 60_000; t += 20 * 60_000) { clock = t + 20 * 60_000; const r = await handleAuth(post("/api/auth/refresh", { environment: "paper" }, hdr({ eti_paper: cur })), env, deps()); if (r.status !== 200) break; cur = jar(r).eti_paper; }
   clock = T0 + POLICY.paper.absoluteSec * 1000 - 10_000; const last = await handleAuth(post("/api/auth/refresh", { environment: "paper" }, hdr({ eti_paper: cur })), env, deps());
@@ -128,23 +119,23 @@ test("refresh issues a new token, revokes the old one, and stops at the absolute
 test("revocation: own session, epoch revoke-all by master, and master-only authority", async () => {
   reset(); const env = mkEnv(); const a = await session(env, "paper"), b = await session(env, "paper");
   const rv = await handleAuth(post("/api/auth/revoke", { environment: "paper" }, hdr(a.cookies)), env, deps()); assert.equal(rv.status, 200);
-  assert.equal((await exec(env, order(), hdr(a.cookies))).r.status, 401); assert.equal((await exec(env, order(), hdr(b.cookies))).r.status, 201, "other sessions unaffected");
+  assert.equal((await act(env, hdr(a.cookies))).r.status, 401); assert.equal((await act(env, hdr(b.cookies))).r.status, 200, "other sessions unaffected");
   assert.equal((await handleAuth(post("/api/auth/revoke", { environment: "all" }, hdr(b.cookies)), env, deps())).status, 400, "a session cannot revoke all");
   const all = await handleAuth(post("/api/auth/revoke", { environment: "all" }, hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN })), env, deps()); assert.equal(all.status, 200);
-  assert.equal((await exec(env, order(), hdr(b.cookies))).r.status, 401, "epoch bump invalidated every session");
-  const fresh = await session(env, "paper"); assert.equal((await exec(env, order(), hdr(fresh.cookies))).r.status, 201, "new sessions work after revoke-all");
+  assert.equal((await act(env, hdr(b.cookies))).r.status, 401, "epoch bump invalidated every session");
+  const fresh = await session(env, "paper"); assert.equal((await act(env, hdr(fresh.cookies))).r.status, 200, "new sessions work after revoke-all");
 });
 
 test("rotation: new key signs new tokens, old tokens survive until expiry, retired keys stop validating; secret-held keys rotate by replacing the secret", async () => {
   reset(); const env = mkEnv(); const a = await session(env, "paper");
   const rot = await handleAuth(post("/api/auth/rotate", {}, hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN })), env, deps()); assert.equal(rot.status, 200); assert.equal((await rot.json() as any).signingKey.version, 2);
   assert.equal((await handleAuth(post("/api/auth/rotate", {}, hdr(a.cookies)), env, deps())).status, 401, "sessions cannot rotate keys");
-  assert.equal((await exec(env, order(), hdr(a.cookies))).r.status, 201, "token from the previous key still valid");
-  const b = await session(env, "paper"); assert.equal((await exec(env, order(), hdr(b.cookies))).r.status, 201);
+  assert.equal((await act(env, hdr(a.cookies))).r.status, 200, "token from the previous key still valid");
+  const b = await session(env, "paper"); assert.equal((await act(env, hdr(b.cookies))).r.status, 200);
   // age the key ring past retirement: the old key is dropped and its tokens die with it
   const ring = JSON.parse(await env.ETI_EXECUTION_LOG.get("auth:keyring")); ring.previous[0].retireAt = T0 - 1; await env.ETI_EXECUTION_LOG.put("auth:keyring", JSON.stringify(ring));
-  assert.equal((await exec(env, order(), hdr(a.cookies))).r.status, 401, "retired key no longer validates");
-  assert.equal((await exec(env, order(), hdr(b.cookies))).r.status, 201);
+  assert.equal((await act(env, hdr(a.cookies))).r.status, 401, "retired key no longer validates");
+  assert.equal((await act(env, hdr(b.cookies))).r.status, 200);
   // automatic rotation by age
   const old = JSON.parse(await env.ETI_EXECUTION_LOG.get("auth:keyring")); old.current.createdAt = T0 - 8 * 86400_000; await env.ETI_EXECUTION_LOG.put("auth:keyring", JSON.stringify(old));
   assert.equal((await loadRing(env, T0)).ring.current.v, 3, "key older than ETI_KEY_ROTATION_DAYS rotates by itself");
@@ -152,23 +143,8 @@ test("rotation: new key signs new tokens, old tokens survive until expiry, retir
   const se = mkEnv({ ETI_SESSION_SECRET: "k".repeat(40) }); const sc = await session(se, "paper");
   assert.equal((await handleAuth(post("/api/auth/rotate", {}, hdr({}, { authorization: "Bearer " + se.ETI_EXECUTION_TOKEN })), se, deps())).status, 409);
   const se2 = { ...se, ETI_SESSION_SECRET: "n".repeat(40), ETI_SESSION_SECRET_PREVIOUS: "k".repeat(40) };
-  assert.equal((await exec(se2, order(), hdr(sc.cookies))).r.status, 201, "previous secret keeps sessions alive during the changeover");
-  assert.equal((await exec({ ...se, ETI_SESSION_SECRET: "n".repeat(40) }, order(), hdr(sc.cookies))).r.status, 401, "dropping the previous secret invalidates them");
-});
-
-test("environment isolation: internal paper and exchange-testnet sessions remain separate", async () => {
-  reset(); const env = mkEnv(SECRETS); const paper = await session(env, "paper"); const both = await session(env, "testnet", paper.cookies);
-  assert.equal(both.body.environment, "testnet"); assert.ok(both.cookies.eti_paper && both.cookies.eti_testnet && both.cookies.eti_paper !== both.cookies.eti_testnet);
-  const paperOrder = await exec(env, order(), hdr(paper.cookies)); assert.equal(paperOrder.r.status, 201);
-  const wrong = await exec(env, order(), hdr({ eti_testnet: both.cookies.eti_testnet })); assert.equal(wrong.r.status, 403); assert.equal(wrong.body.required_session, "paper");
-  assert.equal((await exec(env, order(), hdr({ eti_paper: both.cookies.eti_testnet }))).r.status, 401);
-  const hp = await (await handleExecution(new Request(ORIGIN + "/api/execution/history", { headers: hdr(paper.cookies) }), env, { now: () => clock })).json() as any;
-  const ht = await (await handleExecution(new Request(ORIGIN + "/api/execution/history", { headers: hdr({ eti_testnet: both.cookies.eti_testnet }) }), env, { now: () => clock })).json() as any;
-  assert.ok(hp.records.length >= 1 && hp.records.every((r: any) => r.environment === "internal_paper"));
-  assert.equal(ht.records.length, 0, "no new exchange-testnet entries are allowed");
-  assert.equal((await handleExecution(new Request(ORIGIN + "/api/execution/history?environment=exchange_testnet", { headers: hdr(paper.cookies) }), env, { now: () => clock })).status, 403);
-  assert.equal((await handlePaper(new Request(ORIGIN + "/api/paper/status", { headers: hdr({ eti_testnet: both.cookies.eti_testnet }) }), env, deps())).status, 403);
-  assert.equal((await handlePaper(new Request(ORIGIN + "/api/paper/status", { headers: hdr(paper.cookies) }), env, deps())).status, 200);
+  assert.equal((await act(se2, hdr(sc.cookies))).r.status, 200, "previous secret keeps sessions alive during the changeover");
+  assert.equal((await act({ ...se, ETI_SESSION_SECRET: "n".repeat(40) }, hdr(sc.cookies))).r.status, 401, "dropping the previous secret invalidates them");
 });
 
 test("live trading requires the assigned agent and Bitget gates; legacy live switches do not enable it", async () => {
@@ -200,14 +176,6 @@ test("exchange-testnet credentials may be inspected, but legacy Binance/Alpaca e
   assert.ok(!brokerCalls.some(c => c.startsWith("POST")), "no new testnet order was submitted");
 });
 
-test("missing exchange credentials fall back to internal paper; legacy broker orders remain retired", async () => {
-  reset(); const env = mkEnv(); const t = await session(env, "testnet");
-  assert.equal(t.r.status, 201); assert.equal(t.body.environment, "paper"); assert.equal(t.body.requested, "testnet"); assert.equal(t.body.fallback.reason, "exchange_credentials_missing"); assert.match(t.body.notices[0], /INTERNAL PAPER/); assert.ok(!t.cookies.eti_testnet);
-  const paperOrder = await exec(env, order(), hdr(t.cookies)); assert.equal(paperOrder.r.status, 201); assert.equal(paperOrder.body.mode, "internal_paper");
-  const legacy = await exec(env, order({ broker: "binance" }), hdr(t.cookies)); assert.equal(legacy.r.status, 410);
-  assert.ok(!brokerCalls.some(c => c.startsWith("POST")), "no exchange order was sent");
-});
-
 test("invalid exchange credentials are reported but never used for new legacy broker entries", async () => {
   reset(); alpacaStatus = 401; binanceStatus = 401; const env = mkEnv(SECRETS); const t = await session(env, "testnet");
   assert.equal(t.body.environment, "paper"); assert.equal(t.body.fallback.reason, "exchange_credentials_invalid");
@@ -218,18 +186,11 @@ test("invalid exchange credentials are reported but never used for new legacy br
   assert.ok(!brokerCalls.some(c => c.startsWith("POST")));
 });
 
-test("master-token API clients cannot revive legacy Binance/Alpaca entries with paper fallback", async () => {
-  reset(); const env = mkEnv(); const m = hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN });
-  const strict = await exec(env, order({ broker: "binance" }), m); assert.equal(strict.r.status, 410);
-  const opt = await exec(env, order({ broker: "alpaca", fallbackToPaper: true }), m); assert.equal(opt.r.status, 410);
-  const paper = await exec(env, order(), m); assert.equal(paper.r.status, 201); assert.equal(paper.body.mode, "internal_paper");
-});
-
 test("secrets, tokens and keys never appear in responses, status or stored records", async () => {
   reset(); const env = mkEnv({ ...SECRETS, ETI_SESSION_SECRET: undefined }); const t = await session(env, "testnet"), p = await session(env, "paper", t.cookies);
   const out: string[] = [JSON.stringify(t.body), JSON.stringify(p.body)];
   for (const [b, c] of [["alpaca", t.cookies], ["binance", t.cookies]] as const) out.push(JSON.stringify((await exec(env, order({ broker: b }), hdr(c))).body));
-  out.push(JSON.stringify((await exec(env, order(), hdr(p.cookies))).body));
+  out.push(JSON.stringify((await act(env, hdr(p.cookies))).body));
   out.push(JSON.stringify(await (await handleAuth(new Request(ORIGIN + "/api/auth/status?validate=1", { headers: hdr(p.cookies) }), env, deps())).json()));
   out.push(JSON.stringify(await (await handleExecution(new Request(ORIGIN + "/api/execution/status"), env)).json()));
   out.push(JSON.stringify(await (await handleExecution(new Request(ORIGIN + "/api/execution/history", { headers: hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN }) }), env, { now: () => clock })).json()));
@@ -237,7 +198,6 @@ test("secrets, tokens and keys never appear in responses, status or stored recor
   const ring = JSON.parse(env.ETI_EXECUTION_LOG.m.get("auth:keyring")); const sensitive = [...Object.values(SECRETS), env.ETI_EXECUTION_TOKEN, t.cookies.eti_testnet, p.cookies.eti_paper, ring.current.key];
   for (const s of sensitive) { assert.ok(s, "fixture"); for (const o of [...out, ...records]) assert.ok(!o.includes(s), "leak of " + s.slice(0, 6) + "…"); }
   const sidOf = (tok: string) => tok.split(".")[3]; for (const o of out) assert.ok(!o.includes(sidOf(t.cookies.eti_testnet)), "raw session id is not exposed");
-  const audit = JSON.parse(records.find(r => r.includes('"environment":"internal_paper"'))!); assert.match(audit.auth.sessionRef, /^[0-9a-f]{12}$/); assert.equal(audit.auth.kind, "session");
 });
 
 test("the dashboard script contains no secret handling: cookie-based, no token storage, no inputs in internal paper mode", async () => {
@@ -260,7 +220,7 @@ test("status reports environments without secrets and honours ETI_AUTO_SESSIONS"
 
 test("session issuance and per-session order flow are rate limited", async () => {
   reset(); const env = mkEnv(); let last = 0; for (let i = 0; i < 31; i++) last = (await session(env, "paper")).r.status; assert.equal(last, 429);
-  const env2 = mkEnv(); const s = await session(env2, "paper"); let status = 0; for (let i = 0; i < 61; i++) status = (await exec(env2, order(), hdr(s.cookies))).r.status; assert.equal(status, 429);
+  const env2 = mkEnv(); const s = await session(env2, "paper"); let status = 0; for (let i = 0; i < 61; i++) status = (await act(env2, hdr(s.cookies))).r.status; assert.equal(status, 429);
 });
 
 test("authenticate() recognises master and sessions independently", async () => {

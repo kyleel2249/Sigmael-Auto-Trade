@@ -6,7 +6,7 @@
  * Automatic and agent exits are only filled when they net a profit after fees and slippage; a manual close fills at any result.
  * A Worker agent's limit order the market has not reached rests until it fills or expires.
  */
-import { authenticate, sameOrigin } from "./auth/session.ts";
+import { authenticate, rateLimit, sameOrigin } from "./auth/session.ts";
 import { loadMinuteBars } from "./algo/market-inputs.ts";
 import { TRADING_SYMBOLS } from "./agents/portfolio-config.ts";
 import { advanceTrail, tpslConfig, type Trail } from "./trade-desk/tpsl.ts";
@@ -285,6 +285,10 @@ export async function handleDemo(request: Request, env: any, priceOf: PriceOf = 
   const auth = await authenticate(request, env, now);
   if (!auth.master && !auth.scopes.has("paper") && !auth.scopes.has("testnet")) return reply({ error: "unauthorized" }, 401);
   if (auth.viaCookie && !sameOrigin(request)) return reply({ error: "csrf_origin_mismatch" }, 403);
+  if (!auth.master) {
+    const limit = await rateLimit(env, "demo:" + (auth.refs.paper || auth.refs.testnet || "anon"), 60, 600, now);
+    if (!limit.ok) return reply({ error: "rate_limited" }, 429);
+  }
   let body: any;
   try { body = await request.json(); } catch { return reply({ error: "invalid_json" }, 400); }
   if (path === "/api/demo/reset") {
