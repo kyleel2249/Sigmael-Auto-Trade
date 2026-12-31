@@ -1,28 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { demoState, handleDemo, placeDemoSimulatedOrder } from "./demo-simulator.ts";
 import { riskManager } from "./agents/controls.ts";
 import { overrides, parseControl } from "./trade-desk/control.ts";
 import { newForward, startOf, START_EQUITY } from "./testing/engine.ts";
 
-const E = new Function(readFileSync(new URL("../demo/src/engine.js", import.meta.url), "utf8") + "return DemoEngine;")();
 const kv = () => { const m = new Map<string, string>(); return { get: async (k: string) => m.get(k) ?? null, put: async (k: string, v: string) => { m.set(k, v); }, delete: async (k: string) => { m.delete(k); } }; };
-
-test("demo page account takes any starting balance and order amount", () => {
-  for (const start of [0.5, 37, 10_000, 2_500_000_000]) {
-    const S = E.fresh(start);
-    assert.equal(E.account(S, {}).equity, start);
-    assert.equal(E.account(S, {}).ret, 0);
-  }
-  assert.equal(E.fresh("-3").start, 10_000);
-  // Accounts saved before this setting keep their old baseline.
-  assert.equal(E.revive({ cash: 9000, pos: [], ord: [], hist: [] }).start, 10_000);
-  const c = E.FALLBACK_SPECS.XAUUSDT, q = E.sizeForAmount(c, 1000, 5, 4000);
-  const cost = q * 4000 / 5 + q * 4000 * 0.0006;
-  assert.ok(q > 0 && cost <= 1000 && cost > 950);
-  assert.equal(E.sizeForAmount(c, 0.001, 1, 4000), 0);
-});
 
 test("server Demo restarts with any balance and refuses an invalid one", async () => {
   const env: any = { ETI_EXECUTION_LOG: kv(), ETI_EXECUTION_TOKEN: "t".repeat(32) };

@@ -5,7 +5,6 @@ import { spotCandles } from "./analysis/spot.ts";
 import { verifyBitgetConnectivity, bitgetCreds } from "./bitget/api.ts";
 import { installBitgetEgress } from "./bitget/private-egress.ts";
 import { withDefaultVars } from "./config/defaults.ts";
-import { DEMO_HTML, DEMO_CSP } from "./demo-page.ts";
 
 export interface Connection { ok: boolean; checkedAt: number; checks: { name: string; ok: boolean; error: string | null }[]; problem: string | null }
 
@@ -37,7 +36,7 @@ export default {
     installBitgetEgress(env);
     const path = new URL(request.url).pathname;
     if ((path === "/demo" || path === "/demo/") && request.method === "GET")
-      return new Response(DEMO_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": DEMO_CSP, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+      return new Response(null, { status: 302, headers: { location: "/wallet", "cache-control": "no-store" } });
     if (path === "/api/bitget/connection") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
       return json(await bitgetConnection(withDefaultVars(env)));

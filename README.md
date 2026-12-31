@@ -59,7 +59,7 @@ The live agent council, liquidity/FVG vote and position sizing are not replayed,
 
 The production Demo environment is the Worker-backed `bitget_demo` execution adapter. It runs the same six-agent autopilot, strategy, market-analysis, signal-fusion and risk-decision pipeline as Live, while routing approved intents only to the internal simulator. Demo uses no exchange credentials and never contacts exchange order APIs. Its virtual orders, fills, positions, fees, P/L, history and reports are isolated from Live. Live and Demo are dispatched together by the saved auto-trade control; the selected environment is an assessment/display preference, not an engine switch.
 
-The standalone `/demo` page and [`demo/sigmael-demo.html`](demo/sigmael-demo.html) are legacy local practice sandboxes with their own simplified rules and local account storage. They are not the production Demo engine and do not feed production agent decisions. The production simulator is implemented in `worker/demo-simulator.ts` and exposed through the Worker Demo API.
+There is one Demo wallet, implemented in `worker/demo-simulator.ts` and exposed through the Worker Demo API. It is shown on `/wallet`, the dashboard, the trade desk and the Android app; `/demo` redirects to `/wallet`.
 
 ## Android application
 

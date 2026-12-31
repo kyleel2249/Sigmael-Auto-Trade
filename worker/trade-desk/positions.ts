@@ -2,6 +2,7 @@
  * Open positions from every book: what the exchange reports (live), and every simulated or testnet book (demo).
  * Each position carries one TPSL status, read from where the TPSL actually lives. Nothing here creates, edits or cancels a TPSL.
  */
+import { MONITOR_HEARTBEAT } from "../agents/schedule.ts";
 import { describeTrail, tpslActivation, tpslConfig } from "./tpsl.ts";
 import { compliantTrailing } from "./tpsl-live.ts";
 import { KVPaperStore, PaperEngine, DEFAULT_PAPER_CONFIG } from "../algo/paper.ts";
@@ -229,13 +230,18 @@ export async function simPositions(env: any): Promise<OpenPosition[]> {
   });
 }
 
-/** Demo view: every simulated or testnet book other than the primary ETI paper ledger. */
-export async function otherDemoPositions(env: any, monitorAlive: boolean) {
+/** Exchange testnet positions, shown beside the Demo wallet. They are held by the exchange, not by this app. */
+export async function testnetPositions(env: any, now = Date.now()) {
   const warnings: string[] = [];
-  const safe = async (label: string, p: Promise<OpenPosition[]>) => p.catch(() => { warnings.push(label + " positions could not be read"); return [] as OpenPosition[]; });
-  const testnet = async () => { const s = openStore(env, "exchange_testnet"); return s ? ledgerPositions(env, (await s.ledger()).ledger, "exchange_testnet", monitorAlive) : []; };
-  const lists = await Promise.all([safe("Testnet", testnet()), safe("Signal engine", algoPositions(env)), safe("Demo futures", simPositions(env))]);
-  return { positions: lists.flat(), warnings };
+  try {
+    const s = openStore(env, "exchange_testnet");
+    if (!s) return { positions: [] as OpenPosition[], warnings };
+    const beat = JSON.parse((await env.ETI_EXECUTION_LOG?.get(MONITOR_HEARTBEAT)) || "null");
+    return { positions: await ledgerPositions(env, (await s.ledger()).ledger, "exchange_testnet", !!beat && now - Date.parse(beat.at) < 180_000), warnings };
+  } catch {
+    warnings.push("Testnet positions could not be read");
+    return { positions: [] as OpenPosition[], warnings };
+  }
 }
 
 /** Full or partial manual close of a signal-engine paper position at the current price. Stop and targets stay as they are. */

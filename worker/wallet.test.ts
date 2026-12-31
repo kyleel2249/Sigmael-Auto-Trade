@@ -8,7 +8,8 @@ test("wallet page script parses and has no template-literal hazards", () => {
   const script = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>"));
   assert.doesNotThrow(() => new Function(script));
   assert.ok(!script.includes("`") && !script.includes("${") && !script.includes("\\"));
-  assert.ok(html.includes("/api/portfolio/state") && html.includes("/api/auth/session"));
+  assert.ok(html.includes("/api/demo/state"));
+  assert.ok(!html.includes("internal_paper") && !html.includes("/api/portfolio/state"), "only the Demo wallet is shown");
 });
 
 test("/wallet is served by the Worker without a backend and other routes pass through", async () => {

@@ -1,3 +1,4 @@
+import { demoState } from "../demo-simulator.ts";
 import { bitgetWriteBlocked, SERVER_EXECUTION_OFF_MESSAGE } from "../server-execution.ts";
 import { lossRefusal, profitClose } from "../profit/close-guard.ts";
 import { agentSchedule, MONITOR_HEARTBEAT } from "../agents/schedule.ts";
@@ -26,7 +27,7 @@ import { orderAction, pendingOrders } from "./pending.ts";
 import { orderHistory, reconciliationRecords } from "./orders.ts";
 import { liveBlockers, readControl } from "./control.ts";
 import { closeOandaTrade, oandaConfigured, oandaOpenTrades } from "../oanda.ts";
-import { bitgetPositions, closeAlgo, ledgerPositions, oandaPositions, otherDemoPositions } from "./positions.ts";
+import { bitgetPositions, closeAlgo, oandaPositions, simPositions, testnetPositions } from "./positions.ts";
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -45,39 +46,25 @@ async function mark(symbol: string): Promise<number> {
 }
 
 export async function demoBook(env: any) {
-  const store = openStore(env, "internal_paper");
-  if (!store) return { error: "Demo portfolio storage is not configured." };
+  if (!env.ETI_EXECUTION_LOG) return { error: "Demo wallet storage is not configured." };
   const now = Date.now();
-  await ensureInit(env, now);
-  const { ledger }: any = await store.ledgerFast(now);
-  const held = (Object.values(ledger.positions ?? {}) as any[]).filter((p) => n(p.qty) !== 0);
-  const heartbeat = await parse(env.ETI_EXECUTION_LOG, MONITOR_HEARTBEAT), monitorAlive = !!heartbeat && now - Date.parse(heartbeat.at) < 180_000;
-  const marks: Record<string, number | null> = {};
-  await Promise.all(held.map(async (p) => { marks[p.symbol] = (await mark(p.symbol)) || null; }));
-  const positions = await ledgerPositions(env, ledger, "internal_paper", monitorAlive, marks);
-  const all = Object.values(ledger.orders ?? {}) as any[];
-  const shape = (o: any) => ({ id: String(o.id ?? o.orderId ?? o.clientOrderId ?? ""), symbol: o.symbol, side: o.side, type: o.type, size: n(o.qty ?? o.quantity), price: n(o.avgFillPrice ?? o.limitPrice ?? o.price) || null, status: o.status, at: o.updatedAt ?? o.createdAt ?? o.at ?? null });
-  const openStatus = ["pending", "open", "partially_filled"];
-  const start = n(ledger.startingBalance), unrealized = positions.reduce((s, p) => s + n(p.pnl), 0);
-  const equity = n(ledger.cash) + positions.reduce((s, p) => s + n(p.mark ?? p.entry) * p.size, 0);
-  const others = await otherDemoPositions(env, monitorAlive);
-  const today = new Date(now).setUTCHours(0, 0, 0, 0), history = await tradeHistory(env, "demo").catch(() => null);
-  // Trade counts, win rate and recent closures cover every demo book; the balances above are the paper account's.
-  const done = (history?.trades ?? []).filter((t) => t.net !== null).map((t) => ({ symbol: t.symbol, direction: t.side, net: t.net, entryPrice: t.entry, exitPrice: t.exit, exitAt: t.closedAt })).reverse();
-  // Anything that depends on a price is withheld while a held symbol has no live one.
-  const stale = positions.some((p) => p.attention.some((a) => /^(No current price|Price is not live)/.test(a)));
-  const priced = (v: number) => (stale ? null : v);
+  const state = await demoState(env, async (s) => (await mark(s)) || null);
+  const testnet = await testnetPositions(env, now);
+  const positions = [...(await simPositions(env)), ...testnet.positions];
+  const a = state.account, today = new Date(now).setUTCHours(0, 0, 0, 0);
+  const orders = state.pending.map((o) => ({ id: o.clientOrderId, symbol: o.symbol, side: o.side, type: "limit", size: o.quantity, price: o.limitPrice, status: "open", at: o.createdAt }));
+  let running = a.startingBalance;
   return {
-    exchange: "ETI Paper (demo)", currency: String(ledger.currency || "USDT"),
-    account: { balance: priced(equity - unrealized), equity: priced(equity), available: n(ledger.cash), usedMargin: positions.reduce((s, p) => s + p.entry * p.size, 0), unrealized: priced(unrealized), realized: priced(equity - start - unrealized), total: priced(equity - start),
-      today: priced(done.filter((t) => n(t.exitAt) >= today).reduce((s, t) => s + n(t.net), 0) + unrealized), openPositions: positions.length + others.positions.length, activeOrders: all.filter((o) => openStatus.includes(o.status)).length,
-      trades: done.length, winRate: done.length ? (done.filter((t) => n(t.net) > 0).length / done.length) * 100 : null },
-    closed: done.slice(-30).reverse().map((t) => ({ symbol: t.symbol, side: t.direction, pnl: n(t.net), entry: n(t.entryPrice), exit: n(t.exitPrice), at: n(t.exitAt) })),
-    positions: [...positions, ...others.positions],
-    error: others.warnings.join(" · ") || undefined,
-    orders: all.filter((o) => openStatus.includes(o.status)).map(shape),
-    executions: all.filter((o) => !openStatus.includes(o.status)).slice(-30).reverse().map(shape),
-    curve: (ledger.curve ?? []).slice(-200).map((p: any) => n(p.equity)),
+    exchange: "Demo wallet", currency: state.currency,
+    account: { balance: a.balance, equity: a.equity, available: a.available, usedMargin: a.usedMargin, unrealized: a.unrealized, realized: a.realized, total: a.equity - a.startingBalance,
+      today: state.closed.filter((t) => t.closedAt >= today).reduce((s, t) => s + t.net, 0) + a.unrealized, openPositions: positions.length, activeOrders: orders.length,
+      trades: a.trades, winRate: a.winRate },
+    closed: state.closed.slice(-30).reverse().map((t) => ({ symbol: t.symbol, side: t.side, pnl: t.net, entry: t.entry, exit: t.exit, at: t.closedAt })),
+    positions,
+    error: testnet.warnings.join(" · ") || undefined,
+    orders,
+    executions: state.closed.slice(-30).reverse().map((t) => ({ id: t.ref, symbol: t.symbol, side: t.side === "buy" ? "sell" : "buy", type: "market", size: t.qty, price: t.exit, status: "filled", at: t.closedAt })),
+    curve: state.closed.map((t) => (running += t.net)).slice(-200),
   };
 }
 
