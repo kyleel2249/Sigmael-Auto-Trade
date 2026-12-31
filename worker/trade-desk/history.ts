@@ -1,7 +1,6 @@
 /** Every completed trade, winning or losing, from every book. A field the book does not record stays null. */
 import { bitgetCreds, bitgetGetSigned } from "../bitget/api.ts";
 import { oandaApi, oandaConfigured } from "../oanda.ts";
-import { openStore } from "../portfolio/store.ts";
 import { readRecords } from "./unknown.ts";
 import { demoState } from "../demo-simulator.ts";
 import { closureRow, ledgerDb, readRows, saveRows } from "../records/ledger.ts";
@@ -16,14 +15,6 @@ const BOT: Record<string, string> = { scalping: "Scalping bot", day_trading: "Da
 const who = (r: any) => ({ agent: BOT[r?.executionSource?.strategyId] ?? r?.executionSource?.sourceName ?? "Not recorded", strategy: r?.executionSource?.strategyId ?? (r?.executionSource?.actorType === "manual_user" ? "Manual" : "Not recorded"), agentId: (r?.executionSource?.actorId ?? null) as string | null });
 const ARCHIVE = "trade-archive:live";
 
-export function paperTrades(ledger: any, records: any[] = [], venue = "ETI Paper"): Trade[] {
-  const byId = new Map(records.map((r) => [r.clientOrderId, r]));
-  return ((ledger?.closed ?? []) as any[]).map((c) => {
-    const first = ledger.orders?.[c.fills?.[0]?.orderId], last = ledger.orders?.[c.fills?.[c.fills.length - 1]?.orderId], info = who(byId.get(first?.clientOrderId));
-    return { ref: c.id, venue, symbol: c.symbol, side: "buy" as const, entry: num(c.entryPrice), exit: num(c.exitPrice), qty: num(c.qty), openedAt: num(c.entryAt), closedAt: c.exitAt, gross: num(c.gross), fees: c.unknownFees ? null : num(c.fees), funding: null, net: num(c.net),
-      agent: info.agent, agentId: info.agentId, strategy: c.strategy ?? info.strategy, reason: String(last?.reason ?? "Manual or not recorded").replace(/_/g, " ") };
-  });
-}
 
 /** The app's opening order for an exchange position, matched by symbol, side and time. */
 function opening(records: any[], symbol: string, side: string, openedAt: number | null) {
@@ -87,7 +78,6 @@ export async function tradeHistory(env: any, mode: "live" | "demo", deps: { fetc
     if (changed && kept) await kv?.put(ARCHIVE, JSON.stringify([...all.values()].sort((a, b) => b.closedAt - a.closedAt).slice(0, 5000))).catch(() => warnings.push("The trade archive could not be saved"));
   } else {
     await Promise.all([
-      guard("Testnet", async () => { const s = openStore(env, "exchange_testnet"); if (s) trades.push(...paperTrades((await s.ledger()).ledger, records, "Testnet")); }),
       ...(env.OANDA_ENVIRONMENT === "practice" ? [guard("OANDA practice", async () => { trades.push(...(await oandaTrades(env, records.filter((r) => r.mode !== "live"), warnings, deps.fetchImpl))); })] : []),
       guard("Demo futures", async () => {
         for (const t of (await demoState(env)).closed) trades.push({ ...t, agentId: t.agent, venue: "Demo futures (simulated)", funding: null });

@@ -50,7 +50,7 @@ details summary{cursor:pointer;color:var(--info);font-size:13px;margin-top:6px}
 `;
 
 export const OMNI_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ETI Omnisignal X</title><meta name="description" content="Dual-engine analytical signal dashboard with simulated paper trading. Not financial advice."><meta name="robots" content="noindex"><style>${OMNI_CSS}</style></head><body><div class="wrap">
-<header><h1>ETI <span>OMNISIGNAL X</span></h1><div><span class="badge safe">Analytical + simulated paper only</span> <span class="badge">Live trading unavailable</span> <span class="badge">No withdrawals</span> <a class="badge" href="/">Main dashboard</a></div></header>
+<header><h1>ETI <span>OMNISIGNAL X</span></h1><div><span class="badge safe">Analytical only</span> <span class="badge">Live trading unavailable</span> <span class="badge">No withdrawals</span> <a class="badge" href="/">Main dashboard</a></div></header>
 <form class="bar" id="controls" autocomplete="off">
 <label>Symbol<input type="text" id="symbol" value="XAUUSDT" maxlength="20" pattern="[A-Za-z0-9]{5,20}" required></label>
 <label>Strategy<select id="strategy"><option value="scalp">Scalp</option><option value="intraday" selected>Intraday</option><option value="swing">Swing</option><option value="position">Position</option></select></label>
@@ -83,9 +83,6 @@ export const OMNI_HTML = `<!doctype html><html lang="en"><head><meta charset="ut
 <section class="card s12" id="universe"><h2>Universe scan (all liquid USDT pairs)</h2><div class="bar"><button type="button" id="uni-go">Load universe leaderboard</button></div><div id="uni-body" class="muted">Shows the stored, rolling scan of the whole liquid universe with coverage and data age. Rows older than the staleness limit are not ranked.</div></section>
 <section class="card s12"><h2>Elite Trader research</h2><div id="elite" class="muted">–</div></section>
 <section class="card s12" id="scanner"><h2>Opportunity scanner and leaderboard</h2><form class="bar" id="scan-form" autocomplete="off"><label>Symbols (up to 4, comma separated)<input type="text" id="scan-symbols" value="XAUUSDT,GBPUSDUSDT,EURUSDUSDT" maxlength="80" style="width:280px"></label><button type="submit" id="scan-go">Scan</button></form><div id="scan-body" class="muted">Ranks by evidence quality (validator score, reward/risk, liquidity), not by predicted profit. HOLD and REJECTED are valid outcomes and are not ranked.</div></section>
-<section class="card s12" id="paper"><h2>Paper trading (simulated)</h2>
-<form class="bar" id="paper-auth" autocomplete="off"><label>Paper API token (kept in memory only, never stored)<input type="password" id="token" autocomplete="off" spellcheck="false"></label><button type="submit">Connect</button><button type="button" id="p-eval">Evaluate (analyse only)</button><button type="button" id="p-open" class="primary">Evaluate &amp; open paper position</button><button type="button" id="p-tick">Tick position</button><button type="button" id="p-kill" class="danger">Engage kill switch</button></form>
-<div id="paper-body" class="muted">Enter the paper API token to load simulated positions, performance and the audit trail.</div></section>
 <section class="card s12"><h2>Not available yet (nothing here is simulated)</h2><div class="small muted">Strategy optimisation and model rollback, real-time alerts, exchange testnet execution, Elite Trader database inputs to fusion. Confidence is an evidence score, not a probability of profit.</div></section>
 </div><p class="small muted">Analytical research tool, not financial advice. Simulated results do not guarantee future results.</p></div><script src="/bitget-client.js"></script><script src="/omnisignal.js"></script></body></html>`;
 
@@ -246,31 +243,7 @@ function analyse(){
 
 function schedule(){if(state.timer){clearInterval(state.timer);state.timer=null}var s=Number($("auto").value);if(s>0)state.timer=setInterval(function(){if(!document.hidden){analyse();if(state.token)loadPaper()}},s*1000)}
 
-// ---------- paper ----------
 function paperTable(head,rows){var t=el("table");t.appendChild(el("thead",null,el("tr",null,head.map(function(x){return el("th",{text:x})}))));var b=el("tbody");rows.forEach(function(r){b.appendChild(el("tr",null,r.map(function(c){return el("td",{class:"num",text:c==null?"–":String(c)})})))});t.appendChild(b);return el("div",{class:"scroll"},t)}
-function repRow(name,r){return [name,r.trades,r.status==="ok"?pct(r.winRate):"withheld (n<30)",r.profitFactor==null?"withheld":(r.profitFactor===Infinity||r.profitFactor==="Infinity"?"inf":num(r.profitFactor)),r.expectancyR==null?"withheld":num(r.expectancyR)+"R",num(r.netPnl),pct(r.maxDrawdownPct)]}
-function loadPaper(){
- return Promise.all([api("/api/paper/status",{auth:true}),api("/api/paper/performance",{auth:true}),api("/api/paper/audit?limit=25",{auth:true})]).then(function(rs){
-  if(rs[0].status===401){state.token=null;put("paper-body",note("Unauthorised: the token was rejected.","bad"));return}
-  if(!rs[0].ok){put("paper-body",note("Paper API error: "+(rs[0].body.error||rs[0].status)+(rs[0].body.message?" - "+rs[0].body.message:""),"bad"));return}
-  var s=rs[0].body,perf=rs[1].body,audit=rs[2].body,box=el("div");
-  box.appendChild(kv([["Equity (simulated)",num(s.equity)],["Start",num(s.startingEquity)],["Open positions",s.openPositions.length],["Closed trades",s.closedTrades],["Kill switch",s.killSwitch?"ENGAGED":"off",s.killSwitch?"bear":"bull"],["Safeguards",s.safeguards&&s.safeguards.engine==="in_process"?"in-process (no external gateway)":"unknown",s.safeguards&&s.safeguards.engine==="in_process"?"bull":"bear"],["Live trading",s.liveTradingAvailable?"available":"unavailable"],["Withdrawals",s.withdrawalPermissions?"enabled":"none"]]));
-  $("p-kill").textContent=s.killSwitch?"Release kill switch":"Engage kill switch";$("p-kill").dataset.on=s.killSwitch?"0":"1";
-  var sc=s.scheduler;if(sc){var lr=sc.lastRun;box.appendChild(note("Scheduled cycle: "+(sc.symbols.length?sc.symbols.join(", ")+" ("+sc.strategy+")":"no symbols configured")+" | auto-execute "+(sc.autoExecute?"ON":"off")+(lr?" | last run "+lr.at+(lr.ran?"":" (skipped: "+lr.reason+")"):" | has not run yet"),"ok"))}
-  box.appendChild(el("h2",{text:"Open positions"}));
-  box.appendChild(s.openPositions.length?paperTable(["Symbol","Side","Qty left","Entry","Stop","TP1","TP2","TP3","Targets hit","Realised"],s.openPositions.map(function(p){return [p.symbol,p.direction>0?"LONG":"SHORT",num(p.remainingQty,6),fmt(p.entry),fmt(p.stop),fmt(p.targets[0].price),fmt(p.targets[1].price),fmt(p.targets[2].price),p.hitTargets+"/3",num(p.realizedPnl)]})):el("div",{class:"muted small",text:"No open paper positions."}));
-  box.appendChild(el("h2",{text:"Performance (simulated)"}));var w=perf.windows,rows=[];["24h","7d","30d","90d","all"].forEach(function(k){rows.push(repRow(k,w[k]))});Object.keys(perf.byEngine||{}).forEach(function(k){rows.push(repRow("engine: "+k,perf.byEngine[k]))});
-  box.appendChild(paperTable(["Window","Trades","Win rate","Profit factor","Expectancy","Net P/L","Max DD"],rows));
-  box.appendChild(el("div",{class:"small muted",text:perf.disclosure+" Calibration: "+(perf.calibration&&perf.calibration.note)}));
-  box.appendChild(el("details",null,el("summary",{text:"Audit trail (latest "+(audit.entries||[]).length+")"}),list((audit.entries||[]).slice().reverse().map(function(e){return when(e.ts)+" "+e.type+(e.symbol?" "+e.symbol:"")+(e.detail&&e.detail.reasons?": "+e.detail.reasons.join("; "):"")}),"No audit entries yet")));
-  put("paper-body",box)}).catch(function(e){put("paper-body",note("Could not reach the paper API: "+e.message,"bad"))})}
-function paperAction(kind){
- var q=params(),symbol=q.symbol;if(!/^[A-Z0-9]{5,20}$/.test(symbol)){setStatus("Enter a valid symbol",true);return}
- var path,body;if(kind==="tick"){path="/api/paper/tick";body={symbol:symbol}}else if(kind==="kill"){path="/api/paper/kill";body={on:$("p-kill").dataset.on!=="0"}}else{path="/api/paper/evaluate";body={symbol:symbol,strategy:q.strategy,execute:kind==="open"}}
- if(kind==="open"&&!window.confirm("Open a SIMULATED paper position on "+symbol+" if the plan is BUY/SELL and the in-process paper safeguards approve (quantity cap, simulated balance)? No real order is sent."))return;
- setStatus("Sending…");api(path,{auth:true,method:"POST",body:body}).then(function(r){
-  var b=r.body||{},m=r.ok?"Done":"HTTP "+r.status;if(b.event&&b.event.type)m=b.event.type+(b.event.reasons?": "+b.event.reasons.join("; "):"");else if(b.events&&b.events.length)m="Events: "+b.events.map(function(e){return e.type}).join(", ");else if(b.message)m=b.message;else if(b.error)m=b.error;
-  setStatus(m,!r.ok&&r.status!==200);return loadPaper()}).catch(function(e){setStatus(e.message,true)})}
 
 function scanNow(){
  var raw=$("scan-symbols").value,strategy=$("strategy").value;if(!raw.trim()){setStatus("Enter at least one symbol",true);return}
@@ -294,11 +267,6 @@ $("scan-form").addEventListener("submit",function(ev){ev.preventDefault();scanNo
 
 $("controls").addEventListener("submit",function(ev){ev.preventDefault();analyse()});
 $("auto").addEventListener("change",schedule);
-$("paper-auth").addEventListener("submit",function(ev){ev.preventDefault();var t=$("token").value.trim();if(!t){setStatus("Enter the token",true);return}state.token=t;$("token").value="";loadPaper()});
-$("p-eval").addEventListener("click",function(){paperAction("eval")});
-$("p-open").addEventListener("click",function(){paperAction("open")});
-$("p-tick").addEventListener("click",function(){paperAction("tick")});
-$("p-kill").addEventListener("click",function(){paperAction("kill")});
 analyse();schedule();
 })();`;
 

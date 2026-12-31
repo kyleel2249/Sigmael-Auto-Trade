@@ -1,7 +1,7 @@
+import { demoPending } from "../demo-simulator.ts";
 /** Finished orders (completed, cancelled, expired, rejected) and reconciliation records, read only from what venues and the system recorded. */
 import { bitgetCreds, getOrders } from "../bitget/api.ts";
 import { oandaApi, oandaConfigured } from "../oanda.ts";
-import { openStore } from "../portfolio/store.ts";
 import { orderState, type OrderState } from "./pending.ts";
 import { readRecords } from "./unknown.ts";
 import { readRows } from "../records/ledger.ts";
@@ -45,14 +45,9 @@ export async function orderHistory(env: any, mode: "live" | "demo") {
       }
     });
   } else {
-    await Promise.all((["internal_paper", "exchange_testnet"] as const).map((environment) => safe(environment === "internal_paper" ? "Paper" : "Testnet", async () => {
-      const store = openStore(env, environment);
-      if (!store) return;
-      for (const o of Object.values((await store.ledger()).ledger.orders ?? {}) as any[]) {
-        add({ key: environment + ":" + o.orderId, venue: environment === "internal_paper" ? "ETI Paper (demo)" : "Testnet (" + o.venue + ")", symbol: o.symbol, orderId: o.brokerOrderId ?? o.orderId, clientOrderId: o.clientOrderId,
-          type: o.type, side: o.side, requested: num(o.qty), executed: num(o.filledQty) ?? 0, price: num(o.avgFillPrice ?? o.limitPrice ?? o.stopPrice), status: orderState(o.status, num(o.filledQty)), at: num(o.updatedAt ?? o.createdAt), reason: o.statusReason ?? null });
-      }
-    })));
+    await safe("Demo wallet", async () => {
+      for (const o of await demoPending(env)) add({ key: "sim:" + o.clientOrderId, venue: "Demo wallet", symbol: o.symbol, orderId: o.clientOrderId, clientOrderId: o.clientOrderId, type: "limit", side: o.side, requested: o.quantity, executed: 0, price: o.limitPrice, status: orderState("pending", 0), at: o.createdAt });
+    });
   }
 
   // Finished orders kept permanently (simulator, demo exchange imports, anything older than the venue's own list).

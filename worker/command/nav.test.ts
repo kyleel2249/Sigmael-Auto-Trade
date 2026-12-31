@@ -13,7 +13,7 @@ test("Reports becomes a real link to /daily and the Pro dashboard is linked, wit
   assert.ok(reportLinksApplied(after));
   assert.ok(!after.includes("Reports <em>soon</em>"));
   assert.equal((before.match(/class="item soon"/g) ?? []).length - 1, (after.match(/class="item soon"/g) ?? []).length);
-  assert.ok(after.includes('href="#portfolio"') && after.includes('href="#scanner"'));
+  assert.ok(after.includes('href="#scanner"'));
 });
 
 test("link injection is a no-op when the marker is absent", () => {

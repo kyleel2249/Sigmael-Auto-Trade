@@ -1,9 +1,8 @@
 /** Orders submitted but not completely filled, from every book, plus orders whose outcome is unknown. */
+import { cancelDemoPending, demoPending } from "../demo-simulator.ts";
 import { bitgetCreds, getOpenOrders } from "../bitget/api.ts";
-import { openStore } from "../portfolio/store.ts";
-import { cancelInternal } from "../portfolio/engine.ts";
 import { oandaApi, oandaConfigured } from "../oanda.ts";
-import { readRecords, lookupOrder, markResolved, signedTestnet } from "./unknown.ts";
+import { readRecords, lookupOrder, markResolved } from "./unknown.ts";
 
 export type OrderState = "Pending" | "Partially filled" | "Filled" | "Cancelled" | "Rejected" | "Expired" | "Execution unknown";
 export interface PendingOrder {
@@ -52,18 +51,10 @@ export async function pendingOrders(env: any, mode: "live" | "demo") {
       }
     });
   } else {
-    await Promise.all((["internal_paper", "exchange_testnet"] as const).map((environment) => safe(environment === "internal_paper" ? "Paper" : "Testnet", async () => {
-      const store = openStore(env, environment);
-      if (!store) return;
-      const all = Object.values((await store.ledger()).ledger.orders ?? {}) as any[];
-      for (const o of all.sort((a, b) => b.createdAt - a.createdAt)) {
-        const internal = environment === "internal_paper", open = ["pending", "open", "partially_filled", "new", "accepted", "submitted"].includes(o.status), info = who(byId.get(o.clientOrderId));
-        const made = row({ key: environment + ":" + o.orderId, book: environment, venue: internal ? "ETI Paper (demo)" : "Testnet (" + o.venue + ")", symbol: o.symbol, orderId: o.brokerOrderId ?? o.orderId, clientOrderId: o.clientOrderId,
-          type: o.type, side: o.side, ...amounts(num(o.qty), num(o.filledQty) ?? 0), price: num(o.type === "stop" ? o.stopPrice : o.limitPrice), status: orderState(o.status, num(o.filledQty)), submittedAt: num(o.createdAt),
-          agent: info.agent, strategy: o.strategy ?? info.strategy }, open && (internal || /alpaca|binance/.test(o.venue)));
-        if (open) orders.push(made); else if (finished.length < 15) finished.push({ ...made, canCancel: false });
-      }
-    })));
+    await safe("Demo wallet", async () => {
+      for (const o of await demoPending(env)) orders.push(row({ key: "sim:" + o.clientOrderId, book: "sim", venue: "Demo wallet", symbol: o.symbol, orderId: o.clientOrderId, clientOrderId: o.clientOrderId,
+        type: "limit", side: o.side, ...amounts(o.quantity, 0), price: o.limitPrice, status: "Pending", submittedAt: o.createdAt, ...who(byId.get(o.clientOrderId)) }, true));
+    });
   }
 
   for (const { record: r } of records) {
@@ -89,12 +80,8 @@ export async function orderAction(env: any, mode: "live" | "demo", action: strin
   }
   if (action !== "cancel-order" || !o.canCancel) return { status: 409, message: "That order is not eligible for this action." };
   try {
-    if (o.book === "internal_paper") {
-      const r = await cancelInternal(env, key.slice(key.indexOf(":") + 1), Date.now(), actor);
-      return r.ok ? { status: 200, message: "Cancelled." } : { status: r.status, message: r.message ?? "Not cancelled." };
-    }
+    if (o.book === "sim") return (await cancelDemoPending(env, o.clientOrderId)) ? { status: 200, message: "Cancelled." } : { status: 409, message: "That order is no longer pending." };
     if (o.book === "oanda") await oandaApi(env, "/v3/accounts/" + encodeURIComponent(env.OANDA_ACCOUNT_ID) + "/orders/" + encodeURIComponent(o.orderId) + "/cancel", { method: "PUT" });
-    else if (o.book === "exchange_testnet") await signedTestnet(env, /alpaca/.test(o.venue) ? "alpaca" : "binance", "DELETE", o.symbol, o.clientOrderId);
     else {
       const spot = o.productType === "SPOT";
       const res = await send(spot ? "/api/v2/spot/trade/cancel-order" : "/api/v2/mix/order/cancel-order", { symbol: o.symbol, orderId: o.orderId, ...(spot ? {} : { productType: o.productType }) });

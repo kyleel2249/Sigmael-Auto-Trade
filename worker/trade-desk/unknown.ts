@@ -43,23 +43,6 @@ export async function markResolved(kv: any, clientOrderId: string, outcome: "exe
   }
 }
 
-/** Signed lookup (GET) or cancel (DELETE) by client order id on the Alpaca paper or Binance testnet account. */
-export async function signedTestnet(env: any, broker: "alpaca" | "binance", method: "GET" | "DELETE", symbol: string, cid: string, fetchImpl: typeof fetch = fetch): Promise<any> {
-  const ask = async (url: string, init: RequestInit) => {
-    const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(10000) }), data: any = await res.json().catch(() => ({}));
-    if (res.ok) return data;
-    throw Object.assign(new Error(broker + " HTTP " + res.status), { notFound: broker === "alpaca" ? res.status === 404 : data.code === -2013 });
-  };
-  if (broker === "alpaca") {
-    const headers = { "APCA-API-KEY-ID": env.ALPACA_API_KEY, "APCA-API-SECRET-KEY": env.ALPACA_SECRET_KEY }, base = "https://paper-api.alpaca.markets/v2/orders";
-    const found = await ask(base + ":by_client_order_id?client_order_id=" + encodeURIComponent(cid), { headers });
-    return method === "GET" ? found : ask(base + "/" + encodeURIComponent(found.id), { method, headers });
-  }
-  const q = new URLSearchParams({ symbol, origClientOrderId: cid, timestamp: String(Date.now()), recvWindow: "5000" });
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.BINANCE_SECRET_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  q.set("signature", Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(q.toString()))), (b) => b.toString(16).padStart(2, "0")).join(""));
-  return ask("https://testnet.binance.vision/api/v3/order?" + q, { method, headers: { "X-MBX-APIKEY": env.BINANCE_API_KEY } });
-}
 
 export async function lookupOrder(env: any, cid: string, deps: { fetchImpl?: typeof fetch; now?: number } = {}): Promise<{ resolved: boolean; message: string; found?: boolean }> {
   const kv = env.ETI_EXECUTION_LOG, r = (await readRecords(kv)).map((x) => x.record).find((x) => x.clientOrderId === cid && x.outcome === "unknown");
@@ -75,7 +58,7 @@ export async function lookupOrder(env: any, cid: string, deps: { fetchImpl?: typ
       missing = Array.isArray(data) && !data.length;
     } else if (r.broker === "oanda") {
       found = ((await oandaApi(env, "/v3/accounts/" + encodeURIComponent(env.OANDA_ACCOUNT_ID) + "/orders/@" + encodeURIComponent(cid), {}, { fetchImpl: deps.fetchImpl })) as any).order ?? null;
-    } else if (r.broker === "alpaca" || r.broker === "binance") found = await signedTestnet(env, r.broker, "GET", r.symbol, cid, deps.fetchImpl);
+    }
   } catch (e: any) { missing = e?.notFound === true || /^bitget_(40109|25204)$/.test(e?.code ?? "") || /oanda_http_404/.test(e?.message ?? ""); }
   if (found) {
     await markResolved(kv, cid, "executed", "found on the exchange", { brokerOrderId: found.orderId ?? found.id ?? null, brokerStatus: found.status ?? found.state ?? null });

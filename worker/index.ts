@@ -19,9 +19,7 @@ import { handleLiquidity } from "./liquidity/api.ts";
 import { TRADING_TERMINAL_CSS, TRADING_TERMINAL_HTML, TRADING_TERMINAL_JS } from "./ui/trading-terminal.ts";
 import { PWA_ICON, PWA_MANIFEST, PWA_SERVICE_WORKER } from "./ui/pwa.ts";
 import { handleExecution } from "./execution.ts";
-import { handlePortfolio } from "./portfolio/routes.ts";
 import { CALC_CSS, CALC_HTML, CALC_JS } from "./calculator/ui.ts";
-import { PORTFOLIO_CSS, PORTFOLIO_HTML, PORTFOLIO_JS, PLAN_HTML } from "./portfolio/ui.ts";
 import type { ExecutionEnv } from "./execution.ts";
 import { handleMarket } from "./market.ts";
 import { handleSignals } from "./signals.ts";
@@ -153,7 +151,6 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 .sigcharts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:8px 0 14px}.sigcharts canvas{height:440px;min-height:440px}.sigcharts .execution-note{margin-bottom:4px}
 .ev{margin:6px 0 0;padding-left:18px}.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 3px 3px 0;background:#4a5d78;vertical-align:middle}.dot.win{background:#21d69a}.dot.loss{background:#ff637d}.dot.hc{outline:2px solid #f0c674}
 @media(max-width:700px){.chart.big{height:340px;min-height:340px;max-height:none}.sigcharts{grid-template-columns:1fr}.paneBox{height:96px}}
-${PORTFOLIO_CSS}
 ${CALC_CSS}
 
 /* ETI default dashboard — flat Bitget-inspired 2D system */
@@ -209,7 +206,6 @@ small,.muted{color:#848e9c!important}
 <label id="stopPriceWrap" style="display:none">Stop price<input id="orderStopPrice" type="number" min="0" step="any" placeholder="Trigger price"></label>
 <label class="spotonly">Time in force<select id="orderTif"><option value="gtc">GTC</option><option value="day">DAY (Alpaca)</option><option value="ioc">IOC (Binance)</option></select></label>
 <label>Operator ID<input id="operatorId" value="dashboard-operator" maxlength="80"></label>
-<div class="spotonly" style="display:contents">${PLAN_HTML}</div>
 </div>
 <div id="authBanner" class="authbanner" role="status" aria-live="polite">Connecting…</div>
 <div id="authEnvs" class="authenvs" aria-label="Execution environments"></div>
@@ -260,7 +256,6 @@ small,.muted{color:#848e9c!important}
 <div class="execution-actions" style="margin-top:10px"><button type="button" id="calcLastPx">Use last price as entry</button><button type="button" id="calcRun" class="active">Calculate</button><label style="display:inline-flex;gap:6px;align-items:center;flex-direction:row"><input id="calcShow" type="checkbox" checked> Show levels on chart</label><button type="button" id="calcToTicket">Send size to chart ticket</button></div>
 <div id="calcOut" role="status" aria-live="polite"><span class="muted">Enter an entry price and press Calculate.</span></div>
 </section>
-${PORTFOLIO_HTML}
 ${CALC_HTML}
 <div class="lower"><section class="panel"><h2>Live Market Trade Tape</h2><div id="trades" class="scroll"></div></section><section class="panel"><h2>Order Book Depth</h2><div class="meta"><span>Bid <b class="bid" id="bid">—</b></span><span>Ask <b class="ask" id="ask">—</b></span><span>Spread <b id="spread">—</b></span></div><div id="book" class="scroll"></div></section><section class="panel"><h2>Cumulative Market Depth</h2><div class="chart" style="height:260px"><canvas id="depth" role="img" aria-label="Cumulative market depth by price with ETI signal levels"></canvas></div><div class="execution-note" id="depthNote" style="margin-top:6px"></div><small>Aggregated visible bid and ask liquidity by price. Not a full exchange order queue.</small></section></div>
 
@@ -393,7 +388,7 @@ function initAdvancedLiveChart(){
 }
 function renderAdvancedLiveChart(){
  if(!liveChart||!liveCandle)return;
- const selection=$('symbol').value+'|'+$('interval').value,tail=candles.length?candles[candles.length-1]:'',portfolio=layers.trades&&typeof pfChartData==='function'?pfChartData():null;
+ const selection=$('symbol').value+'|'+$('interval').value,tail=candles.length?candles[candles.length-1]:'',portfolio=null;
  if(portfolio){const prices=[];(portfolio.fills||[]).forEach(f=>prices.push(f.price));(portfolio.positions||[]).forEach(p=>prices.push(p.avgEntry,p.levels&&p.levels.stop,...(p.levels&&p.levels.tp||[])));(portfolio.open||[]).forEach(o=>prices.push(o.type==='stop'?o.stopPrice:o.limitPrice));capturePricePrecision(prices);}
  const portfolioKey=portfolio?JSON.stringify({fills:portfolio.fills,positions:portfolio.positions,open:portfolio.open}):'';
  const key=selection+'|'+pricePrecision+'|'+candles.length+'|'+(tail?tail.join('|'):'')+'|'+(sigSeq||0)+'|'+JSON.stringify(chartLines)+'|'+JSON.stringify(layers)+'|'+portfolioKey+'|'+JSON.stringify(etiLiquidityFvg)+'|'+$('chartStyle').value;
@@ -416,7 +411,6 @@ function renderAdvancedLiveChart(){
  if(layers.markers)for(let i=2;i<candles.length;i++){const a=candles[i-2],b=candles[i];if(Number(b[3])>Number(a[2]))marks.push({time:Math.floor(Number(b[0])/1000),position:'belowBar',color:'#21d69a',shape:'arrowUp',text:'Bull FVG'});else if(Number(b[2])<Number(a[3]))marks.push({time:Math.floor(Number(b[0])/1000),position:'aboveBar',color:'#ff637d',shape:'arrowDown',text:'Bear FVG'});}
  if(layers.markers&&ix&&sig.chart.markers)sig.chart.markers.forEach(m=>marks.push({time:Math.floor(Number(m.time)/1000),position:m.label==='BUY'?'belowBar':'aboveBar',color:m.label==='BUY'?'#21d69a':'#ff637d',shape:m.label==='BUY'?'arrowUp':'arrowDown',text:String(m.label||'SIGNAL')+' '+String(m.score==null?'':m.score)}));
  if(layers.replay&&ix&&sig.chart.replay)(sig.chart.replay||[]).forEach(t=>marks.push({time:Math.floor(Number(t.time)/1000),position:t.label==='BUY'?'belowBar':'aboveBar',color:t.outcome==='win'?'#21d69a':t.outcome==='loss'?'#ff637d':'#91a9c4',shape:'circle',text:'Replay '+(t.outcome||'open')}));
- if(portfolio){(portfolio.fills||[]).forEach(f=>{const i=typeof pfCandleIdx==='function'?pfCandleIdx(f.at):-1;if(i<0||i>=candles.length)return;const buy=f.side==='buy';marks.push({time:Math.floor(Number(candles[i][0])/1000),position:buy?'belowBar':'aboveBar',color:buy?'#21d69a':'#ff637d',shape:buy?'arrowUp':'arrowDown',text:(f.side||'FILL').toUpperCase()+' '+fp(f.price)});});(portfolio.positions||[]).forEach(p=>marks.push({time:Math.floor(Number(candles[candles.length-1][0])/1000),position:p.side==='short'?'aboveBar':'belowBar',color:p.side==='short'?'#ff637d':'#21d69a',shape:'square',text:'OPEN '+String(p.side||'POSITION').toUpperCase()}));}
  if(etiLiquidityFvg&&etiLiquidityFvg.latestSweep){const sw=etiLiquidityFvg.latestSweep,ts=Math.floor(Number(sw.time)/1000);if(candles.some(v=>Math.floor(Number(v[0])/1000)===ts))marks.push({time:ts,position:sw.direction==='BUY'?'belowBar':'aboveBar',color:'#d5a8ff',shape:'circle',text:(sw.side==='buy_side'?'BSL':'SSL')+' SWEEP'});}
  marks.sort((a,b)=>a.time-b.time);liveCandle.setMarkers(marks.slice(-100));
  livePriceLines.forEach(p=>{try{liveCandle.removePriceLine(p);}catch(e){}});livePriceLines=[];
@@ -470,7 +464,6 @@ function drawChart(){
  let lo=Infinity,hi=-Infinity;
  candles.forEach(v=>{if(v[3]<lo)lo=v[3];if(v[2]>hi)hi=v[2];});
  if(ok&&layers.levels){const L=ch.levels;[L.stopLoss,L.entry].concat(L.targets).forEach(v=>{if(v<lo)lo=v;if(v>hi)hi=v;});}
- if(layers.trades)pfRange(candles[n-1][4]).forEach(v=>{if(v<lo)lo=v;if(v>hi)hi=v;});
  chartLines.forEach(l=>{if(l.price>0&&Math.abs(l.price-candles[n-1][4])<candles[n-1][4]*.35){if(l.price<lo)lo=l.price;if(l.price>hi)hi=l.price;}});
  const pad=(hi-lo)*.05||1;lo-=pad;hi+=pad;
  const py=v=>bot-(v-lo)/(hi-lo)*(bot-top);chartScale={top:top,bot:bot,lo:lo,hi:hi,plotW:g.plotW};
@@ -501,7 +494,7 @@ function drawChart(){
  if(ok&&layers.markers)ch.markers.forEach(m=>{const i=cIdx.get(m.time);if(i===undefined)return;const v=candles[i],buy=m.label==='BUY',s=m.kind==='high'?7:5,cx=g.x(i),col=buy?C.up:C.down,y=buy?py(v[3])+6:py(v[2])-6;
   x.beginPath();if(buy){x.moveTo(cx,y);x.lineTo(cx-s,y+s*1.6);x.lineTo(cx+s,y+s*1.6);}else{x.moveTo(cx,y);x.lineTo(cx-s,y-s*1.6);x.lineTo(cx+s,y-s*1.6);}x.closePath();
   if(m.kind==='high'){x.fillStyle=col;x.fill();x.font='10px Inter,system-ui,sans-serif';x.textAlign='center';x.fillText(sg(m.score),cx,buy?y+s*1.6+11:y-s*1.6-4);x.textAlign='left';x.font=FONT;}else{x.strokeStyle=col;x.lineWidth=1.4;x.stroke();}});
- pfDrawTrades(x,g,py,labels);drawChartLines(x,g,py,labels);
+ drawChartLines(x,g,py,labels);
  x.restore();
  const lp=candles[n-1][4],ly=py(lp),lup=candles[n-1][4]>=candles[n-1][1];
  x.strokeStyle=lup?C.up:C.down;x.setLineDash([2,3]);x.lineWidth=1;x.beginPath();x.moveTo(0,ly);x.lineTo(g.plotW,ly);x.stroke();x.setLineDash([]);
@@ -840,7 +833,6 @@ async function submitOrder(side){
  if(o.broker==='bitget'){body.bitgetMarket=o.bitgetMarket;body.leverage=o.leverage;body.marginMode=o.marginMode;body.quoteAmount=Number($('orderAmount').value)||((o.side==='buy'&&o.type==='market')?o.quantity*orderRefPrice():undefined);body.referencePrice=o.type==='limit'?o.limitPrice:orderRefPrice();body.loanType=$('orderBitgetLoanType').value;body.tradeSide='open';body.marginCoin=o.bitgetMarket==='usdt-futures'?'USDT':o.bitgetMarket==='usdc-futures'?'USDC':undefined;}
  if(o.type==='limit')body.limitPrice=o.limitPrice;
  if(o.type==='stop')body.stopPrice=o.stopPrice;
- if((side==='buy'&&o.broker!=='bitget')||(o.broker==='bitget'&&o.bitgetMarket.endsWith('futures'))){const pl=pfPlanFromForm();if(pl)body.plan=pl;}
  $('orderOutput').textContent='Submitting order…';
  try{
   const headers={'content-type':'application/json'};
@@ -851,8 +843,8 @@ async function submitOrder(side){
   const d=await r.json().catch(()=>({}));
   if(d.fallback&&d.notice)authBanner(d.notice,'warn');
   $('orderOutput').textContent=describeOutcome(r,d)+' | '+JSON.stringify(d,null,2);
-  await refreshExecutionHistory();refreshExecutionStatus();pfKick();
- }catch(e){$('orderOutput').textContent='Order submission failed before a response was received: '+e.message+' | Check the audit history before retrying.';pfKick();}
+  await refreshExecutionHistory();refreshExecutionStatus();
+ }catch(e){$('orderOutput').textContent='Order submission failed before a response was received: '+e.message+' | Check the audit history before retrying.';}
 }
 $('orderType').onchange=()=>{const t=$('orderType').value;$('limitPriceWrap').style.display=t==='limit'?'flex':'none';$('stopPriceWrap').style.display=t==='stop'?'flex':'none';};
 $('orderBroker').onchange=()=>{const b=$('orderBroker').value;if(b!=='bitget'&&!testnetOk&&!manualNeeded){authBanner('Exchange testnet is not available. For practice trades use the Bitget Demo panel.','warn');}if(b==='bitget'){authBanner('Bitget live orders require the master ETI_EXECUTION_TOKEN. Paper/testnet session tokens cannot authorise real-money orders.','warn');$('manualAuth').style.display='grid';}$('orderTif').value=b==='binance'||b==='bitget'?'gtc':'day';refreshExecutionStatus();if(perpOn())perpLoad();};
@@ -1123,9 +1115,7 @@ refreshExecutionStatus();startSessions().then(()=>refreshExecutionHistory());
 loadSignal();
 setInterval(loadSignal,60000);
 
-${PORTFOLIO_JS}
 ${CALC_JS}
-pfInit();
 function symRows(){let rows=SYM.market==='metals'?SYM.all.filter(r=>r[4]==='metals'):SYM.all.filter(r=>r[3]===SYM.market);if(SYM.venue)rows=rows.filter(r=>symV(r)===SYM.venue);const seen={};return rows.map((r,i)=>[r,(SYM.market==='metals'&&r[3]!=='spot'?2:0)+(symV(r)==='bybit'?0:1),i]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(x=>x[0]).filter(r=>{const k=r[0]+'|'+(r[6]||'');return seen[k]?false:(seen[k]=1);});}
 function symVisible(){const t=SYM.q.trim().toUpperCase();return symRows().filter(r=>(!SYM.quote||r[2]===SYM.quote)&&(!SYM.cat||(SYM.market==='futures'&&SYM.venue==='bitget'?String(r[6]||'')===SYM.cat:r[4]===SYM.cat))&&(!t||r[0].indexOf(t)>=0||r[1].indexOf(t)>=0));}
 function symFill(sel,first,values,label){sel.textContent='';const a=document.createElement('option');a.value='';a.textContent=first;sel.appendChild(a);values.forEach(v=>{const o=document.createElement('option');o.value=v[0];o.textContent=label(v);sel.appendChild(o);});}
@@ -1215,7 +1205,6 @@ export default {
     if (url.pathname.startsWith("/api/orders") || url.pathname === "/api/execution/status" || url.pathname === "/api/execution/history") {
       return handleExecution(request, _env);
     }
-    if (url.pathname.startsWith("/api/portfolio/")) return handlePortfolio(request, _env as any);
     if (url.pathname.startsWith("/api/auth/")) return handleAuth(request, _env as any);
     if (url.pathname.startsWith("/api/intelligence/")) {
       const knowledge = handleKnowledge(request);

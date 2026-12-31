@@ -1,7 +1,5 @@
-/** Recovers records that still exist from before the ledger: audit keys, the Demo account and the paper and testnet books. Safe to repeat. */
-import { openStore } from "../portfolio/store.ts";
-import { paperTrades } from "../trade-desk/history.ts";
-import { closureRow, ledgerDb, num, row, rowsFromRecord, saveRows, type LedgerRow } from "./ledger.ts";
+/** Recovers records that still exist from before the ledger: audit keys, and the Demo wallet. Safe to repeat. */
+import { closureRow, ledgerDb, num,  rowsFromRecord, saveRows, type LedgerRow } from "./ledger.ts";
 
 const PREFIXES = ["exec:live:rec:", "exec:bitget-demo:rec:", "exec:paper:rec:", "order:", "reject:"];
 const STATE = "records:backfill";
@@ -21,16 +19,6 @@ export async function backfill(env: any, budget = 200, now = Date.now()): Promis
     try {
       for (const t of (JSON.parse((await kv.get("demo-sim:account")) || "null")?.closed ?? []) as any[]) rows.push(closureRow("demo", "simulator", "Demo futures (simulated)", t));
     } catch { out.warnings.push("The Demo account could not be read"); }
-    for (const [environment, source, venue] of [["internal_paper", "paper", "ETI Paper"], ["exchange_testnet", "testnet", "Testnet"]] as const) {
-      try {
-        const ledger: any = (await openStore(env, environment)?.ledger())?.ledger;
-        if (!ledger) continue;
-        for (const o of Object.values(ledger.orders ?? {}) as any[]) rows.push(row({ mode: "demo", kind: "order", source, venue, uid: String(o.clientOrderId ?? o.orderId), at: num(o.updatedAt ?? o.createdAt) ?? 0, symbol: o.symbol, side: o.side,
-          status: o.status === "pending" ? "open" : o.status, qty: num(o.qty), filled: num(o.filledQty), price: num(o.avgFillPrice ?? o.limitPrice ?? o.stopPrice), clientOrderId: o.clientOrderId ?? null, brokerOrderId: o.brokerOrderId ?? null, reason: o.statusReason ?? null }));
-        for (const f of (ledger.fills ?? []) as any[]) rows.push(row({ mode: "demo", kind: "fill", source, venue, uid: String(f.fillId), at: f.at, symbol: f.symbol, side: f.side, qty: num(f.qty), price: num(f.price), fee: num(f.fee), clientOrderId: ledger.orders?.[f.orderId]?.clientOrderId ?? null }));
-        rows.push(...paperTrades(ledger, [], venue).map((t) => closureRow("demo", source, venue, t)));
-      } catch { out.warnings.push(venue + " could not be read"); }
-    }
     out.saved += await saveRows(db, rows, now);
   }
 

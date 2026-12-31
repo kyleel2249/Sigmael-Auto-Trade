@@ -33,13 +33,13 @@ test("runtime remains LLM-free: no hosted model SDKs or inference endpoints", ()
   assert.doesNotMatch(sources, /from\s+["'](?:openai|@anthropic-ai\/sdk|@google\/generative-ai)["']/i);
 });
 
-test("agent automation uses gated Bitget futures live execution with internal-paper fallback", () => {
+test("agent automation uses gated Bitget futures live execution or the Demo wallet", () => {
   const autopilot = read("./autopilot.ts");
   const runtime = read("./health.ts");
   assert.match(autopilot, /ETI_AGENT_AUTOPILOT_EXECUTION_MODE/);
-  assert.match(autopilot, /demoRequested\s*\?\s*"bitget_demo"\s*:\s*liveRequested\s*\?\s*"bitget_live"\s*:\s*"internal_paper_only"/);
+  assert.match(autopilot, /demoRequested\s*\?\s*"bitget_demo"\s*:\s*liveRequested\s*\?\s*"bitget_live"\s*:/);
   assert.match(autopilot, /broker:\s*demoMode\s*\?\s*"bitget_demo"\s*:\s*"bitget"/);
-  assert.match(autopilot, /broker:\s*"eti_paper"/);
+  assert.doesNotMatch(autopilot, /eti_paper/);
   assert.match(autopilot, /liveOrdersAllowed:\s*ready/);
   assert.match(autopilot, /getOpenOrders/);
   assert.match(autopilot, /getPositions/);

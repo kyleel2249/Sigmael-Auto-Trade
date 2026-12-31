@@ -13,6 +13,6 @@ test("command centre does not render execution journal or performance analytics 
   assert.doesNotMatch(html, /data-view="journal"|data-view="analytics"|Journal summary|Performance analytics|Order outcomes/);
   for (const path of ["/api/journal/summary", "/api/journal/trades", "/api/journal/stats", "/api/journal/insights"]) assert.equal(script.includes(path), false);
 });
-test("command centre keeps the remaining command and portfolio surfaces intact", () => {
-  assert.match(html, /Trading/); assert.match(html, /Portfolio/);
+test("command centre keeps the remaining trading surfaces intact", () => {
+  assert.match(html, /Trading/); assert.match(html, /Market Scanner/);
 });

@@ -16,8 +16,6 @@ import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
 import { bitgetCreds, bitgetGetSigned, bitgetSign, getAssets, getOpenOrders, getPositions, signedNow } from "../bitget/api.ts";
 import { isUta, utaWrite, bitgetBase } from "../bitget/uta.ts";
 import { getMarketData, type Ticker } from "../market.ts";
-import { ensureInit } from "../portfolio/engine.ts";
-import { openStore } from "../portfolio/store.ts";
 import { tradeHistory } from "./history.ts";
 import { readRows } from "../records/ledger.ts";
 import { recordsBody } from "../records/report.ts";
@@ -27,7 +25,7 @@ import { orderAction, pendingOrders } from "./pending.ts";
 import { orderHistory, reconciliationRecords } from "./orders.ts";
 import { liveBlockers, readControl } from "./control.ts";
 import { closeOandaTrade, oandaConfigured, oandaOpenTrades } from "../oanda.ts";
-import { bitgetPositions, oandaPositions, simPositions, testnetPositions } from "./positions.ts";
+import { bitgetPositions, oandaPositions, simPositions } from "./positions.ts";
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -49,8 +47,7 @@ export async function demoBook(env: any) {
   if (!env.ETI_EXECUTION_LOG) return { error: "Demo wallet storage is not configured." };
   const now = Date.now();
   const state = await demoState(env, async (s) => (await mark(s)) || null);
-  const testnet = await testnetPositions(env, now);
-  const positions = [...(await simPositions(env)), ...testnet.positions];
+  const positions = await simPositions(env);
   const a = state.account, today = new Date(now).setUTCHours(0, 0, 0, 0);
   const orders = state.pending.map((o) => ({ id: o.clientOrderId, symbol: o.symbol, side: o.side, type: "limit", size: o.quantity, price: o.limitPrice, status: "open", at: o.createdAt }));
   let running = a.startingBalance;
@@ -61,7 +58,6 @@ export async function demoBook(env: any) {
       trades: a.trades, winRate: a.winRate },
     closed: state.closed.slice(-30).reverse().map((t) => ({ symbol: t.symbol, side: t.side, pnl: t.net, entry: t.entry, exit: t.exit, at: t.closedAt })),
     positions,
-    error: testnet.warnings.join(" · ") || undefined,
     orders,
     executions: state.closed.slice(-30).reverse().map((t) => ({ id: t.ref, symbol: t.symbol, side: t.side === "buy" ? "sell" : "buy", type: "market", size: t.qty, price: t.exit, status: "filled", at: t.closedAt })),
     curve: state.closed.map((t) => (running += t.net)).slice(-200),

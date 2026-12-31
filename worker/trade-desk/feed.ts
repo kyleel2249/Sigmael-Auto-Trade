@@ -1,5 +1,4 @@
 /** One chronological timeline, built only from what the system recorded: agent cycles, order records and the paper ledger. */
-import { openStore } from "../portfolio/store.ts";
 import { readRecords } from "./unknown.ts";
 import { readRows, type LedgerRow } from "../records/ledger.ts";
 
@@ -46,21 +45,6 @@ export function recordEvents(r: any): FeedEvent[] {
   return out;
 }
 
-export function ledgerEvents(ledger: any): FeedEvent[] {
-  const out: FeedEvent[] = [], seen = new Set<string>(), closed = (ledger?.closed ?? []) as any[];
-  const full = new Map(closed.map((c) => [c.fills?.[c.fills.length - 1]?.fillId, c]));
-  for (const f of [...(ledger?.fills ?? [])].sort((a: any, b: any) => a.at - b.at)) {
-    const o = ledger.orders?.[f.orderId], end = full.get(f.fillId), id = f.positionId ?? f.symbol;
-    const [kind, title] = f.side === "sell" ? (end ? ["Full closure", "Position closed"] : ["Partial closure", "Position partly closed"]) : seen.has(id) ? ["Position modification", "Position increased"] : ["Position opening", "Position confirmed"];
-    seen.add(id);
-    out.push({ id: "fill:" + f.fillId, at: f.at, kind: kind as FeedEvent["kind"], title, detail: `${f.side} ${f.qty} at ${f.price}` + (o?.reason ? ", " + words(o.reason) : "") + (end ? `. Net result ${Number(end.net).toFixed(2)}.` : "."), agent: "Paper engine", symbol: f.symbol, ref: o?.clientOrderId ?? f.orderId });
-  }
-  for (const p of Object.values(ledger?.positions ?? {}) as any[]) {
-    const lv = p.levels;
-    if (p.levelsAt && (lv?.stop != null || lv?.tp?.some((t: unknown) => t != null))) out.push({ id: "tpsl:" + p.id, at: p.levelsAt, kind: "TPSL update", title: "TPSL set", detail: `Stop ${lv.stop ?? "none"}, targets ${lv.tp.filter((t: unknown) => t != null).join(", ") || "none"}.`, agent: "Paper engine", symbol: p.symbol, ref: null });
-  }
-  return out;
-}
 
 /** Events only the permanent ledger holds: closures of simulated and imported demo trades, and demo exchange fills and cancellations. */
 export function storedEvents(rows: LedgerRow[]): FeedEvent[] {
@@ -90,7 +74,6 @@ export async function activityFeed(env: any, mode: "live" | "demo", positions: a
     }),
     read("Order records", async () => { for (const { record: r } of await readRecords(kv)) if ((r.mode === "live") !== demo) events.push(...recordEvents(r)); }),
     read("Saved records", async () => { events.push(...storedEvents(await readRows(env, mode, { limit: 300 }))); }),
-    read("Paper ledger", async () => { if (demo) events.push(...ledgerEvents((await openStore(env, "internal_paper")?.ledger())?.ledger)); }),
   ]);
   if (!demo) for (const p of positions) if (p.openedAt) events.push({ id: "live:" + p.key, at: p.openedAt, kind: "Position opening", title: "Position confirmed", detail: `The exchange reports an open ${p.side} of ${p.size} at ${p.entry}.`, agent: "Exchange reconciliation", symbol: p.symbol, ref: null });
   // Live closures come from the exchange's own position history, so closes made by TPSL or on the exchange appear too.

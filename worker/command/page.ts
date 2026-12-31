@@ -102,7 +102,6 @@ const BODY = `
  <h4>Roadmap</h4>
  <a class="item soon" aria-disabled="true" title="Not built yet">Crawler Intel <em>soon</em></a>
  <a class="item soon" aria-disabled="true" title="Not built yet">Market Scanner <em>soon</em></a>
- <a class="item soon" aria-disabled="true" title="Not built yet">Portfolio <em>soon</em></a>
  <a class="item soon" aria-disabled="true" title="Not built yet">Trade Journal <em>soon</em></a>
  <a class="item soon" aria-disabled="true" title="Not built yet">Analytics <em>soon</em></a>
  <a class="item soon" aria-disabled="true" title="Not built yet">Reports <em>soon</em></a>
@@ -121,7 +120,7 @@ const BODY = `
 
 <section class="view" id="v-command">
  <div class="hero">
-  <div class="card" id="launch-trading" role="button" tabindex="0"><h2>Trading Command Centre</h2><div class="mut">Charts, signals, paper account, execution history.</div><div id="ov-trading" class="foot">Loading…</div></div>
+  <div class="card" id="launch-trading" role="button" tabindex="0"><h2>Trading Command Centre</h2><div class="mut">Charts, signals, execution history.</div><div id="ov-trading" class="foot">Loading…</div></div>
   <div class="card" id="launch-intel" role="button" tabindex="0"><h2>Global Intelligence Command Centre</h2><div class="mut">Institutional filings, research, token security.</div><div id="ov-intel" class="foot">Loading…</div></div>
  </div>
  <div class="grid" style="margin-top:14px">
@@ -132,9 +131,8 @@ const BODY = `
 
 <section class="view" id="v-trading">
  <div class="card" style="margin-bottom:14px"><div class="row"><b>Instrument</b><select id="symbol" aria-label="Instrument"><option value="XAUUSDT">XAUUSDT</option><option value="GBPUSDUSDT">GBPUSDUSDT</option><option value="EURUSDUSDT">EURUSDUSDT</option></select><span class="mut">Context is kept when you switch workspaces.</span></div><div class="seg" id="tf"></div></div>
- <section class="card" style="margin-bottom:14px"><h3>Paper account <span class="sev MEDIUM">SIMULATED</span></h3>
-  <div class="row"><input id="token" type="password" autocomplete="off" placeholder="Paper-trading token (kept in memory only)" style="min-width:260px"><button id="tokenGo">Load account</button></div>
-  <div class="body" id="b-kpi"></div><div class="foot" id="f-kpi"></div></section>
+ <section class="card" style="margin-bottom:14px"><h3>Execution history access</h3>
+  <div class="row"><input id="token" type="password" autocomplete="off" placeholder="Execution token (kept in memory only)" style="min-width:260px"><button id="tokenGo">Load history</button></div></section>
  <div class="grid">
   <section class="card c8"><h3>Market Overview <small id="mk-meta"></small></h3><div class="body" id="b-market"></div><div class="foot" id="f-market"></div></section>
   <section class="card c4" id="p-signal"><h3>ETI Trade Signal</h3><div class="body" id="b-signal"></div><div class="foot" id="f-signal"></div></section>
@@ -179,7 +177,6 @@ const BODY = `
 <section class="view" id="v-risk">
  <div class="grid">
   <section class="card c6"><h3>Execution &amp; risk controls</h3><div class="body" id="b-risk"></div><div class="foot" id="f-risk"></div></section>
-  <section class="card c6"><h3>Paper-account limits</h3><div class="body" id="b-limits"><div class="empty">Enter the paper-trading token on the Trading Dashboard to load limits.</div></div></section>
  </div>
 </section>
 
@@ -252,19 +249,16 @@ setInterval(function(){$('clock').textContent=utc();},1000);$('clock').textConte
 function hrow(name,state,detail){return '<tr><td><i class="dot '+state+'"></i></td><td>'+esc(name)+'</td><td class="mut">'+esc(detail)+'</td></tr>';}
 reg.health=null;
 async function loadHealth(){
- var rs=await Promise.allSettled([api('/api/system/health'),api('/api/execution/status'),api('/api/futures/status'),api('/api/readiness/status'),api('/api/market/diag?symbol='+S.symbol)]);
+ var rs=await Promise.allSettled([api('/api/system/health'),api('/api/execution/status'),api('/api/readiness/status'),api('/api/market/diag?symbol='+S.symbol)]);
  var h='<table>';var ms=0;
  var r=rs[0];if(r.status==='fulfilled'){ms=r.value.ms;h+=hrow('Cloudflare Worker','ok','status '+esc(r.value.data.status)+' · '+r.value.ms+' ms');}else h+=hrow('Cloudflare Worker','bad',r.reason.message);
  r=rs[1];if(r.status==='fulfilled'){var d=r.value.data;h+=hrow('Execution gateway','ok','mode '+d.mode+' · live trading '+(d.live_trading_enabled?'ON':'off'));
   h+=hrow('Order safeguards',d.safeguards&&d.safeguards.engine==='in_process'?'ok':'warn',d.safeguards&&d.safeguards.engine==='in_process'?'in-process (no external service); live trading disabled':'not reported');
   h+=hrow('Execution audit log',d.audit_log_configured===true?'ok':'warn',d.audit_log_configured===true?'configured':(d.audit_log_configured===false?'not configured':'not reported'));
   h+=hrow('Kill switch',d.kill_switch?'bad':'ok',d.kill_switch?'ACTIVE: execution blocked':'inactive');
-  h+=hrow('Alpaca paper',d.alpaca_paper_configured===true?'ok':'warn',d.alpaca_paper_configured===true?'credentials configured (not connection-tested here)':'not configured');
-  h+=hrow('Binance testnet',d.binance_testnet_configured===true?'ok':'warn',d.binance_testnet_configured===true?'credentials configured (not connection-tested here)':'not configured');
  }else h+=hrow('Execution gateway','bad',r.reason.message);
- r=rs[2];if(r.status==='fulfilled'){var f=r.value.data;h+=hrow('Futures testnet gateway',f.enabled?'ok':'warn',(f.enabled?'enabled':'disabled')+' · mode '+f.mode+' · live futures '+(f.live_futures?'ON':'off'));}else h+=hrow('Futures testnet gateway','bad',r.reason.message);
- r=rs[3];if(r.status==='fulfilled'){var m=r.value.data.markets||{};h+=hrow('Crypto price data',String(m.crypto&&m.crypto.priceData).indexOf('connected')===0?'ok':'warn',m.crypto&&m.crypto.priceData);h+=hrow('Forex price data',String(m.forex&&m.forex.priceData).indexOf('connected')===0?'ok':'warn',m.forex&&m.forex.priceData);h+=hrow('Equities price data',String(m.equities&&m.equities.priceData).indexOf('connected')===0?'ok':'warn',m.equities&&m.equities.priceData);}else h+=hrow('Readiness engine','bad',r.reason.message);
- r=rs[4];if(r.status==='fulfilled'){h+=hrow('Market providers (diagnostics)','ok','diagnostic endpoint reachable · '+r.value.ms+' ms');D.diag=r.value.data;}else h+=hrow('Market providers (diagnostics)','bad',r.reason.message);
+ r=rs[2];if(r.status==='fulfilled'){var m=r.value.data.markets||{};h+=hrow('Crypto price data',String(m.crypto&&m.crypto.priceData).indexOf('connected')===0?'ok':'warn',m.crypto&&m.crypto.priceData);h+=hrow('Forex price data',String(m.forex&&m.forex.priceData).indexOf('connected')===0?'ok':'warn',m.forex&&m.forex.priceData);h+=hrow('Equities price data',String(m.equities&&m.equities.priceData).indexOf('connected')===0?'ok':'warn',m.equities&&m.equities.priceData);}else h+=hrow('Readiness engine','bad',r.reason.message);
+ r=rs[3];if(r.status==='fulfilled'){h+=hrow('Market providers (diagnostics)','ok','diagnostic endpoint reachable · '+r.value.ms+' ms');D.diag=r.value.data;}else h+=hrow('Market providers (diagnostics)','bad',r.reason.message);
  h+='</table>';$('b-health').innerHTML=h;D.health=true;return {ms:ms,source:'Worker status endpoints'};
 }
 
@@ -319,31 +313,13 @@ async function loadSignal(){
  return {ms:r.ms,source:'ETI signal engine · '+(d.provider||'')};
 }
 
-/* ---------- paper account + history ---------- */
-async function loadKpi(){
- if(!S.token){$('b-kpi').innerHTML='<div class="empty">Enter the paper-trading token to load the simulated account. No figures are shown without a real account response.</div>';return {source:'not loaded'};}
- var rs=await Promise.allSettled([api('/api/paper/status',authHdr()),api('/api/paper/performance',authHdr())]);
- if(rs[0].status==='rejected')throw new Error(rs[0].reason.message==='unauthorized'?'token rejected (unauthorized)':rs[0].reason.message);
- var s=rs[0].value.data,p=rs[1].status==='fulfilled'?rs[1].value.data:null;D.paper=s;
- var wins=p&&p.windows?Object.keys(p.windows):[];var w=S.win&&wins.indexOf(S.win)>=0?S.win:(wins.indexOf('All')>=0?'All':wins[0]);var rep=w?p.windows[w]:null;
- var pct=function(x){return x==null?'—':(x*100).toFixed(1)+'%';};
- var h='<div class="kpis"><div class="kpi"><small>Equity (simulated)</small><b>'+fmt(s.equity,2)+'</b></div><div class="kpi"><small>Starting equity</small><b>'+fmt(s.startingEquity,2)+'</b></div><div class="kpi"><small>Open positions</small><b>'+esc(Array.isArray(s.openPositions)?s.openPositions.length:(s.openPositions&&typeof s.openPositions==='object'?Object.keys(s.openPositions).length:'—'))+'</b></div><div class="kpi"><small>Closed trades</small><b>'+esc(s.closedTrades)+'</b></div><div class="kpi"><small>Kill switch</small><b class="'+(s.killSwitch?'neg':'pos')+'">'+(s.killSwitch?'ACTIVE':'off')+'</b></div></div>';
- if(rep){h+='<div class="seg">'+wins.map(function(k){return '<button data-win="'+esc(k)+'" class="'+(k===w?'on':'')+'">'+esc(k)+'</button>';}).join('')+'</div><div class="kpis"><div class="kpi"><small>Net P/L ('+esc(w)+')</small><b class="'+(rep.netPnl>=0?'pos':'neg')+'">'+fmt(rep.netPnl,2)+'</b></div><div class="kpi"><small>Win rate</small><b>'+(rep.winRate==null?'withheld':pct(rep.winRate))+'</b><small>'+esc(rep.wins)+' wins / '+esc(rep.trades)+' trades</small></div><div class="kpi"><small>Profit factor</small><b>'+(rep.profitFactor==null?'withheld':fmt(rep.profitFactor,2))+'</b></div><div class="kpi"><small>Max drawdown</small><b class="neg">'+pct(rep.maxDrawdownPct)+'</b></div></div><div class="foot">'+esc(rep.note||'')+' '+esc(p.disclosure||'')+'</div>';}
- else h+='<div class="empty" style="margin-top:8px">Performance report unavailable.</div>';
- $('b-kpi').innerHTML=h;$('b-kpi').querySelectorAll('button[data-win]').forEach(function(b){b.onclick=function(){S.win=b.getAttribute('data-win');run('kpi',loadKpi);};});
- return {ms:rs[0].value.ms,source:'paper trading engine (SIMULATED)'};
-}
+/* ---------- history ---------- */
 async function loadHistory(){
  if(!S.token){$('b-history').innerHTML='<div class="empty">Enter the token above to load execution history.</div>';return {source:'not loaded'};}
  var r=await api('/api/execution/history',authHdr());var recs=r.data.records||[];
  if(!recs.length){$('b-history').innerHTML='<div class="empty">No ETI execution records found.</div>';return {ms:r.ms,source:'execution audit log'};}
  $('b-history').innerHTML='<div class="scroll"><table><tr><th>Time (UTC)</th><th>Broker / mode</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Initiator</th><th>Order ID</th></tr>'+recs.map(function(v){var s=v.executionSource||{};return '<tr><td>'+esc(v.executedAt)+'</td><td>'+esc(v.broker)+' / '+esc(v.mode)+'</td><td>'+esc(v.symbol)+'</td><td class="'+(v.side==='buy'?'pos':'neg')+'">'+esc(v.side)+'</td><td>'+esc(v.quantity)+'</td><td>'+esc(s.sourceName)+' ('+esc(s.actorId)+')</td><td>'+esc(v.brokerOrderId||v.clientOrderId)+'</td></tr>';}).join('')+'</table></div>';
  return {ms:r.ms,source:'execution audit log'};
-}
-async function loadLimits(){
- if(!S.token)return {source:'not loaded'};var r=await api('/api/paper/status',authHdr());var c=r.data.config||{};
- $('b-limits').innerHTML='<table>'+Object.keys(c).map(function(k){return '<tr><td>'+esc(k)+'</td><td>'+esc(typeof c[k]==='object'?JSON.stringify(c[k]):c[k])+'</td></tr>';}).join('')+'</table><div class="foot">Read-only. Limits are enforced server-side by the paper engine and the in-process order safeguards, never by this page.</div>';
- return {ms:r.ms,source:'paper trading engine'};
 }
 
 /* ---------- intelligence ---------- */
@@ -437,10 +413,9 @@ async function runAnalysis(){
 
 /* ---------- risk ---------- */
 async function loadRisk(){
- var rs=await Promise.allSettled([api('/api/execution/status'),api('/api/futures/status')]);if(rs[0].status==='rejected')throw new Error(rs[0].reason.message);
+ var rs=await Promise.allSettled([api('/api/execution/status')]);if(rs[0].status==='rejected')throw new Error(rs[0].reason.message);
  var d=rs[0].value.data,f=rs[1].status==='fulfilled'?rs[1].value.data:null;
  var rows=[['Execution mode',d.mode],['Live trading available',d.live_trading_available],['Safeguards',d.safeguards&&d.safeguards.engine],['Max order quantity',d.safeguards&&d.safeguards.max_order_quantity],['Duplicate window (s)',d.safeguards&&d.safeguards.duplicate_window_seconds],['External risk gateway',d.external_risk_gateway],['Readiness gate',d.readiness_gate],['Kill switch',d.kill_switch],['Audit log configured',d.audit_log_configured],['Withdrawal permissions enabled',d.withdrawal_permissions],['Alpaca paper configured',d.alpaca_paper_configured],['Binance testnet configured',d.binance_testnet_configured]];
- if(f){rows.push(['Futures testnet enabled',f.enabled],['Futures credentials configured',f.credentials_configured],['Futures caps configured',f.caps_configured],['Futures hard leverage cap',f.max_leverage_hard_cap],['Futures risk gate configured',f.risk_gate_configured],['Live futures',f.live_futures]);}
  var show=function(v){return v===true?'yes':v===false?'no':(v==null?'not reported':String(v));};
  $('b-risk').innerHTML='<table>'+rows.map(function(r){return '<tr><td>'+esc(r[0])+'</td><td><b>'+esc(show(r[1]))+'</b></td></tr>';}).join('')+'</table><div class="foot">Read-only view. Live trading can only be activated through the separate authenticated process; no button here can do it.</div>';
  return {ms:rs[0].value.ms,source:'execution status endpoints'};
@@ -458,8 +433,6 @@ async function execIntel(){
 }
 async function autoStatus(){
  var ex=S.exec||null;var h='<table><tr><td>Environment</td><td><b>'+(ex?(ex.live_trading_enabled?'LIVE SWITCH ON':'PAPER / TESTNET (live disabled)'):'unknown (status unavailable)')+'</b></td></tr><tr><td>Live activation</td><td>'+(ex?(ex.live_activation_configured?'configured (separate secret required per order)':'not configured'):'unknown')+'</td></tr></table>';
- if(S.token){try{var r=await api('/api/paper/status',authHdr());var sc=r.data.scheduler||{};h+='<table><tr><td>Paper auto-execute</td><td><b>'+(sc.autoExecute?'ON':'OFF')+'</b></td></tr><tr><td>Scheduled symbols</td><td>'+esc((sc.symbols||[]).join(', ')||'none')+'</td></tr><tr><td>Last scheduled run</td><td>'+esc(sc.lastRun?JSON.stringify(sc.lastRun):'none recorded')+'</td></tr></table>';}catch(e){h+='<div class="err">Paper status unavailable: '+esc(e.message)+'</div>';}}
- else h+='<div class="empty">Enter the paper-trading token on the Trading Dashboard to see auto-execute state.</div>';
  openModal('Auto Trade status',h+'<div class="foot">Auto-trading is configured on the server and cannot be switched on from this page. No dashboard control can enable live trading.</div>');
 }
 async function backtest(){
@@ -481,12 +454,12 @@ function exportReport(){
 var VIEWS=['command','trading','intel','security','elite','agents','risk'];
 var LOADERS={
  command:function(){run('health',loadHealth);overview();},
- trading:function(){run('market',loadMarket);run('signal',loadSignal);run('kpi',loadKpi);run('history',loadHistory);},
+ trading:function(){run('market',loadMarket);run('signal',loadSignal);run('history',loadHistory);},
  intel:function(){secTabs();run('sec',loadSec);run('research',loadResearch);run('providers',loadProviders);run('readiness',loadReadiness);setTimeout(loadFeeds,2500);},
  security:function(){threats();},
  elite:function(){run('elist',loadElite);},
  agents:function(){run('agents',loadAgents);},
- risk:function(){run('risk',loadRisk);run('limits',loadLimits);}
+ risk:function(){run('risk',loadRisk);}
 };
 reg.elist=null;
 async function overview(){
@@ -515,7 +488,7 @@ window.addEventListener('hashchange',function(){showView((location.hash||'#comma
 $('tf').innerHTML=TFS.map(function(t){return '<button data-tf="'+t+'" class="'+(t===S.interval?'on':'')+'">'+t+'</button>';}).join('');
 $('tf').querySelectorAll('button').forEach(function(b){b.onclick=function(){S.interval=b.getAttribute('data-tf');save();$('tf').querySelectorAll('button').forEach(function(x){x.classList.toggle('on',x===b);});run('market',loadMarket);run('signal',loadSignal);};});
 $('symbol').value=S.symbol;$('symbol').onchange=function(){S.symbol=$('symbol').value;save();if(S.view==='trading'||S.view==='agents'||S.view==='command')refreshView();};
-$('tokenGo').onclick=function(){S.token=$('token').value;run('kpi',loadKpi);run('history',loadHistory);if(S.view==='risk')run('limits',loadLimits);};
+$('tokenGo').onclick=function(){S.token=$('token').value;run('history',loadHistory);};
 $('chain').innerHTML='<option value="1">Ethereum</option><option value="56">BNB Chain</option><option value="137">Polygon</option><option value="42161">Arbitrum</option><option value="8453">Base</option><option value="10">Optimism</option><option value="43114">Avalanche</option>';
 $('chk').onclick=function(){var a=$('addr').value.trim();if(!a){$('b-token').innerHTML='<div class="err">Enter a contract address.</div>';return;}checkToken($('chain').value,a);};
 $('elq').oninput=function(){clearTimeout(window.__elt);window.__elt=setTimeout(function(){S.trader=null;run('elist',loadElite);},300);};

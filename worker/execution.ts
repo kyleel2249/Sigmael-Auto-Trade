@@ -20,7 +20,6 @@ import { journalExecution, journalRejection } from "./journal/hooks.ts";
 import { readinessForOrder } from "./readiness/api.ts";
 import { authenticate, can, isOperator, type EnvScope } from "./auth/session.ts";
 import { credentialReport, markInvalid } from "./auth/credentials.ts";
-import { placeInternal, recordExchangeOrder, type EngineEnv } from "./portfolio/engine.ts";
 import {
   AUDIT_TTL_SECONDS, ALPACA_PAPER_BASE, BINANCE_TESTNET_BASE, duplicateWindowSeconds, evaluateFunds, hmacHex, legacyGatewayConfigPresent, loadPaperAccount,
   recordRejection, releaseReservation, reserveOrder, settleReservation, summariseRequest, summariseSource,

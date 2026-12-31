@@ -114,7 +114,7 @@ test("every static element id the script looks up exists in the page (no dead pa
   const used = [...script.matchAll(/\$\('([A-Za-z0-9_-]+)'\)/g)].map(m => m[1]);
   const missing = [...new Set(used)].filter(id => !ids.has(id) && !dynamic.has(id));
   assert.deepEqual(missing, []);
-  for (const k of ["health", "market", "signal", "kpi", "history", "sec", "research", "providers", "readiness", "feeds", "token", "threats", "elist", "eprof", "agents", "agrun", "risk", "limits"]) assert.ok(ids.has("b-" + k), "panel body b-" + k);
+  for (const k of ["health", "market", "signal", "history", "sec", "research", "providers", "readiness", "feeds", "token", "threats", "elist", "eprof", "agents", "agrun", "risk"]) assert.ok(ids.has("b-" + k), "panel body b-" + k);
 });
 
 test("the page makes no fabricated-data claims: no hard-coded performance figures and soon-items are disabled", () => {

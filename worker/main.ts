@@ -1,3 +1,4 @@
+import { openStore } from "./portfolio/store.ts";
 import { agentSchedule, MONITOR_HEARTBEAT } from "./agents/schedule.ts";
 /**
  * Worker entrypoint. Layers, outermost first:
@@ -9,7 +10,6 @@ import { agentSchedule, MONITOR_HEARTBEAT } from "./agents/schedule.ts";
  *   0. command centre (/command) and global-intelligence API (/api/intel/*)
  *   1. ETI algorithmic-intelligence API (/api/algo/*)
  *   1.5 multi-market intelligence (/api/markets/*, read-only planning endpoints; no quotes or orders)
- *   2. futures agents + gateway + monitor (/api/agents/futures/*, /api/futures/*, /agents/futures)
  *   3. multi-agent system (/api/agents/*, /agents)
  *   4. the existing application (worker/index.ts), left unchanged, which handles every other route.
  * Company management (/api/company/*, see docs/COMPANY.md) and corporate treasury (/api/treasury/*: immutable double-entry ledger with separate
@@ -25,7 +25,6 @@ import { withAlgo } from "./algo/route.ts";
 
 import { withAgents } from "./agents/route.ts";
 import { scheduleAgentAutopilot } from "./agents/autopilot.ts";
-import { withFutures } from "./agents/futures-route.ts";
 import { withCommand } from "./command/route.ts";
 import { scheduledAutopilotEnv } from "./trade-desk/control.ts";
 import { phoneOnly } from "./phone/only.ts";
@@ -36,7 +35,6 @@ import { withDailyReport } from "./daily/route.ts";
 import { runDailyReportCycle } from "./daily/api.ts";
 import { withPro } from "./pro/route.ts";
 import { withWallet } from "./wallet/route.ts";
-import { runFuturesMonitor } from "./futures-monitor.ts";
 
 
 
@@ -46,8 +44,6 @@ import { runFuturesMonitor } from "./futures-monitor.ts";
 
 
 import { maintain as maintainAuth } from "./auth/session.ts";
-import { runPortfolioCycle } from "./portfolio/routes.ts";
-import { openStore } from "./portfolio/store.ts";
 import { withJournal } from "./journal/route.ts";
 import { withCompany } from "./company/route.ts";
 import { withTreasury } from "./treasury/route.ts";
@@ -63,8 +59,7 @@ import { withSecurityHeaders } from "./security/headers.ts";
 import { SMC_INTELLIGENCE_CSS, SMC_INTELLIGENCE_JS } from "./ui/smc-intelligence.ts";
 import { withBybitAccount } from "./bybit/route.ts";
 import { withBitget } from "./bitget/route.ts";
-import { readOperationalConfig, isOperationalIntervalDue } from "./operational-config.ts";
-import { runMarkToMarket, runPortfolioReconciliation } from "./operational-monitor.ts";
+import { isOperationalIntervalDue } from "./operational-config.ts";
 
 
 
@@ -85,7 +80,6 @@ const withMarkets = (next: any) => ({ fetch: (request: Request, env: any) => han
 // Written as a sequential chain (instead of one deeply nested expression) so that bracket balance can never break the build again.
 const coreLayers: Array<(next: any) => any> = [
   withAgents,
-  withFutures,
   withAlgo,
   withMarkets,
   withCommand,
@@ -127,11 +121,8 @@ export default {
   fetch: async (request: Request, env: any) => app.fetch(request, withD1KvCompatibility(withDefaultVars(env))),
   async scheduled(event: { cron?: string }, env: any, ctx: { waitUntil(p: Promise<unknown>): void }) {
     env = withD1KvCompatibility(withDefaultVars(env));
-    // One minute-level dispatcher runs all operational monitors without adding Cron Triggers.
-    // MTM is independent of the agent cycle; reconciliation is an internal-ledger self-check,
-    // not a claim that exchange accounts have been reconciled. Investor monitoring is read-only.
+    // One minute-level dispatcher runs the housekeeping without adding Cron Triggers.
     if (event.cron === MONITOR_CRON) {
-      const operational = readOperationalConfig(env);
       const monitorNow = Date.now();
       // Expired compatibility keys are ignored on reads and physically collected once daily.
       // This avoids turning every cache miss into a D1 DELETE while bounding storage growth.
@@ -142,20 +133,14 @@ export default {
         if (portfolioStore?.kind === "d1")
           ctx.waitUntil(portfolioStore.pruneExpiredKv(monitorNow).catch(e => console.error("ETI portfolio KV cleanup failed", e instanceof Error ? e.message : e)));
       }
-      if (isOperationalIntervalDue(monitorNow, operational.monitoring.mtmIntervalSeconds))
-        ctx.waitUntil(runMarkToMarket(env, monitorNow).catch(e => console.error("ETI MTM monitor failed", e instanceof Error ? e.message : e)));
-      if (isOperationalIntervalDue(monitorNow, operational.monitoring.reconcileIntervalSeconds))
-        ctx.waitUntil(runPortfolioReconciliation(env, monitorNow).catch(e => console.error("ETI internal reconciliation failed", e instanceof Error ? e.message : e)));
           }
 
     // Run the six portfolio-bound agents on the one-minute and fifteen-minute schedules.
     if (agentSchedule(env) === "auto" && !phoneOnly(env)) scheduleAgentAutopilot(event.cron, await scheduledAutopilotEnv(env), app, ctx);
     if (event.cron === MONITOR_CRON) {
       if (env.ETI_EXECUTION_LOG) ctx.waitUntil(env.ETI_EXECUTION_LOG.put(MONITOR_HEARTBEAT, JSON.stringify({ at: new Date().toISOString() }), { expirationTtl: 86400 }).catch(() => undefined));
-      if (!phoneOnly(env)) ctx.waitUntil(runFuturesMonitor(env).catch(() => undefined));
       ctx.waitUntil(runJournalCycle(env).then(() => undefined, () => undefined)); // journal backfill (throttled inside) and prediction evaluation
       ctx.waitUntil(runProfitCycle(env as any).then(() => undefined, e => console.error("profit cycle failed", e instanceof Error ? e.message : e))); // recognise confirmed simulated results and allocate (throttled inside)
-      if (!phoneOnly(env)) ctx.waitUntil(runPortfolioCycle(env).then(() => undefined, e => console.error("portfolio cycle failed", e instanceof Error ? e.message : e))); // match resting paper orders and exits on every closed 1m bar; sync testnet fills
       return;
     }
     ctx.waitUntil(runProviderProbe(env).then(() => undefined, () => undefined)); // refresh provider status and data freshness

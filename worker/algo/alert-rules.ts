@@ -20,7 +20,7 @@ export function paperCycleAlerts(s: CycleSummary): AlertEvent[] {
       else if (t === "TPSL") out.push(ev({ ...base, type: "stop_activated", severity: "info", title: `TPSL exit on ${it.symbol} (paper)`, detail: "The trailing profit stop closed the paper position in profit.", dedupeKey: `tpsl:${k}` }));
       else if (t === "TPSL") out.push(ev({ ...base, type: "stop_activated", severity: "info", title: `TPSL exit on ${it.symbol} (paper)`, detail: "The trailing profit stop closed the paper position in profit.", dedupeKey: `tpsl:${k}` }));
       else if (t === "STOP") out.push(ev({ ...base, type: "stop_loss_hit", severity: "warning", title: `Stop hit on ${it.symbol} (paper)`, detail: "The paper position was stopped out.", dedupeKey: `stop:${k}` }));
-      else if (t === "CLOSED") out.push(ev({ ...base, type: "position_closed", severity: "info", title: `Paper position closed: ${it.symbol}`, detail: "See /api/paper/performance for the result.", dedupeKey: `closed:${k}` }));
+      else if (t === "CLOSED") out.push(ev({ ...base, type: "position_closed", severity: "info", title: `Paper position closed: ${it.symbol}`, detail: "See the trade history for the result.", dedupeKey: `closed:${k}` }));
       else if (t === "KILL_SWITCH") out.push(ev({ ...base, type: "kill_switch", severity: "critical", title: "Kill switch engaged", detail: `Raised while managing ${it.symbol}.`, dedupeKey: `ks:${k}` }));
     }
     if (it.action === "evaluate" && it.event === "OPENED") out.push(ev({ ...base, type: "trade_executed", severity: "info", title: `Paper ${it.decision ?? "trade"} opened on ${it.symbol}`, detail: (it.reasons ?? []).slice(0, 3).join(" | ") || "Opened by the scheduled paper cycle.", dedupeKey: `open:${k}` }));

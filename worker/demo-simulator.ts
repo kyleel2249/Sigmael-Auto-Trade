@@ -74,6 +74,15 @@ const readPending = async (kv: KV, symbol: string) => {
   return p && p.quantity > 0 ? p : null;
 };
 const dropPending = (kv: KV, symbol: string) => kv.put(pendingKey(symbol), "null", { expirationTtl: 60 });
+/** Cancel one resting Demo order. Returns false when there is none with that id. */
+export async function cancelDemoPending(env: DemoEnv, clientOrderId: string, now = Date.now()): Promise<boolean> {
+  const o = (await demoPending(env)).find((x) => x.clientOrderId === clientOrderId);
+  if (!o || !env.ETI_EXECUTION_LOG) return false;
+  await recordUnfilled(env.ETI_EXECUTION_LOG, o, "cancelled", "Cancelled from the trade desk", now);
+  await dropPending(env.ETI_EXECUTION_LOG, o.symbol);
+  return true;
+}
+
 export async function demoPending(env: DemoEnv): Promise<DemoPending[]> {
   const kv = env.ETI_EXECUTION_LOG;
   if (!kv) return [];

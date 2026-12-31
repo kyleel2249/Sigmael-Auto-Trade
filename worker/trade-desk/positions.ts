@@ -7,7 +7,6 @@ import { describeTrail, tpslActivation, tpslConfig } from "./tpsl.ts";
 import { compliantTrailing } from "./tpsl-live.ts";
 import { loadMinuteBars } from "../algo/market-inputs.ts";
 import { bitgetGetSigned, getFills, getPositions } from "../bitget/api.ts";
-import { openStore } from "../portfolio/store.ts";
 import { demoCloseFloor, demoPositions } from "../demo-simulator.ts";
 import { closeFloor } from "../profit/close-guard.ts";
 import { oandaConfigured, oandaOpenTrades } from "../oanda.ts";
@@ -159,38 +158,6 @@ export async function oandaPositions(env: any, deps: { fetchImpl?: typeof fetch 
 // ---------------------------------------------------------------------------------------------- simulated and testnet books
 const price = async (env: any, symbol: string): Promise<number | null> => { try { return positive((await loadMinuteBars(env, symbol, null, Date.now())).price); } catch { return null; } };
 
-/** ETI internal paper and exchange testnet ledgers. `marks` are prices the caller already has. */
-export async function ledgerPositions(env: any, ledger: any, environment: "internal_paper" | "exchange_testnet", monitorAlive: boolean, marks: Record<string, number | null> = {}) {
-  const kv = env.ETI_EXECUTION_LOG, held = (Object.values(ledger.positions ?? {}) as any[]).filter((p) => Number(p.qty) > 0), internal = environment === "internal_paper";
-  if (!held.length) return [] as OpenPosition[];
-  const records = await keys(kv, internal ? "exec:paper:rec:" : "order:"), orders = Object.values(ledger.orders ?? {}) as any[];
-  return Promise.all(held.map(async (p): Promise<OpenPosition> => {
-    const current = marks[p.symbol] ?? (await price(env, p.symbol)), mark = current ?? positive(ledger.marks?.[p.symbol]), entry = Number(p.avgEntry), size = Number(p.qty), pnl = mark === null ? null : (mark - entry) * size;
-    const opening = String(p.fillIds?.[0] ?? "").split("|")[0], openingOrder: any = ledger.orders?.[opening], cid = openingOrder?.clientOrderId ?? opening.replace(/^paper-/, "");
-    const key = records.find((k) => k.endsWith(":" + cid)), record = key ? await parse(kv, key) : null;
-    const lv = p.levels ?? { stop: null, tp: [], hit: [] }, targets = (lv.tp ?? []) as (number | null)[], config = tpslConfig(env);
-    const store = internal ? openStore(env, "internal_paper") : null, trail = store ? await store.kvGet<any>("tpsl:" + p.id, null).catch(() => null) : null;
-    const lines = [internal ? describeTrail(trail, entry, "long", config) : "", ...targets.map((t, i) => (t === null ? "" : `TP${i + 1} at ${t} (${[40, 30, 30][i]}%) · ${lv.hit?.[i] ? "filled" : "waiting"}`))].filter(Boolean);
-    const state: TpslState = !internal ? (lines.length ? "alert_only" : "none") : trail?.stop ? "active" : "waiting";
-    const tpsl: Tpsl = { state, lines, trailing: trail?.stop ? "Exits at " + +trail.stop.toPrecision(8) : "Not armed: not far enough in profit",
-      summary: internal ? describeTrail(trail, entry, "long", config) : state === "none" ? "No TPSL on the testnet" : "Testnet levels are alert only; no exchange order" };
-    const attention = internal ? [] : [tpsl.summary];
-    if (current === null) attention.push(mark === null ? "No current price" : "Price is not live: showing the last recorded one");
-    if (internal && !monitorAlive) attention.push("The scheduler that executes this TPSL has not reported recently");
-    const fills = ((ledger.fills ?? []) as any[]).filter((f) => f.positionId === p.id);
-    const info = record ? await who(kv, record, cid, "from the order that opened the position") : { ...UNKNOWN, strategy: p.strategy ?? "Not recorded", agent: openingOrder?.venue ?? "Not recorded" };
-    return {
-      key: `${environment}:${p.symbol}`, book: internal ? "paper" : "testnet", venue: internal ? "ETI Paper (demo)" : "Exchange testnet (" + p.venue + ")", symbol: p.symbol, side: "long", size, entry, mark, pnl,
-      pnlPct: pnl === null || !entry ? null : (pnl / (entry * size)) * 100, leverage: 1, margin: entry * size, openedAt: p.openedAt ?? null, stop: trail?.stop ?? null, target: targets.find((t, i) => t !== null && !lv.hit?.[i]) ?? null, tpsl, ...info,
-      exitPlan: fills.some((f) => f.side === "sell") ? "Partly exited: " + fills.filter((f) => f.side === "sell").map((f) => `${f.qty} @ ${f.price} (${ledger.orders?.[f.orderId]?.reason ?? "manual"})`).join("; ") : "No exit yet. " + (internal ? "The TPSL exits only in profit; there is no stop loss." : "Exit is manual."),
-      executions: fills.map((f) => `${when(f.at)} · ${f.side} ${f.qty} @ ${f.price}${f.fee === null ? "" : " · fee " + Number(f.fee).toFixed(4)}`),
-      orders: orders.filter((o) => o.symbol === p.symbol && o.createdAt >= (p.openedAt ?? 0) - 1000).map((o) => `${o.side} ${o.type} ${o.qty} · ${o.status}${o.reason ? " · " + o.reason : ""}`),
-      attention, monitored: internal && monitorAlive ? "Checked every minute by the paper engine" : null,
-      canClose: true, canPartial: true,
-    };
-  }));
-}
-
 /** Credential-free Demo futures positions (long and short). */
 export async function simPositions(env: any): Promise<OpenPosition[]> {
   const held = await demoPositions(env, (s) => price(env, s));
@@ -205,18 +172,4 @@ export async function simPositions(env: any): Promise<OpenPosition[]> {
       monitored: "Checked every minute", canClose: true, canPartial: true,
     };
   });
-}
-
-/** Exchange testnet positions, shown beside the Demo wallet. They are held by the exchange, not by this app. */
-export async function testnetPositions(env: any, now = Date.now()) {
-  const warnings: string[] = [];
-  try {
-    const s = openStore(env, "exchange_testnet");
-    if (!s) return { positions: [] as OpenPosition[], warnings };
-    const beat = JSON.parse((await env.ETI_EXECUTION_LOG?.get(MONITOR_HEARTBEAT)) || "null");
-    return { positions: await ledgerPositions(env, (await s.ledger()).ledger, "exchange_testnet", !!beat && now - Date.parse(beat.at) < 180_000), warnings };
-  } catch {
-    warnings.push("Testnet positions could not be read");
-    return { positions: [] as OpenPosition[], warnings };
-  }
 }

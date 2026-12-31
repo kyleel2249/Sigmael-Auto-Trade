@@ -1,7 +1,6 @@
 /** Six portfolio-bound trading agents only; shared evidence modules are not trader cards. */
 import { AGENT_ROSTER } from "../agents/types.ts";
 import { tradingAssignmentByAgentId } from "../agents/portfolio-config.ts";
-import { openStore } from "../portfolio/store.ts";
 import { readRecords } from "./unknown.ts";
 import type { Control } from "./control.ts";
 import { tradeHistory, type Trade } from "./history.ts";
@@ -32,7 +31,7 @@ export async function workforce(env: any, mode: "live" | "demo", control: Contro
     json(kv, "agent-autopilot:last:day_trading"), json(kv, "agent-autopilot:heartbeat"),
   ]);
   const mine = records.map((r: any) => r.record).filter((r: any) => (r.mode === "live") !== demo);
-  const ledger: any = demo ? await guard("Paper ledger", (async () => (await openStore(env, "internal_paper")?.ledger())?.ledger ?? null)(), null) : null;
+  const ledger: any = null;
   // Closed trades of this mode from every book, so performance covers the venue the agents really traded on.
   const past: Trade[] = (await guard("Trade history", tradeHistory(env, mode), null))?.trades ?? [];
   const alive = !!beat && Number.isFinite(Date.parse(beat.at)) && now - Date.parse(beat.at) < 180_000;

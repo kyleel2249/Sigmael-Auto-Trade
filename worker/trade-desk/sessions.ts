@@ -2,9 +2,8 @@
  * (Start to Stop, split at UTC midnight); activity outside any run is grouped by UTC day. */
 import { bitgetCreds } from "../bitget/api.ts";
 import { oandaConfigured } from "../oanda.ts";
-import { openStore } from "../portfolio/store.ts";
 import { readControl, type Control } from "./control.ts";
-import { cycleEvents, ledgerEvents, recordEvents, storedEvents, type FeedEvent } from "./feed.ts";
+import { cycleEvents, recordEvents, storedEvents, type FeedEvent } from "./feed.ts";
 import { readRows } from "../records/ledger.ts";
 import { tradeHistory, type Trade } from "./history.ts";
 import type { Report } from "./intelligence.ts";
@@ -108,7 +107,6 @@ export async function sessionBody(env: any, s: Session, now = Date.now()): Promi
       if (c && (c.mode === "bitget_live") === live) events.push(...cycleEvents(c));
     }
   }, undefined);
-  if (!live) await safe("paper ledger", async () => { events.push(...ledgerEvents((await openStore(env, "internal_paper")?.ledger())?.ledger).filter((e) => inside(e.at))); }, undefined);
   await safe("saved records", async () => { events.push(...storedEvents(await readRows(env, mode, { from: s.from, to: end }))); }, undefined);
   const log = [...new Map(events.map((e) => [e.id, e])).values()].sort((a, b) => a.at - b.at);
   const alerts: any[] = (await safe("alerts", async () => parse(await kv.get("notify:list:" + mode)) ?? [], [] as any[])).filter((n: any) => inside(n.at)).sort((a: any, b: any) => a.at - b.at);

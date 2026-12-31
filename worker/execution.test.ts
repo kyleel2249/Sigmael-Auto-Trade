@@ -83,7 +83,7 @@ test("execution source contains no external risk gateway or live broker hosts", 
     const text = readFileSync(file, "utf8");
     assert.ok(!/ETI_RISK_GATE|makeGatePreflight|riskGateConfigured|risk_gate_not_configured|live_without_risk_gate|risk-gateway\/preflight/i.test(text), file);
   }
-  for (const file of ["execution.ts", "safeguards.ts", "futures.ts"]) {
+  for (const file of ["execution.ts", "safeguards.ts"]) {
     const text = readFileSync(new URL("./" + file, import.meta.url), "utf8");
     assert.ok(!/https:\/\/api\.alpaca\.markets|api\.binance\.com\/api\/v3\/order|ALPACA_LIVE|BINANCE_LIVE|ETI_LIVE_ACTIVATION|ETI_LIVE_MAX/.test(text), file);
   }
