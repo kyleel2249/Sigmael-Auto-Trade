@@ -215,7 +215,6 @@ class PhoneDirect(context: Context) {
     private fun countOrder() = prefs.edit().putString("day", today()).putInt("dayCount", ordersToday() + 1).commit()
 
     /** One agent cycle, decided, signed and sent on this phone. No server is contacted. */
-    @Suppress("UNUSED_PARAMETER")
     suspend fun runCycle(server: TradeApiClient, style: DeskStyle, leverage: Int, marginMode: String, once: Boolean = false): String = trading.withLock {
         io { api ->
             val assets = api.assets()
@@ -271,6 +270,9 @@ class PhoneDirect(context: Context) {
                     api.place(order, MAX_ENTRY_DRIFT_PCT)
                     open += symbol
                     lines += "$symbol ${intent.getString("side")} order sent"
+                    // Live agent orders are copied into Demo for comparison; a Demo refusal never affects Live.
+                    if (runCatching { server.mirrorToDemo(symbol, intent.getString("side"), quantity, price, order.takeProfit, intent.getString("clientOrderId"), style, leverage, marginMode) }.getOrDefault(false))
+                        lines += "$symbol also recorded in Demo"
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

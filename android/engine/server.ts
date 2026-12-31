@@ -57,7 +57,7 @@ function migrate(): Promise<void> {
 
 /** Rebuilt for each call so that keys added or removed in the app take effect at once. */
 function environment() {
-  return { ...__VARS__, ...JSON.parse(g.SigmaelNative.secrets()), ...databases };
+  return { ...__VARS__, ETI_DEMO_BOOK_FILLS: "true", ...JSON.parse(g.SigmaelNative.secrets()), ...databases };
 }
 
 function context() {

@@ -229,6 +229,48 @@ class TradeApiClient {
             "Bitget Demo accepted order (ID " + reply.json.optString("brokerOrderId", "unknown") + "). Confirm fill in Bitget Demo history."
         }
 
+    /** The Demo account as the on-phone engine holds it, and whether Demo agents are on. */
+    suspend fun demoWallet(): DemoWallet = io("Demo wallet unavailable.") {
+        val reply = request("/api/demo/state")
+        val account = reply.json.optJSONObject("account")
+        if (!reply.ok || account == null) throw TradeException("Demo wallet unavailable: " + reply.error())
+        fun rows(key: String) = (reply.json.optJSONArray(key) ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }
+        val agents = runCatching { request("/api/autotrade").json }.getOrNull()
+        DemoWallet(
+            balance = account.optDouble("balance"),
+            orders = reply.json.optInt("orders"),
+            fills = reply.json.optInt("fills"),
+            positions = rows("positions").map {
+                DemoHolding(it.optString("symbol"), it.optString("direction").uppercase(), it.optDouble("quantity"), it.optDouble("entryPrice"), it.optDouble("takeProfit").takeIf { tp -> tp > 0 })
+            },
+            trades = rows("closed").asReversed().map {
+                DemoClosed(it.optString("symbol"), if (it.optString("side") == "buy") "LONG" else "SHORT", it.optDouble("entry"), it.optDouble("exit"), it.optDouble("net"))
+            },
+            autoOn = agents?.optBoolean("enabled") == true && agents.optString("mode") != "live"
+        )
+    }
+
+    /** Closes a whole Demo position at the market, at a profit or a loss. */
+    suspend fun closeDemo(symbol: String): String = io("Demo close failed: network unavailable.") {
+        val reply = request("/api/demo/close", JSONObject().put("symbol", symbol), cookie = session())
+        if (!reply.ok) throw TradeException(reply.error())
+        "Demo position closed. No exchange order was sent."
+    }
+
+    /** Records a copy of a Live agent order in the Demo account. It can never reach an exchange. */
+    fun mirrorToDemo(symbol: String, side: String, quantity: Double, price: Double, takeProfit: Double?, agentOrderId: String, style: DeskStyle, leverage: Int, marginMode: String): Boolean {
+        val agentId = TradeRules.agentFor(symbol, style) ?: return false
+        val strategy = TradeRules.strategyFor(symbol) ?: return false
+        val source = JSONObject().put("actorType", "automation").put("actorId", agentId).put("strategyId", strategy).put("sourceName", "Live mirror")
+        val body = JSONObject().put("broker", "bitget_demo").put("bitgetMarket", "usdt-futures").put("symbol", symbol).put("side", side)
+            .put("type", "market").put("strategyId", strategy).put("interval", style.interval).put("quantity", quantity)
+            .put("leverage", leverage).put("marginMode", marginMode).put("tradeSide", "open")
+            .put("referencePrice", price).put("referencePriceTimestamp", System.currentTimeMillis())
+            .put("clientOrderId", ("m-" + agentOrderId).take(36)).put("riskConfirmed", true).put("executionSource", source)
+            .put("plan", JSONObject().put("tp1", takeProfit ?: 0.0))
+        return request("/api/orders/live", body, cookie = session(), readTimeoutMs = 60_000).ok
+    }
+
     /** Erases the Demo account and restarts it with any positive balance. */
     suspend fun resetDemo(startingBalance: Double): String = io("Demo reset failed: network unavailable.") {
         val body = JSONObject().put("confirm", "RESET").put("startingBalance", startingBalance)

@@ -158,6 +158,10 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
 
     fun resetDemo(balance: Double) = perform { api.resetDemo(balance) }
 
+    suspend fun demoWallet() = api.demoWallet()
+
+    suspend fun closeDemo(symbol: String) = api.closeDemo(symbol)
+
     private fun save() {
         prefs.edit().putString("pairs", pairs.joinToString(",")).putString("active", active)
             .putStringSet("styles", styles.map { it.wire }.toSet())

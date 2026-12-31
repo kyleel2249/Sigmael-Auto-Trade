@@ -190,6 +190,8 @@ fun AssetsScreen(
 
         item(key = "wallet") { AgentSettingsCard(state, futures?.equityUsdt, hidden) }
 
+        item(key = "demo") { DemoWalletPanel(state) }
+
         item(key = "actions") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill("Add funds", Color.White, Color.Black, Modifier.weight(1f)) { action = "Add funds" }

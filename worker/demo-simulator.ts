@@ -3,7 +3,7 @@
  * Uses public market prices and keeps simulated futures positions, fills and P&L in the execution KV.
  * It never contacts a broker. Exits: manual close (full or partial), take-profit and TPSL (the trailing profit stop).
  * There is no stop-loss: `stop` on a position is the armed TPSL level and stays null until the trade is in profit.
- * No exit, manual or automatic, is filled unless it nets a profit after fees and slippage.
+ * Automatic and agent exits are only filled when they net a profit after fees and slippage; a manual close fills at any result.
  * A Worker agent's limit order the market has not reached rests until it fills or expires.
  */
 import { authenticate, sameOrigin } from "./auth/session.ts";
@@ -12,7 +12,7 @@ import { TRADING_SYMBOLS } from "./agents/portfolio-config.ts";
 import { advanceTrail, tpslConfig, type Trail } from "./trade-desk/tpsl.ts";
 
 type KV = { get(k: string): Promise<string | null>; put(k: string, v: string, o?: any): Promise<void>; delete?(k: string): Promise<void> };
-export type DemoEnv = { ETI_EXECUTION_LOG?: KV; ETI_KILL_SWITCH?: string; ETI_EXECUTION_TOKEN?: string; ETI_TPSL_CALLBACK_PCT?: string; ETI_TPSL_COST_PCT?: string; ETI_TPSL_MIN_PROFIT_PCT?: string };
+export type DemoEnv = { ETI_EXECUTION_LOG?: KV; ETI_KILL_SWITCH?: string; ETI_EXECUTION_TOKEN?: string; ETI_TPSL_CALLBACK_PCT?: string; ETI_TPSL_COST_PCT?: string; ETI_TPSL_MIN_PROFIT_PCT?: string; ETI_DEMO_BOOK_FILLS?: string };
 export type PriceOf = (symbol: string) => Promise<number | null>;
 export interface DemoPosition {
   symbol: string; direction: "long" | "short"; quantity: number; entryPrice: number; markPrice: number; unrealizedPnl: number; entryFee: number; leverage: number;
@@ -25,7 +25,7 @@ export interface DemoPending {
 export interface DemoTrade { ref: string; symbol: string; side: "buy" | "sell"; entry: number; exit: number; qty: number; openedAt: number; closedAt: number; gross: number; fees: number; net: number; agent: string; strategy: string; reason: string }
 
 export const DEMO_STARTING_BALANCE = 10_000;
-const FEE_RATE = 0.0006, SLIPPAGE_BPS = 2, LIMIT_TOLERANCE_BPS = 10, TTL = { expirationTtl: 60 * 60 * 24 * 180 };
+const FEE_RATE = 0.0006, SLIPPAGE_BPS = 1.5, LIMIT_TOLERANCE_BPS = 10, TTL = { expirationTtl: 60 * 60 * 24 * 180 };
 const ACCOUNT_KEY = "demo-sim:account";
 const positionKey = (symbol: string) => "demo-sim:position:" + symbol;
 const pendingKey = (symbol: string) => "demo-sim:pending:" + symbol;
@@ -35,6 +35,28 @@ const n = (v: unknown) => (v !== null && v !== "" && Number.isFinite(Number(v)) 
 const sign = (p: { direction: "long" | "short" }) => (p.direction === "long" ? 1 : -1);
 const refused = (error: string, status: number, extra: Record<string, unknown> = {}) => reply({ error, simulated: true, broker_contacted: false, ...extra }, status);
 export const marketPrice = (env: any): PriceOf => async (symbol) => { try { const p = Number((await loadMinuteBars(env, symbol, null, Date.now())).price); return p > 0 ? p : null; } catch { return null; } };
+
+const QUOTE_MAX_AGE_MS = 15_000;
+/**
+ * The price a market order would take: the ask to buy, the bid to sell. With ETI_DEMO_BOOK_FILLS on, a missing or old
+ * book returns null so no price is invented; otherwise the caller's reference price is used.
+ */
+async function executable(env: DemoEnv, symbol: string, buy: boolean, reference: number): Promise<number | null> {
+  if (env.ETI_DEMO_BOOK_FILLS !== "true") return reference;
+  try {
+    const res = await fetch("https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=" + encodeURIComponent(symbol), { signal: AbortSignal.timeout(5000) });
+    const body: any = await res.json();
+    const row = body?.data?.[0], bid = Number(row?.bidPr), ask = Number(row?.askPr), at = Number(row?.ts ?? body?.requestTime);
+    return res.ok && bid > 0 && ask >= bid && Math.abs(Date.now() - at) <= QUOTE_MAX_AGE_MS ? (buy ? ask : bid) : null;
+  } catch { return null; }
+}
+const COUNTS_KEY = "demo-sim:counts";
+type Counts = { orders: number; fills: number };
+const readCounts = (kv: KV) => read<Counts | null>(kv, COUNTS_KEY, null);
+async function count(kv: KV, orders: number, fills: number) {
+  const c = (await readCounts(kv)) ?? { orders: 0, fills: 0 };
+  await kv.put(COUNTS_KEY, json({ orders: c.orders + orders, fills: c.fills + fills }), TTL);
+}
 
 async function read<T>(kv: KV, key: string, fallback: T): Promise<T> {
   const raw = await kv.get(key);
@@ -94,9 +116,13 @@ export async function demoState(env: DemoEnv, priceOf?: PriceOf) {
   const openFees = positions.reduce((s, p) => s + p.entryFee, 0);
   const usedMargin = positions.reduce((s, p) => s + (p.entryPrice * p.quantity) / p.leverage, 0);
   const balance = start + realized - openFees, equity = balance + unrealized;
+  const counts = kv ? await readCounts(kv) : null;
+  // Accounts from before counting began show at least what their history proves.
+  const known = closed.length * 2 + positions.length;
   return {
     simulated: true as const, currency: "USDT",
-    account: { startingBalance: start, balance, equity, available: Math.max(0, equity - usedMargin), usedMargin, realized, unrealized, trades: closed.length,
+    orders: Math.max(counts?.orders ?? 0, closed.length + positions.length), fills: Math.max(counts?.fills ?? 0, known),
+    account: { startingBalance: start, balance, equity, available: Math.max(0, balance - usedMargin), usedMargin, realized, unrealized, trades: closed.length,
       winRate: closed.length ? (closed.filter((t) => t.net > 0).length / closed.length) * 100 : null },
     positions, closed, pending: await demoPending(env),
   };
@@ -108,15 +134,15 @@ export function demoCloseFloor(p: { direction: "long" | "short"; entryPrice: num
   return (p.entryPrice + (d * p.entryFee) / p.quantity) / ((1 - (d * SLIPPAGE_BPS) / 10_000) * (1 - d * FEE_RATE));
 }
 
-/** Closes all or part of a simulated position at `price`, only for a net profit. Returns null when nothing is held. */
-async function settle(kv: KV, symbol: string, price: number, reason: string, now: number, quantity?: number, oid?: string) {
+/** Closes all or part of a simulated position at `price`. Only a manual close (`allowLoss`) may take a loss. Returns null when nothing is held. */
+async function settle(kv: KV, symbol: string, price: number, reason: string, now: number, quantity?: number, oid?: string, allowLoss = false) {
   const p = await readPosition(kv, symbol);
   if (!p) return null;
   const qty = quantity && quantity > 0 ? Math.min(quantity, p.quantity) : p.quantity;
   const exit = price * (1 - (sign(p) * SLIPPAGE_BPS) / 10_000);
   const entryFee = p.entryFee * (qty / p.quantity), exitFee = exit * qty * FEE_RATE;
   const gross = (exit - p.entryPrice) * qty * sign(p), net = gross - entryFee - exitFee;
-  if (!(net > 0)) return { ok: false as const, error: "close_not_in_net_profit", message: symbol + " held: closing now would not net a profit.", simulated: true, broker_contacted: false, netIfClosed: net };
+  if (!allowLoss && !(net > 0)) return { ok: false as const, error: "close_not_in_net_profit", message: symbol + " held: closing now would not net a profit.", simulated: true, broker_contacted: false, netIfClosed: net };
   const id = oid ?? ("x" + now.toString(36) + symbol.slice(0, 6)).slice(0, 36);
   const at = new Date(now).toISOString();
   const trade: DemoTrade = { ref: "sim:" + id, symbol, side: p.direction === "long" ? "buy" : "sell", entry: p.entryPrice, exit, qty, openedAt: Date.parse(p.openedAt), closedAt: now, gross, fees: entryFee + exitFee, net, agent: p.agentId, strategy: p.strategyId, reason };
@@ -132,6 +158,7 @@ async function settle(kv: KV, symbol: string, price: number, reason: string, now
     clientOrderId: id, symbol, side, quantity: qty, referencePrice: price, reduceOnly: true, tradeSide: "close", order: fill, fill, position, trade, reason, at, executedAt: at,
     executionSource: { actorType: "automation", actorId: p.agentId, strategyId: p.strategyId, sourceName: p.agentId } };
   await record(kv, id, at, value);
+  await count(kv, 1, 1);
   return value;
 }
 
@@ -147,7 +174,10 @@ export async function placeDemoSimulatedOrder(env: DemoEnv, body: any, now = Dat
   const open = await readPosition(kv, symbol);
   if (body?.tradeSide === "close" || body?.reduceOnly === true) {
     if (!open || (open.direction === "long") !== (side === "sell")) return refused("no_matching_demo_position", 409, { symbol });
-    const result = await settle(kv, symbol, ref, "manual close", now, qty, oid);
+    const exitAt = await executable(env, symbol, side === "buy", ref);
+    if (exitAt === null) return refused("demo_market_data_stale", 409, { symbol });
+    const manual = body?.restIfUnreached !== true && body?.executionSource?.actorType !== "automation";
+    const result = await settle(kv, symbol, exitAt, "manual close", now, qty, oid, manual);
     return reply(result, result && !result.ok ? 409 : 201);
   }
   if (open) return refused("demo_position_already_open", 409, { symbol });
@@ -164,10 +194,15 @@ export async function placeDemoSimulatedOrder(env: DemoEnv, body: any, now = Dat
     const value = { ok: true, outcome: "resting", broker: "eti_demo_simulator", mode: "demo", environment: "bitget_demo", simulated: true, exchangeOrderPlaced: false, brokerContacted: false,
       brokerOrderId: "sim-" + oid, clientOrderId: oid, symbol, side, quantity: qty, referencePrice: ref, limitPrice: limit, order, executionSource: body?.executionSource ?? null, at };
     await record(kv, oid, at, value);
+    await count(kv, 1, 0);
     return reply(value, 201);
   }
-  const opened = await open_(env, kv, order, ref * (1 + ((side === "buy" ? 1 : -1) * SLIPPAGE_BPS) / 10_000), ref, body?.executionSource ?? null, now);
-  return "refused" in opened ? opened.refused : reply(opened.value, 201);
+  const entryAt = await executable(env, symbol, side === "buy", ref);
+  if (entryAt === null) return refused("demo_market_data_stale", 409, { symbol });
+  const opened = await open_(env, kv, order, entryAt * (1 + ((side === "buy" ? 1 : -1) * SLIPPAGE_BPS) / 10_000), ref, body?.executionSource ?? null, now);
+  if ("refused" in opened) return opened.refused;
+  await count(kv, 1, 0);
+  return reply(opened.value, 201);
 }
 
 /** Opens a position at `fillPrice`, charging the fee. */
@@ -186,6 +221,7 @@ async function open_(env: DemoEnv, kv: KV, o: DemoPending, fillPrice: number, re
     brokerOrderId: fill.orderId, clientOrderId: oid, symbol, side, quantity: qty, referencePrice: ref, order: fill, fill, position, executionSource, at, executedAt: at };
   await kv.put(positionKey(symbol), json(position), TTL);
   await record(kv, oid, at, value);
+  await count(kv, 0, 1);
   return { value };
 }
 
@@ -212,7 +248,9 @@ export async function sweepDemoPositions(env: DemoEnv, priceOf: PriceOf, now = D
     const reason = p.stop !== null && (price - p.stop) * d <= 0 ? "trailing profit stop"
       : p.takeProfit !== null && p.takeProfit !== undefined && (price - p.takeProfit) * d >= 0 ? "take profit" : null;
     if (reason) {
-      const result = await settle(kv, p.symbol, price, reason, now);
+      const exitAt = await executable(env, p.symbol, p.direction === "short", price);
+      if (exitAt === null) continue;
+      const result = await settle(kv, p.symbol, exitAt, reason, now);
       if (result?.ok) closed.push(p.symbol);
       continue;
     }
@@ -229,7 +267,9 @@ export async function closeDemoPosition(env: DemoEnv, symbol: string, fraction: 
   if (!p) return refused("no_matching_demo_position", 409, { symbol });
   const price = await priceOf(symbol);
   if (!price) return refused("price_unavailable", 503);
-  const result = await settle(kv, symbol, price, "manual close", now, fraction > 0 && fraction < 1 ? p.quantity * fraction : p.quantity);
+  const exitAt = await executable(env, symbol, p.direction === "short", price);
+  if (exitAt === null) return refused("demo_market_data_stale", 409, { symbol });
+  const result = await settle(kv, symbol, exitAt, "manual close", now, fraction > 0 && fraction < 1 ? p.quantity * fraction : p.quantity, undefined, true);
   return reply(result, result && !result.ok ? 409 : 200);
 }
 
@@ -257,6 +297,7 @@ export async function handleDemo(request: Request, env: any, priceOf: PriceOf = 
     for (const o of await demoPending(env)) await recordUnfilled(kv, o, "cancelled", "Demo account reset", now);
     for (const symbol of TRADING_SYMBOLS) { await dropPosition(kv, symbol); await dropPending(kv, symbol); }
     await kv.put(ACCOUNT_KEY, json({ closed: [], startingBalance }), TTL);
+    await kv.put(COUNTS_KEY, json({ orders: 0, fills: 0 }), TTL);
     return reply({ ok: true, ...(await demoState(env)) });
   }
   const symbol = String(body?.symbol ?? "").toUpperCase();

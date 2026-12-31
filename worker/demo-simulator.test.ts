@@ -104,3 +104,29 @@ test("demo routes require a session and reset needs confirmation", async () => {
   assert.equal((await post("/api/demo/reset", { confirm: "RESET" }, env.ETI_EXECUTION_TOKEN)).status, 200);
   assert.equal((await handleDemo(new Request("https://x.test/api/demo/state"), env, price(2500))).status, 200);
 });
+
+test("a manual close may take a loss, an agent close may not", async () => {
+  const env = storage();
+  await placeDemoSimulatedOrder(env, order({ quantity: 1 }), 1700000000000);
+  const agent = await placeDemoSimulatedOrder(env, order({ side: "buy", tradeSide: "close", quantity: 1, referencePrice: 2600, clientOrderId: "demo-close-001", executionSource: { actorType: "automation", actorId: "gold_scalper_short" } }), 1700000001000);
+  assert.equal(agent.status, 409);
+  const manual: any = await (await closeDemoPosition(env, "XAUUSDT", 1, price(2600), 1700000002000)).json();
+  assert.ok(manual.trade.net < 0);
+  const state = await demoState(env);
+  assert.equal(state.positions.length, 0);
+  assert.ok(state.account.balance < 10_000);
+  assert.equal(state.orders, 2);
+  assert.equal(state.fills, 2);
+});
+
+test("book fills buy at the ask, sell at the bid, and refuse without a fresh quote", async (t) => {
+  const env = { ...storage(), ETI_DEMO_BOOK_FILLS: "true" };
+  let at = Date.now();
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ code: "00000", data: [{ bidPr: "2499", askPr: "2501", ts: String(at) }] })));
+  const bought: any = await (await placeDemoSimulatedOrder(env, order({ side: "buy", quantity: 1 }), 1700000000000)).json();
+  assert.ok(Math.abs(bought.fill.price - 2501 * 1.00015) < 1e-9);
+  const sold: any = await (await closeDemoPosition(env, "XAUUSDT", 1, price(2500), 1700000001000)).json();
+  assert.ok(Math.abs(sold.fill.price - 2499 * (1 - 0.00015)) < 1e-9);
+  at = Date.now() - 60_000;
+  assert.equal((await placeDemoSimulatedOrder(env, order({ clientOrderId: "demo-order-009" }), 1700000002000)).status, 409);
+});

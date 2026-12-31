@@ -1,5 +1,6 @@
 package com.sigmael.bot.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,7 +41,10 @@ internal fun SigmaAssetsPage(tradeDesk: TradeDeskState, updateLabel: String, onU
             ExecutionStatusBar(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AssetsScreen(onOpenTradeTab = onOpenTrade, updateLabel = updateLabel, onUpdate = onUpdate, onVaultClosed = onVaultClosed) { equity, hidden ->
-                    AgentSettingsCard(tradeDesk, equity, hidden)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AgentSettingsCard(tradeDesk, equity, hidden)
+                        DemoWalletPanel(tradeDesk)
+                    }
                 }
             }
         }
