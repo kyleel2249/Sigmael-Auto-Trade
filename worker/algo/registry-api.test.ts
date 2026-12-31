@@ -19,7 +19,7 @@ const evidence = (o: Record<string, unknown> = {}) => ({ strategy: "intraday", s
 test("routing: unknown routes 404, wrong methods 405, and every write needs the bearer token", async () => {
   const env = mkEnv();
   assert.equal((await call(env, "/api/algo/nope")).status, 404); assert.equal((await call(env, "/api/algo/expectancy", { method: "DELETE" })).status, 405); assert.equal((await call(env, "/api/algo/journal", { method: "POST" })).status, 405);
-  for (const [p, body] of [["/api/algo/expectancy", evidence()], ["/api/algo/expectancy/refresh-paper", {}], ["/api/algo/journal/resolve", {}]] as const) {
+  for (const [p, body] of [["/api/algo/expectancy", evidence()], ["/api/algo/journal/resolve", {}]] as const) {
     assert.equal((await call(env, p, { method: "POST", body, auth: false })).status, 401, p); assert.equal((await call(env, p, { method: "POST", body, auth: "wrong-token-123456789" })).status, 401, p);
   }
   assert.equal((await call({ ...env, ETI_EXECUTION_TOKEN: undefined }, "/api/algo/expectancy", { method: "POST", body: evidence() })).status, 401, "no token configured means no writes");
@@ -53,16 +53,6 @@ test("expectancy: a replay result can be submitted directly; too few trades is r
 });
 
 const closed = (n: number, f: (i: number) => number): ClosedTrade[] => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, engine: "combined", symbol: i % 2 ? "BTCUSDT" : "ETHUSDT", openedAt: Date.now() - (n - i) * DAY / 4, closedAt: Date.now() - (n - i) * DAY / 4 + 3600_000, pnl: f(i) * 100, riskAmount: 100, fees: 0, slippage: 0 }));
-test("refresh-paper: derives evidence from recorded paper trades, needs a strategy, and refuses fewer than the minimum", async () => {
-  const env = mkEnv(), kv: MemoryKV = env.ETI_EXECUTION_LOG;
-  assert.equal((await call(env, "/api/algo/expectancy/refresh-paper", { method: "POST", body: {} })).status, 400, "strategy must be stated");
-  await kv.put("eti:paper:state", JSON.stringify({ closed: closed(20, () => 1) }));
-  const few = await call(env, "/api/algo/expectancy/refresh-paper", { method: "POST", body: { strategy: "intraday" } }); assert.equal(few.status, 422); assert.equal(((await few.json()) as any).closedTrades, 20);
-  await kv.put("eti:paper:state", JSON.stringify({ closed: closed(80, i => (i % 4 === 0 ? -1 : 1.5)) }));
-  const ok = await (await call({ ...env, ETI_PAPER_STRATEGY: "swing" }, "/api/algo/expectancy/refresh-paper", { method: "POST", body: {} })).json() as any;
-  assert.equal(ok.saved.source, "paper"); assert.equal(ok.saved.strategy, "swing"); assert.equal(ok.saved.symbol, "*"); assert.equal(ok.saved.samples, 80); assert.equal(ok.lookup.status, "validated");
-  const sym = await (await call(env, "/api/algo/expectancy/refresh-paper", { method: "POST", body: { strategy: "intraday", symbol: "BTCUSDT" } })).json() as any; assert.equal(sym.saved.samples, 40);
-});
 
 test("journal routes: list with filters, fetch one entry, stats with withheld rates", async () => {
   const env = mkEnv(), kv: MemoryKV = env.ETI_EXECUTION_LOG, T0 = Math.floor(Date.now() / (15 * M)) * 15 * M;

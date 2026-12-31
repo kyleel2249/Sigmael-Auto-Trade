@@ -13,7 +13,6 @@ import { getMarketData, providerOrder, type Kline, type MarketEnv } from "../mar
 import { checkRecord, expectancyFor, expectancyStatus, MAX_AGE_MS, recordFromReplay, recordFromTrades, saveRecord, SOURCES } from "./expectancy.ts";
 import { evaluateOutcome, getEntry, listEntries, statsFor, updateResolution } from "./journal.ts";
 import { kvOf } from "./kv.ts";
-import { KVPaperStore } from "./paper.ts";
 import { MIN_SAMPLE } from "./performance.ts";
 import { DEFAULT_WEIGHTS, EXECUTION_TF, TF_SECONDS, type Strategy } from "./timeframes.ts";
 
@@ -21,7 +20,7 @@ export interface RegistryEnv extends ExecutionEnv, MarketEnv { ETI_PAPER_STRATEG
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" };
 const reply = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: HEADERS });
 const STRATEGIES = Object.keys(DEFAULT_WEIGHTS) as Strategy[];
-const ROUTES: Record<string, string> = { "/api/algo/expectancy": "GET,POST", "/api/algo/expectancy/refresh-paper": "POST", "/api/algo/journal": "GET", "/api/algo/journal/entry": "GET", "/api/algo/journal/stats": "GET", "/api/algo/journal/resolve": "POST" };
+const ROUTES: Record<string, string> = { "/api/algo/expectancy": "GET,POST", "/api/algo/journal": "GET", "/api/algo/journal/entry": "GET", "/api/algo/journal/stats": "GET", "/api/algo/journal/resolve": "POST" };
 const RULES = `Evidence must come from a replay of the real engine chain or from recorded paper trades (sources: ${SOURCES.join(", ")}), with at least ${MIN_SAMPLE} trades, no older than ${MAX_AGE_MS / 86_400_000} days. A positive claim also needs a 95% interval above zero.`;
 
 export async function handleAlgoRegistry(req: Request, env: RegistryEnv, deps: { now?: () => number } = {}): Promise<Response> {
@@ -48,18 +47,6 @@ export async function handleAlgoRegistry(req: Request, env: RegistryEnv, deps: {
     await saveRecord(kv, c.record);
     return reply({ saved: c.record, lookup: expectancyStatus(await expectancyFor(env, c.record.strategy, c.record.symbol, now)) });
   }
-  if (path === "/api/algo/expectancy/refresh-paper") {
-    const body: any = await req.json().catch(() => ({})), strategy = (body?.strategy ?? env.ETI_PAPER_STRATEGY) as Strategy, symbol = body?.symbol ? String(body.symbol).toUpperCase() : "*";
-    if (!STRATEGIES.includes(strategy)) return reply({ error: "strategy_required", message: "Say which strategy produced the paper trades (body.strategy or ETI_PAPER_STRATEGY).", strategies: STRATEGIES }, 400);
-    const state = await new KVPaperStore(kv).load(), all = state?.closed ?? [], trades = symbol === "*" ? all : all.filter(t => t.symbol === symbol);
-    const raw = recordFromTrades(trades, { strategy, symbol, source: "paper" });
-    if (raw === null) return reply({ error: "insufficient_evidence", closedTrades: trades.length, minimum: MIN_SAMPLE }, 422);
-    const c = checkRecord(raw, now);
-    if (!c.ok) return reply({ error: "rejected", errors: c.errors }, 422);
-    await saveRecord(kv, c.record);
-    return reply({ saved: c.record, lookup: expectancyStatus(await expectancyFor(env, strategy, symbol, now)) });
-  }
-
   if (path === "/api/algo/journal") {
     const r = await listEntries(kv, { symbol: q.get("symbol")?.toUpperCase(), strategy: q.get("strategy") ?? undefined, decision: q.get("decision")?.toUpperCase(), outcome: q.get("outcome") ?? undefined, limit: Number(q.get("limit") ?? 50) || 50, cursor: q.get("cursor") ?? undefined });
     return r ? reply({ ...r, recording: env.ETI_JOURNAL_ENABLED === "true" ? "enabled" : "disabled (set ETI_JOURNAL_ENABLED=true to record from the signal routes)" }) : reply({ error: "listing_not_supported" }, 501);

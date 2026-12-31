@@ -5,7 +5,6 @@
 import { MONITOR_HEARTBEAT } from "../agents/schedule.ts";
 import { describeTrail, tpslActivation, tpslConfig } from "./tpsl.ts";
 import { compliantTrailing } from "./tpsl-live.ts";
-import { KVPaperStore, PaperEngine, DEFAULT_PAPER_CONFIG } from "../algo/paper.ts";
 import { loadMinuteBars } from "../algo/market-inputs.ts";
 import { bitgetGetSigned, getFills, getPositions } from "../bitget/api.ts";
 import { openStore } from "../portfolio/store.ts";
@@ -192,28 +191,6 @@ export async function ledgerPositions(env: any, ledger: any, environment: "inter
   }));
 }
 
-/** Positions held by the Swift/Gainz paper engine. Its stop moves to break-even after TP1 and trails after TP2. */
-export async function algoPositions(env: any): Promise<OpenPosition[]> {
-  const kv = env.ETI_EXECUTION_LOG;
-  if (!kv) return [];
-  const state = await new KVPaperStore(kv).load().catch(() => null);
-  return Promise.all((state?.positions ?? []).map(async (p): Promise<OpenPosition> => {
-    const mark = await price(env, p.symbol), pnl = mark === null ? null : (mark - p.entry) * p.remainingQty * p.direction, cost = p.entry * p.remainingQty;
-    const config = tpslConfig(env), side = p.direction > 0 ? "long" as const : "short" as const, note = describeTrail(p.tpsl, p.entry, side, config);
-    const lines = [note, ...p.targets.map((t) => `${t.label} at ${t.price} (${Math.round(t.fraction * 100)}%) · ${t.hit ? "filled" : "waiting"}`)];
-    const trailing = p.tpsl?.stop ? "Exits at " + +p.tpsl.stop.toPrecision(8) : "Not armed: not far enough in profit";
-    return {
-      key: "algo:" + p.clientOrderId, id: p.clientOrderId, book: "algo", venue: "Signal engine paper", symbol: p.symbol, side: p.direction > 0 ? "long" : "short", size: p.remainingQty, entry: p.entry, mark, pnl,
-      pnlPct: pnl === null || !cost ? null : (pnl / cost) * 100, leverage: 1, margin: cost, openedAt: p.openedAt, stop: p.tpsl?.stop ?? null, target: p.targets.find((t) => !t.hit)?.price ?? null,
-      tpsl: { state: p.tpsl?.stop ? "active" : "waiting", summary: note, trailing, lines },
-      strategy: p.engine, agent: "Signal paper engine", entryReason: "Opened from a " + p.engine + " signal with confidence " + p.confidence + ".", attribution: "from the engine's own position",
-      exitPlan: "TPSL once armed, otherwise TP1, TP2, TP3. No stop loss. " + trailing + ".", executions: [`${when(p.openedAt)} · opened ${p.qty} @ ${p.entry}`, ...p.targets.filter((t) => t.hit).map((t) => t.label + " filled at " + t.price)], orders: [],
-      attention: mark === null ? ["No current price"] : [], monitored: "Managed by the signal engine cycle", canClose: true, canPartial: true,
-    };
-  }));
-}
-
-
 /** Credential-free Demo futures positions (long and short). */
 export async function simPositions(env: any): Promise<OpenPosition[]> {
   const held = await demoPositions(env, (s) => price(env, s));
@@ -242,15 +219,4 @@ export async function testnetPositions(env: any, now = Date.now()) {
     warnings.push("Testnet positions could not be read");
     return { positions: [] as OpenPosition[], warnings };
   }
-}
-
-/** Full or partial manual close of a signal-engine paper position at the current price. Stop and targets stay as they are. */
-export async function closeAlgo(env: any, id: string, fraction: number) {
-  const engine = await PaperEngine.create(new KVPaperStore(env.ETI_EXECUTION_LOG), DEFAULT_PAPER_CONFIG);
-  const p = engine.state.positions.find((x) => x.clientOrderId === id);
-  if (!p) return { ok: false, message: "That position is no longer open." };
-  const mark = await price(env, p.symbol);
-  if (mark === null) return { ok: false, message: "No current price, so the position was not closed." };
-  await engine.closeManual(id, mark, fraction);
-  return { ok: true };
 }

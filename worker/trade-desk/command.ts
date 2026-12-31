@@ -27,7 +27,7 @@ import { orderAction, pendingOrders } from "./pending.ts";
 import { orderHistory, reconciliationRecords } from "./orders.ts";
 import { liveBlockers, readControl } from "./control.ts";
 import { closeOandaTrade, oandaConfigured, oandaOpenTrades } from "../oanda.ts";
-import { bitgetPositions, closeAlgo, oandaPositions, simPositions, testnetPositions } from "./positions.ts";
+import { bitgetPositions, oandaPositions, simPositions, testnetPositions } from "./positions.ts";
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -353,7 +353,7 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   const body: any = await request.json().catch(() => null);
   const orderOp = /^(cancel|reconcile|resolve)-order$/.test(String(body?.action));
-  const demo = body?.action === "close-algo" || (orderOp && body?.mode === "demo");
+  const demo = orderOp && body?.mode === "demo";
   if (!operator && !(demo && (auth.open || auth.scopes.has("paper")))) return reply({ error: "unauthorized", message: demo ? "Start a demo session first." : "Closing or cancelling live trades needs the API token." }, 401);
   const limit = await rateLimit(env, "command:" + (request.headers.get("cf-connecting-ip") || "operator"), 60, 600, Date.now());
   if (!limit.ok) return reply({ error: "rate_limited", message: "Too many requests." }, 429);
@@ -362,10 +362,6 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
   if (orderOp) {
     const r = await orderAction(env, demo ? "demo" : "live", body.action, String(body.key ?? ""), "command-centre", (path, payload) => cancelAudited(env, path, payload));
     return reply(r.status === 200 ? { ok: true, message: r.message } : { error: "order_action_failed", message: r.message }, r.status);
-  }
-  if (demo) {
-    const r = await closeAlgo(env, String(body.id ?? ""), fraction);
-    return r.ok ? reply(r) : reply({ error: "close_failed", message: r.message }, 409);
   }
   if (body?.action === "close-oanda") {
     const id = String(body.id);

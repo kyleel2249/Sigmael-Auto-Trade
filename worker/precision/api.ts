@@ -14,7 +14,6 @@ import { DEFAULT_CONFIG, ENGINE_NAME, ENGINE_VERSION, resolveConfig, scoreConfig
 import { parseFundamentalContext, parseNewsContext } from "./context.ts";
 import { SUPPORTED_MARKETS, parseInstrument } from "./engine.ts";
 import { STRATEGIES, buildSignal, isStrategy } from "./service.ts";
-import { paperAccountRisk } from "./account.ts";
 import type { RiskContext } from "../algo/validation.ts";
 import { ledgerSummary, runPrecisionCycle } from "./cycle.ts";
 import { SYMBOL_RE, keys, loadContext, parseExpectancy, precisionStore, tokenMatches, type PrecisionEnv } from "./stores.ts";
@@ -77,13 +76,7 @@ export async function handlePrecision(req: Request, env: PrecisionEnv): Promise<
   // Optional account-level risk input from the internal paper account. It exposes account state, so it needs the admin token.
   let risk: RiskContext | undefined;
   const account = url.searchParams.get("account");
-  if (account !== null) {
-    if (account !== "paper") return reply({ error: "invalid_account", supported: ["paper"] }, 400);
-    if (!env.ETI_PRECISION_ADMIN_TOKEN) return reply({ error: "admin_disabled", detail: "account=paper needs the ETI_PRECISION_ADMIN_TOKEN Worker secret, because it reveals account state." }, 403);
-    const auth = req.headers.get("authorization") || "";
-    if (!tokenMatches(auth.startsWith("Bearer ") ? auth.slice(7) : null, env.ETI_PRECISION_ADMIN_TOKEN)) return reply({ error: "unauthorized" }, 401, { "www-authenticate": "Bearer" });
-    risk = (await paperAccountRisk(env as any, symbol, Date.now())) ?? undefined;
-  }
+  if (account !== null) return reply({ error: "invalid_account", detail: "No simulated account is available for risk checks." }, 400);
   const built = await buildSignal(env, symbol, strategy, url.searchParams.get("provider"), risk);
   return reply(built.body, built.status);
 }
