@@ -15,6 +15,7 @@ import com.sigmael.bot.domain.DirectPosition
 import com.sigmael.bot.domain.OrderTicket
 import com.sigmael.bot.domain.ProfitGuard
 import com.sigmael.bot.domain.TradeRules
+import com.sigmael.bot.domain.TradingWallet
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -225,7 +226,7 @@ class PhoneDirect(context: Context) {
             val ledger = runCatching { JSONArray(prefs.getString("signals", "[]")) }.getOrDefault(JSONArray())
             val amount = tradeAmountUsd
             val wallet = walletUsd
-            val equity = equityUsd ?: wallet
+            val equity = TradingWallet.sizingEquity(equityUsd, wallet, assets)
             for (round in 0 until 8) {
                 val reply = LocalPlanner.plan(
                     app,
@@ -241,7 +242,7 @@ class PhoneDirect(context: Context) {
                 throw TradeException("The engine did not apply your trade amount or equity, so no agent order was sent.")
             done.optJSONArray("ledger")?.let { prefs.edit().putString("signals", it.toString()).apply() }
             val open = openSymbols(positions, orders)
-            var used = margin(positions, "total", "openPriceAvg", leverage) + margin(orders, "size", "price", leverage)
+            var used = TradingWallet.usedMargin(positions, orders, leverage)
             val lines = mutableListOf<String>()
             val intents = done.optJSONArray("intents") ?: JSONArray()
             for (i in 0 until intents.length()) {
@@ -287,15 +288,6 @@ class PhoneDirect(context: Context) {
             style.label + "\n" + lines.joinToString("\n")
         }
     }
-
-    /** Margin held by the rows, at each row's own leverage when Bitget reports it. */
-    private fun margin(rows: JSONArray, sizeKey: String, priceKey: String, leverage: Int): Double =
-        (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.sumOf { row ->
-            val size = row.optString(sizeKey).toDoubleOrNull() ?: 0.0
-            val price = row.optString(priceKey).toDoubleOrNull() ?: 0.0
-            val lever = row.optString("leverage").toDoubleOrNull()?.takeIf { it > 0 } ?: leverage.toDouble()
-            size * price / lever
-        }
 
     private fun openSymbols(positions: JSONArray, orders: JSONArray): MutableSet<String> {
         val open = mutableSetOf<String>()

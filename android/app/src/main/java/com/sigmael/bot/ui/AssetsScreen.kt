@@ -203,7 +203,8 @@ fun AssetsScreen(
                     fun setting(value: Double?, blank: String) = value?.let { "${money(it)} USDT" } ?: blank
                     if (version >= 0) {
                         VenueRow("Trading wallet", setting(phone.walletUsd, "No cap"), true)
-                        VenueRow("Trading equity", setting(phone.equityUsd ?: phone.walletUsd, "Whole account"), true)
+                        val capped = phone.walletUsd?.let { w -> futures?.equityUsdt?.takeIf { it > 0 }?.let { minOf(w, it) } ?: w }
+                        VenueRow("Trading equity", setting(phone.equityUsd ?: capped, "Whole account"), true)
                         VenueRow("Amount per order", setting(phone.tradeAmountUsd, "Automatic"), true)
                         VenueRow("Open positions", "Up to ${phone.maxPositions}", true)
                         VenueRow("Orders per day", if (phone.maxDailyOrders > 0) "Up to ${phone.maxDailyOrders}" else "No limit", true)
