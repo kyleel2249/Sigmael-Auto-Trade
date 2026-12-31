@@ -38,7 +38,9 @@ fun AssetsScreen(
     onOpenTradeTab: () -> Unit = {},
     updateLabel: String = "Update",
     onUpdate: () -> Unit = {},
-    onVaultClosed: () -> Unit = {}
+    onVaultClosed: () -> Unit = {},
+    /** Host app's settings card, drawn under the balance; gets Bitget equity and whether balances are hidden. */
+    settings: @Composable (Double?, Boolean) -> Unit = { _, _ -> }
 ) {
     val subTabs = listOf("Overview", "Spot", "Futures", "Earn")
     var selectedSubTab by remember { mutableStateOf("Overview") }
@@ -268,6 +270,8 @@ fun AssetsScreen(
                     }
                 }
             }
+
+            item { settings(balance?.equityUsdt, hideBalances) }
 
             item {
                 Row(

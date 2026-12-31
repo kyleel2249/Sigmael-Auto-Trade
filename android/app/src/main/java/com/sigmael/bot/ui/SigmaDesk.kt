@@ -34,12 +34,14 @@ fun SigmaAgentsPage(modifier: Modifier = Modifier) {
 
 /** The JP SIGMA FX Assets tab, including its API vault. */
 @Composable
-fun SigmaAssetsPage(updateLabel: String, onUpdate: () -> Unit, onOpenTrade: () -> Unit, onVaultClosed: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SigmaAssetsPage(tradeDesk: TradeDeskState, updateLabel: String, onUpdate: () -> Unit, onOpenTrade: () -> Unit, onVaultClosed: () -> Unit, modifier: Modifier = Modifier) {
     ScalperBotTheme {
         Column(modifier) {
             ExecutionStatusBar(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                AssetsScreen(onOpenTradeTab = onOpenTrade, updateLabel = updateLabel, onUpdate = onUpdate, onVaultClosed = onVaultClosed)
+                AssetsScreen(onOpenTradeTab = onOpenTrade, updateLabel = updateLabel, onUpdate = onUpdate, onVaultClosed = onVaultClosed) { equity, hidden ->
+                    AgentSettingsCard(tradeDesk, equity, hidden)
+                }
             }
         }
     }

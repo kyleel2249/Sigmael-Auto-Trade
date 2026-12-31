@@ -16,10 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -89,8 +87,6 @@ fun AssetsScreen(
     var showClosed by rememberSaveable { mutableStateOf(false) }
     var showKeys by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
-    var editWallet by remember { mutableStateOf(false) }
-    var edits by remember { mutableStateOf(0) }
     var action by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
     var data by remember { mutableStateOf<AccountOverview?>(null) }
@@ -192,26 +188,7 @@ fun AssetsScreen(
             }
         }
 
-        item(key = "wallet") {
-            val version = edits
-            Card {
-                Column(Modifier.clickable(role = Role.Button) { editWallet = true }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Agent trading settings", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                        Link("Edit") { editWallet = true }
-                    }
-                    fun setting(value: Double?, blank: String) = value?.let { "${money(it)} USDT" } ?: blank
-                    if (version >= 0) {
-                        VenueRow("Trading wallet", setting(phone.walletUsd, "No cap"), true)
-                        val capped = phone.walletUsd?.let { w -> futures?.equityUsdt?.takeIf { it > 0 }?.let { minOf(w, it) } ?: w }
-                        VenueRow("Trading equity", setting(phone.equityUsd ?: capped, "Whole account"), true)
-                        VenueRow("Amount per order", setting(phone.tradeAmountUsd, "Automatic"), true)
-                        VenueRow("Open positions", "Up to ${phone.maxPositions}", true)
-                        VenueRow("Orders per day", if (phone.maxDailyOrders > 0) "Up to ${phone.maxDailyOrders}" else "No limit", true)
-                    }
-                }
-            }
-        }
+        item(key = "wallet") { AgentSettingsCard(state, futures?.equityUsdt, hidden) }
 
         item(key = "actions") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -320,12 +297,6 @@ fun AssetsScreen(
         }
     }
 
-    if (editWallet) AlertDialog(
-        onDismissRequest = { editWallet = false; edits++ },
-        title = { Text("Trading wallet") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { AmountSettings(state, futures?.equityUsdt) } },
-        confirmButton = { TextButton(onClick = { editWallet = false; edits++ }) { Text("Done") } }
-    )
     action?.let { name ->
         AlertDialog(
             onDismissRequest = { action = null },

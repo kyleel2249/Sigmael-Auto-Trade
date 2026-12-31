@@ -271,7 +271,7 @@ private fun SigmaelApp() {
                         when (assetsPage) {
                             0, 1 -> {
                                 val openTrade = { tradeTab = TradeTab.POSITIONS; newOrder = false; selected = Destination.TRADE }
-                                if (assetsPage == 0) SigmaAssetsPage(updateLabel, onUpdate = { startUpdate() }, onOpenTrade = openTrade, onVaultClosed = { vaultEdits++ }, modifier = Modifier.fillMaxWidth().weight(1f))
+                                if (assetsPage == 0) SigmaAssetsPage(tradeDesk, updateLabel, onUpdate = { startUpdate() }, onOpenTrade = openTrade, onVaultClosed = { vaultEdits++ }, modifier = Modifier.fillMaxWidth().weight(1f))
                                 else AssetsScreen(tradeDesk, updateLabel, onUpdate = { startUpdate() }, onOpenTrade = { symbol -> tradeDesk.select(symbol); openTrade() }, modifier = Modifier.fillMaxWidth().weight(1f))
                             }
                             3 -> ScrollPage(Modifier.fillMaxWidth().weight(1f)) { PhoneDirectSection(tradeDesk) }
