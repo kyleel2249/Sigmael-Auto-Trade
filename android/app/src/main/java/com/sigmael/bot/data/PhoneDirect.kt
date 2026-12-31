@@ -60,10 +60,17 @@ class PhoneDirect(context: Context) {
     var tradeAmountUsd: Double?
         get() = prefs.getString("tradeAmountUsd", null)?.toDoubleOrNull()?.takeIf { it > 0 }
         set(value) = prefs.edit().putString("tradeAmountUsd", value?.toString()).apply()
-    /** Capital in USDT the agents size against; null means the whole account. */
+    /** Capital in USDT the agents size against; null means the trading wallet, else the whole account. */
     var equityUsd: Double?
         get() = prefs.getString("equityUsd", null)?.toDoubleOrNull()?.takeIf { it > 0 }
         set(value) = prefs.edit().putString("equityUsd", value?.toString()).apply()
+    /** Most margin in USDT that open and resting trades may hold before agents stop adding; null means no cap. */
+    var walletUsd: Double?
+        get() = prefs.getString("walletUsd", null)?.toDoubleOrNull()?.takeIf { it > 0 }
+        set(value) = prefs.edit().putString("walletUsd", value?.toString()).apply()
+    var maxPositions: Int
+        get() = prefs.getInt("maxAgentPositions", MAX_AGENT_POSITIONS).coerceIn(1, MAX_AGENT_POSITIONS)
+        set(value) = prefs.edit().putInt("maxAgentPositions", value.coerceIn(1, MAX_AGENT_POSITIONS)).apply()
     val needsService get() = enabled && (agentsOn || watching)
 
     private fun secretKey(): SecretKey {
@@ -217,7 +224,8 @@ class PhoneDirect(context: Context) {
             var plan: JSONObject? = null
             val ledger = runCatching { JSONArray(prefs.getString("signals", "[]")) }.getOrDefault(JSONArray())
             val amount = tradeAmountUsd
-            val equity = equityUsd
+            val wallet = walletUsd
+            val equity = equityUsd ?: wallet
             for (round in 0 until 8) {
                 val reply = LocalPlanner.plan(
                     app,
@@ -233,21 +241,24 @@ class PhoneDirect(context: Context) {
                 throw TradeException("The engine did not apply your trade amount or equity, so no agent order was sent.")
             done.optJSONArray("ledger")?.let { prefs.edit().putString("signals", it.toString()).apply() }
             val open = openSymbols(positions, orders)
+            var used = margin(positions, "total", "openPriceAvg", leverage) + margin(orders, "size", "price", leverage)
             val lines = mutableListOf<String>()
             val intents = done.optJSONArray("intents") ?: JSONArray()
             for (i in 0 until intents.length()) {
                 val intent = intents.getJSONObject(i)
                 val symbol = intent.getString("symbol")
+                val price = intent.getDouble("price")
+                val quantity = intent.getDouble("quantity") // your trade amount, or risk-based
+                val needed = price * quantity / leverage
                 val refusal = when {
                     !once && !agentsOn -> "agents were stopped"
                     symbol in open -> "already has a position or order"
-                    open.size >= MAX_AGENT_POSITIONS -> "position limit reached"
+                    open.size >= maxPositions -> "position limit reached"
                     maxDailyOrders > 0 && ordersToday() >= maxDailyOrders -> "daily order limit reached"
+                    wallet != null && used + needed > wallet * 1.001 -> "trading wallet limit reached"
                     else -> null
                 }
                 if (refusal != null) { lines += "$symbol skipped: $refusal"; continue }
-                val price = intent.getDouble("price")
-                val quantity = intent.getDouble("quantity") // your trade amount, or risk-based
                 val order = DirectOrder(
                     symbol, intent.getString("side") == "buy", price, quantity,
                     intent.optDouble("takeProfit").takeIf { it.isFinite() && it > 0 }, leverage, marginMode, intent.getString("clientOrderId")
@@ -255,6 +266,7 @@ class PhoneDirect(context: Context) {
                 try {
                     watching = true
                     countOrder()
+                    used += needed // counted first: a lost reply may still have opened the trade
                     api.place(order, MAX_ENTRY_DRIFT_PCT)
                     open += symbol
                     lines += "$symbol ${intent.getString("side")} order sent"
@@ -275,6 +287,15 @@ class PhoneDirect(context: Context) {
             style.label + "\n" + lines.joinToString("\n")
         }
     }
+
+    /** Margin held by the rows, at each row's own leverage when Bitget reports it. */
+    private fun margin(rows: JSONArray, sizeKey: String, priceKey: String, leverage: Int): Double =
+        (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.sumOf { row ->
+            val size = row.optString(sizeKey).toDoubleOrNull() ?: 0.0
+            val price = row.optString(priceKey).toDoubleOrNull() ?: 0.0
+            val lever = row.optString("leverage").toDoubleOrNull()?.takeIf { it > 0 } ?: leverage.toDouble()
+            size * price / lever
+        }
 
     private fun openSymbols(positions: JSONArray, orders: JSONArray): MutableSet<String> {
         val open = mutableSetOf<String>()

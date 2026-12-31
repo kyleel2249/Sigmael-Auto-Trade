@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,7 +65,7 @@ private val SubTabs = listOf("Overview", "Spot", "Futures", "Earn")
 
 /**
  * The account at Bitget as this phone's keys see it: balances, holdings, open and closed positions.
- * Nothing is shown that Bitget did not report, and this page cannot move funds.
+ * Bitget balances are read-only; the trading wallet and equity the agents use are editable.
  */
 @Composable
 fun AssetsScreen(
@@ -87,6 +89,8 @@ fun AssetsScreen(
     var showClosed by rememberSaveable { mutableStateOf(false) }
     var showKeys by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    var editWallet by remember { mutableStateOf(false) }
+    var edits by remember { mutableStateOf(0) }
     var action by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
     var data by remember { mutableStateOf<AccountOverview?>(null) }
@@ -183,6 +187,26 @@ fun AssetsScreen(
                         VenueRow("Available", "${money(futures?.availableUsdt)} USDT", futures != null)
                         VenueRow("Unrealised PnL", "${money(futures?.unrealisedPnl)} USDT", futures != null)
                         VenueRow("Funding wallet", "${money(if (data?.funding?.value != null) idleUsdt else null)} USDT", data?.funding?.value != null)
+                    }
+                }
+            }
+        }
+
+        item(key = "wallet") {
+            val version = edits
+            Card {
+                Column(Modifier.clickable(role = Role.Button) { editWallet = true }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Agent trading settings", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        Link("Edit") { editWallet = true }
+                    }
+                    fun setting(value: Double?, blank: String) = value?.let { "${money(it)} USDT" } ?: blank
+                    if (version >= 0) {
+                        VenueRow("Trading wallet", setting(phone.walletUsd, "No cap"), true)
+                        VenueRow("Trading equity", setting(phone.equityUsd ?: phone.walletUsd, "Whole account"), true)
+                        VenueRow("Amount per order", setting(phone.tradeAmountUsd, "Automatic"), true)
+                        VenueRow("Open positions", "Up to ${phone.maxPositions}", true)
+                        VenueRow("Orders per day", if (phone.maxDailyOrders > 0) "Up to ${phone.maxDailyOrders}" else "No limit", true)
                     }
                 }
             }
@@ -295,6 +319,12 @@ fun AssetsScreen(
         }
     }
 
+    if (editWallet) AlertDialog(
+        onDismissRequest = { editWallet = false; edits++ },
+        title = { Text("Trading wallet") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { AmountSettings(state, futures?.equityUsdt) } },
+        confirmButton = { TextButton(onClick = { editWallet = false; edits++ }) { Text("Done") } }
+    )
     action?.let { name ->
         AlertDialog(
             onDismissRequest = { action = null },
