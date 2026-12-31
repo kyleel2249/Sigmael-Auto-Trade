@@ -22,7 +22,6 @@ import { handleExecution } from "./execution.ts";
 import { handlePortfolio } from "./portfolio/routes.ts";
 import { CALC_CSS, CALC_HTML, CALC_JS } from "./calculator/ui.ts";
 import { PORTFOLIO_CSS, PORTFOLIO_HTML, PORTFOLIO_JS, PLAN_HTML } from "./portfolio/ui.ts";
-import { PERP_CSS, PERP_HTML, PERP_JS, PERP_ORDER_HTML } from "./perp/ui.ts";
 import type { ExecutionEnv } from "./execution.ts";
 import { handleMarket } from "./market.ts";
 import { handleSignals } from "./signals.ts";
@@ -156,7 +155,6 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 @media(max-width:700px){.chart.big{height:340px;min-height:340px;max-height:none}.sigcharts{grid-template-columns:1fr}.paneBox{height:96px}}
 ${PORTFOLIO_CSS}
 ${CALC_CSS}
-${PERP_CSS}
 
 /* ETI default dashboard — flat Bitget-inspired 2D system */
 :root{color-scheme:dark;--bg:#0b0e11;--panel:#161a1e;--line:#2b3139;--muted:#848e9c;--green:#0ecb81;--red:#f6465d;--blue:#f0b90b}
@@ -211,7 +209,6 @@ small,.muted{color:#848e9c!important}
 <label id="stopPriceWrap" style="display:none">Stop price<input id="orderStopPrice" type="number" min="0" step="any" placeholder="Trigger price"></label>
 <label class="spotonly">Time in force<select id="orderTif"><option value="gtc">GTC</option><option value="day">DAY (Alpaca)</option><option value="ioc">IOC (Binance)</option></select></label>
 <label>Operator ID<input id="operatorId" value="dashboard-operator" maxlength="80"></label>
-${PERP_ORDER_HTML}
 <div class="spotonly" style="display:contents">${PLAN_HTML}</div>
 </div>
 <div id="authBanner" class="authbanner" role="status" aria-live="polite">Connecting…</div>
@@ -265,7 +262,6 @@ ${PERP_ORDER_HTML}
 </section>
 ${PORTFOLIO_HTML}
 ${CALC_HTML}
-${PERP_HTML}
 <div class="lower"><section class="panel"><h2>Live Market Trade Tape</h2><div id="trades" class="scroll"></div></section><section class="panel"><h2>Order Book Depth</h2><div class="meta"><span>Bid <b class="bid" id="bid">—</b></span><span>Ask <b class="ask" id="ask">—</b></span><span>Spread <b id="spread">—</b></span></div><div id="book" class="scroll"></div></section><section class="panel"><h2>Cumulative Market Depth</h2><div class="chart" style="height:260px"><canvas id="depth" role="img" aria-label="Cumulative market depth by price with ETI signal levels"></canvas></div><div class="execution-note" id="depthNote" style="margin-top:6px"></div><small>Aggregated visible bid and ask liquidity by price. Not a full exchange order queue.</small></section></div>
 
 <section class="panel" id="signalPanel" style="margin-top:14px">
@@ -937,9 +933,9 @@ syncAmount();
 $('useMarketPrice').onclick=()=>{const v=Number(String($('last').textContent).replace(/,/g,''));if(!Number.isFinite(v)||v<=0){$('orderOutput').textContent='No live market price is available yet.';return;}$('orderType').value='limit';$('orderType').onchange();$('orderLimitPrice').value=String(v);};
 $('orderSymbol').onchange=()=>{const v=$('orderSymbol').value.trim().toUpperCase();$('orderSymbol').value=v;const opt=Array.prototype.find.call($('symbol').options,o=>o.value===v);if(opt&&$('symbol').value!==v){$('symbol').value=v;resetAndLoad();}syncOrderMarket();};
 $('symbol').addEventListener('change',syncOrderMarket);
-$('previewOrder').onclick=()=>{if(perpOn()){perpPreview(window.etiSelectedSide||'buy');return;}const o=selectedOrder();const problem=orderValidation(o,false);if(problem){$('orderOutput').textContent=problem;return;}renderPreview(o);};
-$('buyOrder').onclick=()=>{window.etiSelectedSide='buy';perpOn()?perpSubmit('buy'):submitOrder('buy');};
-$('sellOrder').onclick=()=>{window.etiSelectedSide='sell';perpOn()?perpSubmit('sell'):submitOrder('sell');};
+$('previewOrder').onclick=()=>{const o=selectedOrder();const problem=orderValidation(o,false);if(problem){$('orderOutput').textContent=problem;return;}renderPreview(o);};
+$('buyOrder').onclick=()=>{window.etiSelectedSide='buy';submitOrder('buy');};
+$('sellOrder').onclick=()=>{window.etiSelectedSide='sell';submitOrder('sell');};
 $('clearExecutionSecrets').onclick=()=>{$('executionToken').value='';$('orderOutput').textContent='Typed credentials cleared; sessions are being replaced with fresh tokens.';Promise.all(['paper','testnet'].map(e=>fetch('/api/auth/revoke',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({environment:e})}).catch(()=>null))).then(startSessions);$('executionHistory').textContent='Enter your execution token, then refresh.';};
 $('refreshExecutionHistory').onclick=refreshExecutionHistory;
 async function loadSignal(){
@@ -1130,7 +1126,6 @@ setInterval(loadSignal,60000);
 ${PORTFOLIO_JS}
 ${CALC_JS}
 pfInit();
-${PERP_JS}
 function symRows(){let rows=SYM.market==='metals'?SYM.all.filter(r=>r[4]==='metals'):SYM.all.filter(r=>r[3]===SYM.market);if(SYM.venue)rows=rows.filter(r=>symV(r)===SYM.venue);const seen={};return rows.map((r,i)=>[r,(SYM.market==='metals'&&r[3]!=='spot'?2:0)+(symV(r)==='bybit'?0:1),i]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(x=>x[0]).filter(r=>{const k=r[0]+'|'+(r[6]||'');return seen[k]?false:(seen[k]=1);});}
 function symVisible(){const t=SYM.q.trim().toUpperCase();return symRows().filter(r=>(!SYM.quote||r[2]===SYM.quote)&&(!SYM.cat||(SYM.market==='futures'&&SYM.venue==='bitget'?String(r[6]||'')===SYM.cat:r[4]===SYM.cat))&&(!t||r[0].indexOf(t)>=0||r[1].indexOf(t)>=0));}
 function symFill(sel,first,values,label){sel.textContent='';const a=document.createElement('option');a.value='';a.textContent=first;sel.appendChild(a);values.forEach(v=>{const o=document.createElement('option');o.value=v[0];o.textContent=label(v);sel.appendChild(o);});}
@@ -1184,7 +1179,6 @@ function symMarketChanged(){
  const rows=symRows(),cur=$('symbol').value;let want='';
  if(rows.length&&!rows.some(r=>r[0]===cur)){const d=SYM.market==='metals'?(rows.find(r=>r[1]==='XAU')||rows.find(r=>r[1]==='PAXG')||rows[0]):(rows.find(r=>r[0]==='BTCUSDT')||rows[0]);$('symbol').value=d[0];want=d[0];}
  symRebuild(want);$('orderSymbol').value=$('symbol').value;if(SYM.market==='futures'&&symVenueOf()==='bitget'){const br=symInfo().row;$('orderBitgetMarket').value=br&&br[6]?String(br[6]).toLowerCase():'usdt-futures';}resetAndLoad();syncOrderMarket();
- perpApplyMode();
  if(symMkt()==='futures')$('orderOutput').textContent='Futures mode: set leverage, then Buy / Long or Sell / Short. Preview shows margin and liquidation price.';
  if(SYM.market==='metals'&&!rows.length)$('symCount').textContent='No metals pairs in the selected exchange list yet (list unavailable or none listed). Try again shortly.';
  etiMarketNote();

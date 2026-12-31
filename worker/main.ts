@@ -58,7 +58,6 @@ import { withIdentity } from "./identity/routes.ts";
 import { withProviders, runProviderProbe } from "./providers/routes.ts";
 import { withBackup } from "./backup/routes.ts";
 import { withWallets } from "./wallets/routes.ts";
-import { withPerp, runPerpCycle } from "./perp/routes.ts";
 import { handleMarketsApi } from "./markets-api.ts";
 import { withSecurityHeaders } from "./security/headers.ts";
 import { SMC_INTELLIGENCE_CSS, SMC_INTELLIGENCE_JS } from "./ui/smc-intelligence.ts";
@@ -104,7 +103,7 @@ const core: any = coreLayers.reduce((next: any, layer) => layer(next), base as a
 
 // Identity, provider status and backup sit in front of the application; the security-headers layer wraps everything (see docs/SECURITY.md).
 const withSmc = (next: any) => ({ fetch: async (request: Request, env: any) => withSmcIntelligence(request, await next.fetch(request, env)) });
-const outerLayers: Array<(next: any) => any> = [withIntelligenceFusion, withAgentSupervisor, withExecutionEstimator, withCapitalGuardian, withStrategyLab, withForecastEngine, withAdvancedSmc, withBitget, withPerp, withWallets, withBackup, withProviders, withIdentity, withBybitAccount, withSmc, withSecurityHeaders];
+const outerLayers: Array<(next: any) => any> = [withIntelligenceFusion, withAgentSupervisor, withExecutionEstimator, withCapitalGuardian, withStrategyLab, withForecastEngine, withAdvancedSmc, withBitget, withWallets, withBackup, withProviders, withIdentity, withBybitAccount, withSmc, withSecurityHeaders];
 const app: any = outerLayers.reduce((next: any, layer) => layer(next), core);
 const inner: any = base;
 const MONITOR_CRON = "* * * * *";
@@ -157,7 +156,6 @@ export default {
       ctx.waitUntil(runJournalCycle(env).then(() => undefined, () => undefined)); // journal backfill (throttled inside) and prediction evaluation
       ctx.waitUntil(runProfitCycle(env as any).then(() => undefined, e => console.error("profit cycle failed", e instanceof Error ? e.message : e))); // recognise confirmed simulated results and allocate (throttled inside)
       if (!phoneOnly(env)) ctx.waitUntil(runPortfolioCycle(env).then(() => undefined, e => console.error("portfolio cycle failed", e instanceof Error ? e.message : e))); // match resting paper orders and exits on every closed 1m bar; sync testnet fills
-      if (!phoneOnly(env)) ctx.waitUntil(runPerpCycle(env).then(() => undefined, e => console.error("futures cycle failed", e instanceof Error ? e.message : e))); // match resting futures paper orders and liquidations; sync futures testnet fills
       return;
     }
     ctx.waitUntil(runProviderProbe(env).then(() => undefined, () => undefined)); // refresh provider status and data freshness

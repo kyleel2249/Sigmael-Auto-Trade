@@ -6,7 +6,6 @@ import { demoState, marketPrice, sweepDemoPositions } from "../demo-simulator.ts
 import { acquireLock } from "../execution-lock.ts";
 import { runFuturesMonitor } from "../futures-monitor.ts";
 import { runPortfolioCycle } from "../portfolio/routes.ts";
-import { runPerpCycle } from "../perp/routes.ts";
 import { enforceLiveTpsl } from "../trade-desk/tpsl-live.ts";
 
 const EVERY_MS = 20_000;
@@ -33,7 +32,6 @@ export async function phoneTick(request: Request, env: any, now = Date.now()): P
       ["demo", () => sweepDemoPositions(env, marketPrice(env), now)],
       ["futures", () => runFuturesMonitor(env, now)],
       ["portfolio", () => runPortfolioCycle(env)],
-      ["perp", () => runPerpCycle(env)],
     ];
     if (demoVenueWrites(env)) jobs.push(["tpsl", () => enforceLiveTpsl(env)]);
     await Promise.all(jobs.map(([name, run]) => run().catch((e) => { failed.push(name); console.error("phone tick", name, e instanceof Error ? e.message : e); })));
