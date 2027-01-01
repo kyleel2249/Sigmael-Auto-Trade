@@ -65,7 +65,7 @@ async function loadRisk(){
  return {ms:rs[0].value.ms,source:'execution status endpoints'};
 }
 async function autoStatus(){
- var ex=S.exec||null;var h='<table><tr><td>Environment</td><td><b>'+(ex?(ex.live_trading_enabled?'LIVE SWITCH ON':'PAPER / TESTNET ONLY'):'unknown (status unavailable)')+'</b></td></tr><tr><td>Live trading available</td><td>'+(ex?yn(ex.live_trading_available):'unknown')+'</td></tr></table>';
+ var ex=S.exec||null;var h='<table><tr><td>Environment</td><td><b>'+(ex?(ex.live_trading_enabled?'LIVE SWITCH ON':'DEMO ONLY'):'unknown (status unavailable)')+'</b></td></tr><tr><td>Live trading available</td><td>'+(ex?yn(ex.live_trading_available):'unknown')+'</td></tr></table>';
  openModal('Auto Trade status',h+'<div class="foot">Auto-trading is configured on the server and cannot be switched on from this page. No dashboard control can enable live trading.</div>');
 }
 LOADERS.scanner=function(){run('scan',loadScan);};

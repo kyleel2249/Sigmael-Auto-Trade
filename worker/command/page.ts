@@ -432,7 +432,7 @@ async function execIntel(){
  btn.disabled=false;btn.textContent='ETI Execute Intelligence';refreshView();
 }
 async function autoStatus(){
- var ex=S.exec||null;var h='<table><tr><td>Environment</td><td><b>'+(ex?(ex.live_trading_enabled?'LIVE SWITCH ON':'PAPER / TESTNET (live disabled)'):'unknown (status unavailable)')+'</b></td></tr><tr><td>Live activation</td><td>'+(ex?(ex.live_activation_configured?'configured (separate secret required per order)':'not configured'):'unknown')+'</td></tr></table>';
+ var ex=S.exec||null;var h='<table><tr><td>Environment</td><td><b>'+(ex?(ex.live_trading_enabled?'LIVE SWITCH ON':'DEMO (live disabled)'):'unknown (status unavailable)')+'</b></td></tr><tr><td>Live activation</td><td>'+(ex?(ex.live_activation_configured?'configured (separate secret required per order)':'not configured'):'unknown')+'</td></tr></table>';
  openModal('Auto Trade status',h+'<div class="foot">Auto-trading is configured on the server and cannot be switched on from this page. No dashboard control can enable live trading.</div>');
 }
 async function backtest(){

@@ -514,7 +514,7 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
                     }
                     Text(
                         if (state.mode == DeskMode.LIVE) "No stop loss is used. A trailing take profit arms only in profit; a losing position stays open unless you close it in Bitget, or it is liquidated."
-                        else "Paper sell closes paper holdings; it cannot open a short.",
+                        else "Demo orders use the simulated Demo wallet. No real funds are used.",
                         fontSize = 11.sp, color = Muted
                     )
                 }

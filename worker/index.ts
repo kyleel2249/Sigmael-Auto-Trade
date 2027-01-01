@@ -199,7 +199,7 @@ small,.muted{color:#848e9c!important}
 <div class="execution-grid">
 <label>Venue<select id="orderBroker"><option value="bitget">Bitget Live (real funds)</option></select></label>
 <label>Symbol<input id="orderSymbol" value="XAUUSDT" maxlength="24" autocomplete="off" list="symbolList"><datalist id="symbolList"></datalist></label><label id="bitgetMarketWrap" style="display:none">Bitget product<select id="orderBitgetMarket"><option value="spot">Spot</option><option value="margin-crossed">Cross margin</option><option value="margin-isolated">Isolated margin</option><option value="usdt-futures">USDT futures</option><option value="usdc-futures">USDC futures</option><option value="coin-futures">Coin futures</option></select></label><label id="bitgetLeverageWrap" style="display:none">Bitget leverage (1–150x)<input id="orderBitgetLeverage" type="number" min="1" max="150" step="1" value="10"></label><label id="bitgetMarginModeWrap" style="display:none">Futures margin mode<select id="orderBitgetMarginMode"><option value="isolated">Isolated</option><option value="crossed">Cross</option></select></label><label id="bitgetLoanTypeWrap" style="display:none">Margin borrowing<select id="orderBitgetLoanType"><option value="normal">No auto-borrow</option><option value="autoLoan">Auto-borrow</option><option value="autoRepay">Auto-repay</option><option value="autoLoanAndRepay">Auto-borrow + repay</option></select></label>
-<label>Order type<select id="orderType"><option value="market">Market</option><option value="limit">Limit</option><option value="stop">Stop-market entry (Perp Paper only)</option></select></label>
+<label>Order type<select id="orderType"><option value="market">Market</option><option value="limit">Limit</option></select></label>
 <label>Quantity<input id="orderQuantity" type="number" min="0" step="any" placeholder="Enter quantity"></label>
 <label>Amount (<span id="orderQuote">USDT</span>)<input id="orderAmount" type="number" min="0" step="any" inputmode="decimal" placeholder="Enter amount to trade"><small id="orderAmountNote" class="mut" aria-live="polite">Type an amount and the quantity is filled in at the reference price.</small></label>
 <label id="limitPriceWrap" style="display:none">Limit price<input id="orderLimitPrice" type="number" min="0" step="any" placeholder="Enter limit price"></label>
@@ -746,7 +746,7 @@ async function startSessions(){
  try{
   const p=await authPost('paper');
   if(p.r.status===403&&p.d.error==='automatic_sessions_disabled'){manualNeeded=true;updateManualAuth();authBanner('Automatic sessions are disabled on this Worker (ETI_AUTO_SESSIONS=off). Enter the execution token to trade.','warn');return renderAuthEnvs();}
-  if(!p.r.ok){authBanner('Could not start the internal paper session: '+(p.d.message||p.d.error||('HTTP '+p.r.status)),'warn');return renderAuthEnvs();}
+  if(!p.r.ok){authBanner('Could not start the Demo session: '+(p.d.message||p.d.error||('HTTP '+p.r.status)),'warn');return renderAuthEnvs();}
   scheduleRefresh('paper',p.d.refreshAfter);
   const t=await authPost('testnet');testnetOk=t.r.ok&&t.d.environment==='testnet';
   if(testnetOk)scheduleRefresh('testnet',t.d.refreshAfter);
@@ -761,7 +761,6 @@ async function renderAuthEnvs(){
   const r=await fetch('/api/auth/status?validate=1',{credentials:'same-origin',cache:'no-store'}),d=await r.json();authInfo=d;
   const e=d.environments,bk=e.exchange_testnet.brokers||{},chips=[];
   const sess=x=>x&&x.active?' · session until '+new Date(x.expiresAt).toLocaleTimeString():' · no session';
-  chips.push('<span class="'+(e.internal_paper.ready&&e.internal_paper.session&&e.internal_paper.session.active?'on':'off')+'">INTERNAL PAPER'+sess(e.internal_paper.session)+'</span>');
   chips.push('<span class="'+(e.exchange_testnet.session&&e.exchange_testnet.session.active?'on':'off')+'">EXCHANGE TESTNET · Alpaca '+esc((bk.alpaca||{}).status||'?')+' · Binance '+esc((bk.binance||{}).status||'?')+sess(e.exchange_testnet.session)+'</span>');
   chips.push('<span class="off">LIVE · '+esc(e.live.status)+' (no sessions, no withdrawals or transfers)</span>');
   $('authEnvs').innerHTML=chips.join('');
@@ -794,8 +793,8 @@ function renderPreview(o){
  $('orderOutput').textContent='Review this order carefully before submission: | '+JSON.stringify(summary,null,2);
 }
 function describeOutcome(r,d){
- if(d&&d.ok&&d.outcome==='executed')return d.broker==='eti_paper'?'FILLED in ETI Internal Paper (simulated; no exchange contacted)'+(d.fill?' · '+d.fill.quantity+' @ '+Number(d.fill.price).toFixed(4):''):d.broker==='bitget'?'ACCEPTED by Bitget LIVE · order '+d.brokerOrderId+' · verify final fill in Bitget': 'EXECUTED on '+(d.mode==='testnet'?'Binance testnet':'Alpaca paper')+' · broker order '+d.brokerOrderId+' · status '+d.brokerStatus;
- if(d&&d.ok&&d.outcome==='resting')return 'ACCEPTED into the ETI internal paper book (simulated): it fills only when the market trades through its price';
+ if(d&&d.ok&&d.outcome==='executed')return d.broker==='eti_paper'?'FILLED in ETI Internal Paper (simulated; no exchange contacted)'+(d.fill?' · '+d.fill.quantity+' @ '+Number(d.fill.price).toFixed(4):''):d.broker==='bitget'?'ACCEPTED by Bitget LIVE · order '+d.brokerOrderId+' · verify final fill in Bitget': 'EXECUTED'+' · broker order '+d.brokerOrderId+' · status '+d.brokerStatus;
+ if(d&&d.ok&&d.outcome==='resting')return 'ACCEPTED as a resting order (simulated): it fills only when the market trades through its price';
  if(d&&d.outcome==='rejected')return 'REFUSED by ETI safeguards ('+(d.stage||'check')+'): '+((d.reasons&&d.reasons[0])||d.error)+' · the broker was NOT contacted';
  if(d&&d.outcome==='broker_rejected')return 'REJECTED by the broker (HTTP '+d.status+') · see the broker response below';
  if(d&&d.outcome==='unknown')return 'BROKER OUTCOME UNKNOWN: check the broker before retrying; this order ID stays reserved';

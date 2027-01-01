@@ -23,7 +23,7 @@ data class OrderTicket(
     val type: String get() = if (limit) "limit" else "market"
 
     fun summary(): String = buildString {
-        append(if (mode == DeskMode.DEMO) "PAPER" else "LIVE").append(' ').append(side.uppercase()).append(' ').append(quantity).append(' ').append(symbol).append(' ').append(type).append(" · ").append(style.label)
+        append(if (mode == DeskMode.DEMO) "DEMO" else "LIVE").append(' ').append(side.uppercase()).append(' ').append(quantity).append(' ').append(symbol).append(' ').append(type).append(" · ").append(style.label)
         if (limit) append(" @ ").append(limitPrice)
         if (mode == DeskMode.LIVE || buy) {
             append(" · TPSL automatic")

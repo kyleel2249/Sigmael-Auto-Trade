@@ -267,7 +267,7 @@ private fun SigmaelApp() {
                         else ScrollPage(Modifier.fillMaxWidth().weight(1f)) { AgentsScreen(connection, dashboard) }
                     }
                     Destination.ASSETS -> Column(page) {
-                        Sections(listOf("Assets", "Holdings", "Paper wallet", "Phone"), assetsPage) { assetsPage = it }
+                        Sections(listOf("Assets", "Holdings", "Demo wallet", "Phone"), assetsPage) { assetsPage = it }
                         when (assetsPage) {
                             0, 1 -> {
                                 val openTrade = { tradeTab = TradeTab.POSITIONS; newOrder = false; selected = Destination.TRADE }
