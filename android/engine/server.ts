@@ -4,6 +4,7 @@
  */
 import "./http.js";
 import app from "../../worker/root.ts";
+import { deviceCsp, devicePath } from "./device.ts";
 import { localD1 } from "./d1.js";
 
 declare const __VARS__: Record<string, string>;
@@ -57,7 +58,7 @@ function migrate(): Promise<void> {
 
 /** Rebuilt for each call so that keys added or removed in the app take effect at once. */
 function environment() {
-  return { ...__VARS__, ETI_DEMO_BOOK_FILLS: "true", ...JSON.parse(g.SigmaelNative.secrets()), ...databases };
+  return { ...__VARS__, ETI_DEMO_BOOK_FILLS: "true", ETI_ON_DEVICE: "true", ...JSON.parse(g.SigmaelNative.secrets()), ...databases };
 }
 
 function context() {
@@ -81,13 +82,13 @@ g.sigmaelHandle = async (id: number, message: string) => {
     const input = JSON.parse(message);
     await migrate();
     const bodyless = input.method === "GET" || input.method === "HEAD";
-    const request = new Request(ORIGIN + input.path, { method: input.method, headers: input.headers, body: bodyless ? null : input.body ?? "" });
+    const request = new Request(ORIGIN + devicePath(input.method, input.path), { method: input.method, headers: input.headers, body: bodyless ? null : input.body ?? "" });
     const { ctx } = context();
     const response: any = await (app as any).fetch(request, environment(), ctx);
     const headers = new Headers(response.headers);
     for (const name of ["strict-transport-security", "content-length", "content-encoding"]) headers.delete(name);
     const csp = headers.get("content-security-policy");
-    if (csp) headers.set("content-security-policy", csp.replace(/;?\s*upgrade-insecure-requests/g, ""));
+    if (csp) headers.set("content-security-policy", deviceCsp(csp));
     const type = headers.get("content-type") ?? "";
     let bytes = new Uint8Array(await response.arrayBuffer());
     if (/^text\/html/i.test(type)) bytes = new TextEncoder().encode(localise(new TextDecoder().decode(bytes)));

@@ -224,6 +224,7 @@ TPSL is the only stop. It arms only in profit, past breakeven plus charges. No s
 | `ETI_TPSL_COST_PCT` | 0.25 | Assumed round-trip charges: fees, slippage, funding. |
 | `ETI_TPSL_MIN_PROFIT_PCT` | 0.1 | Profit kept above charges. |
 | `ETI_DEMO_BOOK_FILLS` | off (on inside the Android app) | `true` fills Demo market orders on the live Bitget bid/ask and refuses them when the quote is older than 15 seconds. |
+| `ETI_ON_DEVICE` | off (on inside the Android app) | Set by the app itself. Allows a higher analysis request limit, since the only user is the phone owner. Do not set it on a hosted Worker. |
 
 ## Specialist analysts
 

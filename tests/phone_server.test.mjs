@@ -77,6 +77,12 @@ test("the app serves its own pages, sessions and Demo trading with Bitget as the
     const reply = await phone.call("GET", path, undefined, { cookie });
     assert.equal(reply.status, 200, path + " " + reply.text.slice(0, 300));
   }
+  const dashboardPage = await phone.call("GET", "/", undefined, { cookie });
+  assert.doesNotMatch(dashboardPage.headers.get("content-security-policy") ?? "", /binance/);
+  for (const path of ["/api/analysis/confluence", "/api/analysis/fvg?symbol=GBPUSD", "/api/analysis/liquidity-fvg"]) {
+    const reply = await phone.call("GET", path, undefined, { cookie });
+    assert.doesNotMatch(reply.text, /yahoo|blocked/i, path);
+  }
   const tick = await phone.call("POST", "/api/phone/tick", {});
   assert.equal(tick.status, 200, tick.text);
   assert.equal((await phone.tick("* * * * *")).status, 200);
@@ -91,4 +97,15 @@ test("the on-device server never reaches another host or writes to Bitget", asyn
   const write = await phone.context.fetch("https://api.bitget.com/api/v2/mix/order/place-order", { method: "POST", body: "{}" });
   assert.equal(write.status, 403);
   assert.equal(phone.urls.length, 0);
+});
+
+test("the phone names Bitget when a request names no market, and pages may connect only to Bitget", async () => {
+  const { devicePath, deviceCsp } = await import("../android/engine/device.ts");
+  assert.equal(devicePath("GET", "/api/analysis/confluence"), "/api/analysis/confluence?symbol=XAUUSDT&venue=bitget&market=futures");
+  assert.equal(devicePath("GET", "/api/analysis/fvg?symbol=eurusd"), "/api/analysis/fvg?symbol=EURUSDUSDT&venue=bitget&market=futures");
+  assert.equal(devicePath("GET", "/api/market/depth?venue=bitget&market=spot&symbol=BTCUSDT"), "/api/market/depth?venue=bitget&market=spot&symbol=BTCUSDT");
+  assert.equal(devicePath("GET", "/api/demo/state"), "/api/demo/state");
+  assert.equal(devicePath("POST", "/api/analysis/fvg"), "/api/analysis/fvg");
+  const csp = deviceCsp("default-src 'self'; connect-src 'self' wss://data-stream.binance.vision https://data-api.binance.vision; upgrade-insecure-requests");
+  assert.equal(csp, "default-src 'self'; connect-src 'self' wss://ws.bitget.com");
 });

@@ -57,13 +57,13 @@ The live agent council, liquidity/FVG vote and position sizing are not replayed,
 
 ## Production Demo environment
 
-The production Demo environment is the Worker-backed `bitget_demo` execution adapter. It runs the same six-agent autopilot, strategy, market-analysis, signal-fusion and risk-decision pipeline as Live, while routing approved intents only to the internal simulator. Demo uses no exchange credentials and never contacts exchange order APIs. Its virtual orders, fills, positions, fees, P/L, history and reports are isolated from Live. Live and Demo are dispatched together by the saved auto-trade control; the selected environment is an assessment/display preference, not an engine switch.
+The production Demo environment is the `bitget_demo` execution adapter, run by the on-phone engine. It runs the same six-agent autopilot, strategy, market-analysis, signal-fusion and risk-decision pipeline as Live, while routing approved intents only to the internal simulator. Demo uses no exchange credentials and never contacts exchange order APIs. Its virtual orders, fills, positions, fees, P/L, history and reports are isolated from Live. Live and Demo are dispatched together by the saved auto-trade control; the selected environment is an assessment/display preference, not an engine switch.
 
-There is one Demo wallet, implemented in `worker/demo-simulator.ts` and exposed through the Worker Demo API. It is shown on `/wallet`, the dashboard, the trade desk and the Android app; `/demo` redirects to `/wallet`.
+There is one Demo wallet, implemented in `worker/demo-simulator.ts` and exposed through the Worker Demo API. It is shown on `/wallet`, the dashboard and the trade desk inside the Android app; `/demo` redirects to `/wallet`.
 
 ## Android application
 
-The native Android client is under `android/`. The Trade screen exposes only Gold, GBP and EUR, with the two assigned agent roles and fixed strategy shown for the selected portfolio. Broker credentials remain server-side unless you turn on [phone-direct trading](docs/PHONE_DIRECT.md), which stores your own Bitget key encrypted on the phone. The app uses the same Worker execution policy; the client is not trusted to enforce the trading universe by itself.
+The native Android client is under `android/`. The Trade screen exposes only Gold, GBP and EUR, with the two assigned agent roles and fixed strategy shown for the selected portfolio. [Phone-direct trading](docs/PHONE_DIRECT.md) stores your own Bitget key encrypted on the phone. The app's engine applies the trading-universe policy before any order is planned.
 
 ## Local development
 
@@ -77,7 +77,7 @@ npm test
 npm run typecheck
 ```
 
-Use the repository's Wrangler configuration and documented Cloudflare bindings for Worker development and deployment. Never put exchange secrets in source control or in the Android package.
+Nothing is hosted: `wrangler.jsonc` gives the Worker no public address and no schedules. Never put exchange secrets in source control or in the Android package.
 
 ## Operational endpoints
 
