@@ -666,7 +666,7 @@ object AutoTradeController {
         withContext(NonCancellable) {
             val session = SessionRuntime.current()?.name.orEmpty()
             val sent = ForexExecutionController.submit(
-                symbol, signal, setup, mode, cfg.capitalUsd, cfg.leverage, session, ictFib, stillWanted = { isRunning }
+                symbol, signal, setup, mode, cfg.capitalUsd, TradingSettings.leverage, session, ictFib, stillWanted = { isRunning }
             )
             // A deferred setup stays unused so it is tried again while its rejection candle is still valid.
             if (sent.status != SubmissionStatus.DEFERRED && sent.status != SubmissionStatus.CANCELLED) usedSignals[key] = signal.barT

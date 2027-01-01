@@ -1,4 +1,4 @@
-import { demoState } from "../demo-simulator.ts";
+import { demoState, setDemoLeverage } from "../demo-simulator.ts";
 import { bitgetWriteBlocked, SERVER_EXECUTION_OFF_MESSAGE } from "../server-execution.ts";
 import { lossRefusal, profitClose } from "../profit/close-guard.ts";
 import { agentSchedule, MONITOR_HEARTBEAT } from "../agents/schedule.ts";
@@ -25,6 +25,7 @@ import { orderAction, pendingOrders } from "./pending.ts";
 import { orderHistory, reconciliationRecords } from "./orders.ts";
 import { liveBlockers, readControl } from "./control.ts";
 import { closeOandaTrade, oandaConfigured, oandaOpenTrades } from "../oanda.ts";
+import { bitgetLimits } from "../bitget/limits.ts";
 import { netFigures, bitgetPositions, oandaPositions, simPositions } from "./positions.ts";
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
@@ -221,6 +222,23 @@ async function partialClose(env: any, symbol: string, productType: string, holdS
       ...(hedge ? { side: long ? "buy" : "sell", tradeSide: "close" } : { side: long ? "sell" : "buy", reduceOnly: "YES" }) }), "unknown");
 }
 
+/** Sets the leverage the user typed on one open position. It is never lowered or raised to something else. */
+async function changeLeverage(env: any, demo: boolean, symbol: string, productType: string, holdSide: string | undefined, leverage: number): Promise<Response> {
+  if (!Number.isInteger(leverage) || leverage < 1 || leverage > 150) return reply({ error: "invalid_leverage", message: "Leverage must be a whole number from 1 to 150." }, 400);
+  if (demo) return (await setDemoLeverage(env, symbol, leverage)) ? reply({ ok: true }) : reply({ error: "no_such_position", message: "No such open Demo position." }, 409);
+  if (env.ETI_KILL_SWITCH === "true") return reply({ error: "kill_switch", message: "Kill switch is on: leverage was not changed." }, 409);
+  const market = productType === "USDT-FUTURES" ? "usdt-futures" : productType === "USDC-FUTURES" ? "usdc-futures" : "coin-futures";
+  let position: any;
+  try { position = list(await getPositions(env, market)).find((p) => p.symbol === symbol && n(p.total) > 0 && (!holdSide || String(p.holdSide).toLowerCase() === holdSide)); }
+  catch { return reply({ error: "position_unverified", message: "Bitget could not be read, so nothing was changed." }, 503); }
+  if (!position) return reply({ error: "no_such_position", message: "Bitget reports no such open position." }, 409);
+  const limits = productType === "USDT-FUTURES" ? await bitgetLimits(symbol).catch(() => null) : null;
+  if (limits && (leverage < limits.minLever || leverage > limits.maxLever)) return reply({ error: "leverage_out_of_range", message: `Bitget allows ${limits.minLever}x to ${limits.maxLever}x on ${symbol}.` }, 422);
+  const lever = String(leverage), perSide = position.marginMode === "isolated" && position.posMode === "hedge_mode";
+  const side = String(position.holdSide).toLowerCase() === "short" ? "shortLeverage" : "longLeverage";
+  return send(env, "/api/v2/mix/account/set-leverage", { symbol, productType, marginCoin: position.marginCoin, marginMode: position.marginMode, ...(perSide ? { [side]: lever } : { leverage: lever }) });
+}
+
 /** `env` must already carry defaults and the KV compatibility layer. Live account data and actions need an operator or the API token. */
 export async function tradeIntelligence(request: Request, env: any): Promise<Response> {
   if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
@@ -350,7 +368,7 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   const body: any = await request.json().catch(() => null);
   const orderOp = /^(cancel|reconcile|resolve)-order$/.test(String(body?.action));
-  const demo = orderOp && body?.mode === "demo";
+  const demo = (orderOp || body?.action === "leverage") && body?.mode === "demo";
   if (!operator && !(demo && (auth.open || auth.scopes.has("paper")))) return reply({ error: "unauthorized", message: demo ? "Start a demo session first." : "Closing or cancelling live trades needs the API token." }, 401);
   const limit = await rateLimit(env, "command:" + (request.headers.get("cf-connecting-ip") || "operator"), 60, 600, Date.now());
   if (!limit.ok) return reply({ error: "rate_limited", message: "Too many requests." }, 429);
@@ -378,6 +396,7 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
   if (!/^(USDT|USDC|COIN)-FUTURES$/.test(productType)) return reply({ error: "invalid_product" }, 400);
   const holdSide = body.holdSide === "long" || body.holdSide === "short" ? body.holdSide : undefined;
   const lock = "manual:bitget:" + symbol + ":" + (holdSide ?? "all");
+  if (body.action === "leverage") return oneAtATime(env, lock, () => changeLeverage(env, demo, symbol, productType, holdSide, Number(body.leverage)));
   if (body.action === "partial") return oneAtATime(env, lock, () => partialClose(env, symbol, productType, String(body.holdSide), fraction));
   if (body.action === "close") return oneAtATime(env, lock, () => profitOnlyClose(env, symbol, productType, holdSide));
   if (body.action === "cancel" && /^[0-9]{5,30}$/.test(String(body.orderId))) return cancelAudited(env, "/api/v2/mix/order/cancel-order", { symbol, productType, orderId: String(body.orderId) });

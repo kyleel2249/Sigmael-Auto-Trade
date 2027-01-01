@@ -143,6 +143,14 @@ export function demoCloseFloor(p: { direction: "long" | "short"; entryPrice: num
   return (p.entryPrice + (d * p.entryFee) / p.quantity) / ((1 - (d * SLIPPAGE_BPS) / 10_000) * (1 - d * FEE_RATE));
 }
 
+/** Changes the leverage of an open simulated position. Entry, size and P&L stay; only its margin changes. */
+export async function setDemoLeverage(env: DemoEnv, symbol: string, leverage: number) {
+  const kv = env.ETI_EXECUTION_LOG, p = kv ? await readPosition(kv, symbol) : null;
+  if (!kv || !p) return null;
+  await kv.put(positionKey(symbol), json({ ...p, leverage }), TTL);
+  return { ...p, leverage };
+}
+
 /** Closes all or part of a simulated position at `price`. Only a manual close (`allowLoss`) may take a loss. Returns null when nothing is held. */
 async function settle(kv: KV, symbol: string, price: number, reason: string, now: number, quantity?: number, oid?: string, allowLoss = false) {
   const p = await readPosition(kv, symbol);
@@ -191,7 +199,7 @@ export async function placeDemoSimulatedOrder(env: DemoEnv, body: any, now = Dat
   }
   if (open) return refused("demo_position_already_open", 409, { symbol });
   if (await readPending(kv, symbol)) return refused("demo_order_already_resting", 409, { symbol });
-  const limit = n(body?.limitPrice), leverage = Math.max(1, Math.min(20, Math.floor(n(body?.leverage) || 1)));
+  const limit = n(body?.limitPrice), leverage = Math.max(1, Math.min(150, Math.floor(n(body?.leverage) || 1)));
   const order: DemoPending = { symbol, side: side as "buy" | "sell", quantity: qty, limitPrice: limit, leverage, takeProfit: n(body?.plan?.tp1) > 0 ? n(body.plan.tp1) : null,
     createdAt: now, expiresAt: now + (body?.interval === "1m" ? 4 : 60) * 60_000,
     agentId: String(body?.executionSource?.actorId ?? "manual"), strategyId: String(body?.executionSource?.strategyId ?? "demo"), clientOrderId: oid };

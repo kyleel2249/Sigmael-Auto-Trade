@@ -14,10 +14,12 @@ data class RiskConfig(
 /** Everything the always-on trading runtime needs to survive a process restart: on/off state, parameters and risk limits. */
 object TradingSettings {
     @Volatile private var prefs: SharedPreferences? = null
+    @Volatile private var desk: SharedPreferences? = null
 
     fun init(context: Context) {
         if (prefs == null) synchronized(this) {
             if (prefs == null) prefs = context.applicationContext.getSharedPreferences("jp_sigma_autotrade", Context.MODE_PRIVATE)
+            if (desk == null) desk = context.applicationContext.getSharedPreferences("trade_desk", Context.MODE_PRIVATE)
         }
     }
 
@@ -82,9 +84,10 @@ object TradingSettings {
         get() = str("capital", "1").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
         set(v) = put("capital", v.toString())
 
+    /** The leverage the user chose on the Trade desk: the one setting every order uses. */
     var leverage: Int
-        get() = str("leverage", "20").toIntOrNull()?.coerceAtLeast(1) ?: 20
-        set(v) = put("leverage", v.toString())
+        get() = (desk?.getInt("leverage", 1) ?: 1).coerceAtLeast(1)
+        set(v) { desk?.edit()?.putInt("leverage", v.coerceAtLeast(1))?.apply() }
 
     var tpPercent: Double
         get() = str("tp", "0.45").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 0.45

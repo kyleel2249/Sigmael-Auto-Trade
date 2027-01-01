@@ -289,11 +289,11 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       const clientOrderId = ("eti-" + (demoMode ? "d-" : liveMode ? "l-" : "p-") + symbol + "-" + slot).slice(0, 36);
       const body: Record<string, unknown> = { symbol, interval, strategy: pairStrategy, provider: "bitget", market: "futures" };
       if (phone) { const own = phone.accountFor(symbol); if (own) body.account = own; }
-      else if (exchangeMode) body.execution = { broker: demoMode ? "bitget_demo" : "bitget", marketDataProvider: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
+      else if (exchangeMode) body.execution = { broker: demoMode ? "bitget_demo" : "bitget", marketDataProvider: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 150), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
       const ownAmount = Number(env.ETI_AGENT_TRADE_AMOUNT_USD), ownEquity = Number(env.ETI_AGENT_EQUITY_USD);
       if (ownEquity > 0) body.tradeEquityUsd = ownEquity;
-      // A phone trades at its own Bitget leverage; server orders stay within the 1-20 clamp.
-      if (ownAmount > 0) { body.tradeAmountUsd = ownAmount; body.tradeLeverage = phone ? Math.max(1, Number(env.ETI_AGENT_AUTOPILOT_LEVERAGE) || 1) : envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20); }
+      // A phone trades at its own Bitget leverage; server orders use the chosen leverage too, up to 150x.
+      if (ownAmount > 0) { body.tradeAmountUsd = ownAmount; body.tradeLeverage = phone ? Math.max(1, Number(env.ETI_AGENT_AUTOPILOT_LEVERAGE) || 1) : envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 150); }
       if (demoMode) {
         const sim = (await demoState(env as any)).account;
         body.account = { equityUsd: sim.equity, availableUsd: sim.available, positionQuantity: 0, dailyPnlPct: 0, drawdownPct: 0, openRiskPct: 0 };
@@ -422,7 +422,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       body.signal = signal;
       const alignedStrategies = strategyResults.filter((x) => x.tradeable && x.decision === tradeAction);
       const executeBody = { ...body, execution: {
-        broker: demoMode ? "bitget_demo" : "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20),
+        broker: demoMode ? "bitget_demo" : "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 150),
         marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false,
         clientOrderId, riskConfirmed: true,
         executionSource: { actorType: "automation", actorId: assignment.agentId, sourceName: assignment.portfolioLabel + " " + assignment.role, strategyId: pairStrategy, signalId: clientOrderId, triggerReason: "Scheduled " + assignment.role + " " + tradeAction + " signal for " + assignment.portfolioLabel },
