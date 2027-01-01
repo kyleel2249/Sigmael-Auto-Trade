@@ -1,5 +1,6 @@
 package com.scalper.bot.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.ButtonColors
@@ -26,29 +27,29 @@ private fun label(): Color = Labels[Math.floorMod(currentCompositeKeyHash, Label
 fun Button(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     shape: Shape = ButtonDefaults.shape, colors: ButtonColors? = null,
-    contentPadding: PaddingValues = ButtonDefaults.ContentPadding, content: @Composable RowScope.() -> Unit,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding, border: BorderStroke? = null, content: @Composable RowScope.() -> Unit,
 ) = M3Button(
     onClick, modifier, enabled, shape,
     colors ?: ButtonDefaults.buttonColors(containerColor = label(), contentColor = Color(0xFF07111F)),
-    contentPadding = contentPadding, content = content,
+    contentPadding = contentPadding, border = border, content = content,
 )
 
 @Composable
 fun TextButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     shape: Shape = ButtonDefaults.textShape, colors: ButtonColors? = null,
-    contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding, content: @Composable RowScope.() -> Unit,
+    contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding, border: BorderStroke? = null, content: @Composable RowScope.() -> Unit,
 ) = M3TextButton(
     onClick, modifier, enabled, shape, colors ?: ButtonDefaults.textButtonColors(contentColor = label()),
-    contentPadding = contentPadding, content = content,
+    contentPadding = contentPadding, border = border, content = content,
 )
 
 @Composable
 fun OutlinedButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     shape: Shape = ButtonDefaults.outlinedShape, colors: ButtonColors? = null,
-    contentPadding: PaddingValues = ButtonDefaults.ContentPadding, content: @Composable RowScope.() -> Unit,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding, border: BorderStroke? = null, content: @Composable RowScope.() -> Unit,
 ) = M3OutlinedButton(
     onClick, modifier, enabled, shape, colors ?: ButtonDefaults.outlinedButtonColors(contentColor = label()),
-    contentPadding = contentPadding, content = content,
+    contentPadding = contentPadding, border = border ?: ButtonDefaults.outlinedButtonBorder(enabled), content = content,
 )
