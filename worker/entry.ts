@@ -1,3 +1,4 @@
+import { BUTTON_COLORS_JS } from "./ui/button-colors.ts";
 import { phonePlan } from "./phone/plan.ts";
 import { phoneOnly } from "./phone/only.ts";
 import { demoVenueWrites, phoneTick } from "./phone/tick.ts";
@@ -142,12 +143,13 @@ export default {
     if (path === "/command.css") return asset(COMMAND_CSS, "text/css");
     if (path === "/agent-floor.js") return asset(AGENT_FLOOR_JS, "application/javascript");
     if (path === "/agent-floor.css") return asset(AGENT_FLOOR_CSS, "text/css");
+    if (path === "/button-colors.js") return asset(BUTTON_COLORS_JS, "application/javascript");
     const response: Response = await main.fetch(request, env);
     // The Android Market tab shows the terminal alone: its command centre, order desk and alerts are native there.
     const desk = path === "/terminal" && url.searchParams.get("view") !== "market", floor = desk || ["/", "/pro", "/agents", "/agents/"].includes(path);
-    if (!floor || !/^text\/html/i.test(response.headers.get("content-type") || "")) return response;
-    const styles = '<link rel="stylesheet" href="/agent-floor.css">' + (desk ? '<link rel="stylesheet" href="/trade-desk.css"><link rel="stylesheet" href="/command.css">' : "");
-    const scripts = '<script src="/agent-floor.js" defer></script>' + (desk ? '<script src="/trade-desk.js"></script><script src="/command.js"></script><script src="/notifications.js"></script>' : "");
+    if (!/^text\/html/i.test(response.headers.get("content-type") || "")) return response;
+    const styles = (floor ? '<link rel="stylesheet" href="/agent-floor.css">' : "") + (desk ? '<link rel="stylesheet" href="/trade-desk.css"><link rel="stylesheet" href="/command.css">' : "");
+    const scripts = '<script src="/button-colors.js" defer></script>' + (floor ? '<script src="/agent-floor.js" defer></script>' : "") + (desk ? '<script src="/trade-desk.js"></script><script src="/command.js"></script><script src="/notifications.js"></script>' : "");
     // The last </body> is the page's own: inline scripts may contain the same text earlier.
     let html = (await response.text()).replace("</head>", styles + "</head>");
     const end = html.lastIndexOf("</body>");

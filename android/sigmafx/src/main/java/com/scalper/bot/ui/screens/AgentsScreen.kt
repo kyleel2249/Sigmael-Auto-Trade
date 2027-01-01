@@ -1,5 +1,6 @@
 package com.scalper.bot.ui.screens
 
+import com.scalper.bot.ui.components.Button
 import com.scalper.bot.accounting.JournalLine
 import com.scalper.bot.accounting.JournalTotals
 import com.scalper.bot.accounting.LiveAccounting
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text

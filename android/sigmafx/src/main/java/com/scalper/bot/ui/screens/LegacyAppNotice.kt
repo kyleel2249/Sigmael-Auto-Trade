@@ -1,5 +1,6 @@
 package com.scalper.bot.ui.screens
 
+import com.scalper.bot.ui.components.Button
 import android.content.Context
 import android.content.Intent
 import android.net.Uri

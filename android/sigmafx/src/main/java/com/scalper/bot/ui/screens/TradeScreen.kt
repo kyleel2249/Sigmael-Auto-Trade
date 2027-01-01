@@ -1,5 +1,7 @@
 package com.scalper.bot.ui.screens
 
+import com.scalper.bot.ui.components.Button
+import com.scalper.bot.ui.components.TextButton
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
