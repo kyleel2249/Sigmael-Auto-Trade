@@ -25,7 +25,7 @@ import { orderAction, pendingOrders } from "./pending.ts";
 import { orderHistory, reconciliationRecords } from "./orders.ts";
 import { liveBlockers, readControl } from "./control.ts";
 import { closeOandaTrade, oandaConfigured, oandaOpenTrades } from "../oanda.ts";
-import { bitgetPositions, oandaPositions, simPositions } from "./positions.ts";
+import { netFigures, bitgetPositions, oandaPositions, simPositions } from "./positions.ts";
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -338,6 +338,7 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
       // The pending list covers every venue, so it is the count to show when all of it was read.
       if (wantLive && book.account && !pending.warnings.length) book.account.activeOrders = pending.orders.length;
     }
+    for (const p of ((book as any).positions ?? [])) p.figures = netFigures(p);
     const team = (book as any).locked ? null : await workforce(env, wantLive ? "live" : "demo", control, (book as any).positions ?? []).catch(() => null);
     const timeline = (book as any).locked ? null : await activityFeed(env, wantLive ? "live" : "demo", (book as any).positions ?? [], (book as any).closed ?? []).catch(() => null);
     // The log records live-account orders, so only the operator viewing the live account receives it.

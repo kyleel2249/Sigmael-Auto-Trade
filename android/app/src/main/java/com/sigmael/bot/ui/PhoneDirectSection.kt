@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -112,6 +113,7 @@ fun PhoneDirectSection(state: TradeDeskState) {
                 watchingAccount = !watchingAccount
                 if (!watchingAccount) { positions = emptyList(); orders = emptyList(); asOf = "" }
             }
+            if (asOf.startsWith("Live")) Text("${positions.size} open positions · ${orders.size} pending orders", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF22D3EE))
             if (asOf.isNotBlank()) Text(asOf + if (positions.isEmpty() && orders.isEmpty() && asOf.startsWith("Live")) " · nothing open" else "", fontSize = 11.sp, color = Color.LightGray)
             orders.forEach { o ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -120,8 +122,8 @@ fun PhoneDirectSection(state: TradeDeskState) {
                 }
             }
             positions.forEach { p ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${p.symbol} ${if (p.long) "LONG" else "SHORT"} ${p.size}\nentry ${p.entry} · PnL %.2f".format(p.pnl) + (p.closeFloor?.let { "\ncloses at %.8g or better".format(it) } ?: ""), fontSize = 12.sp, color = if (p.pnl >= 0) Positive else Negative, modifier = Modifier.weight(1f))
+                PositionFigures(p, Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     listOf(0.25, 0.5).forEach { part ->
                         TextButton(enabled = !busy, onClick = { run { phone.closePart(p, part).also { reload() } } }) { Text("${(part * 100).toInt()}%") }
                     }
@@ -208,4 +210,31 @@ fun BitgetKeysDialog(state: TradeDeskState, onClose: () -> Unit, onRemoved: () -
 @Composable
 private fun Secret(label: String, value: String, onChange: (String) -> Unit) {
     OutlinedTextField(value, onChange, label = { Text(label) }, singleLine = true, visualTransformation = if (value.isEmpty()) VisualTransformation.None else PasswordVisualTransformation())
+}
+
+/** One position's figures. Net assumes Bitget's standard 0.06% taker fee on both sides and counts funding as a cost. */
+@Composable
+private fun PositionFigures(p: com.sigmael.bot.domain.DirectPosition, modifier: Modifier) {
+    val net = p.pnl - (p.entry + p.mark) * p.size * 0.0006 - kotlin.math.abs(p.funding)
+    fun n(v: Double) = "%.8g".format(v)
+    fun money(v: Double) = "%+.4f".format(v)
+    val rows = listOf(
+        "Net after fees (est.)" to (money(net) to if (net >= 0) Positive else Negative),
+        "Open P&L" to (money(p.pnl) to if (p.pnl >= 0) Positive else Negative),
+        "Quantity" to (n(p.size) to Color(0xFF22D3EE)),
+        "Entry" to (n(p.entry) to Color(0xFF60A5FA)),
+        "Mark" to (n(p.mark) to Color(0xFFA78BFA)),
+        "TPSL closes at or better" to ((p.closeFloor?.let(::n) ?: "Unknown") to Color(0xFFF59E0B)),
+        "Liquidation (exchange est.)" to ((p.liquidationPrice?.let(::n) ?: "Not reported") to Color(0xFFF472B6)),
+        "Margin" to (p.marginMode to Color(0xFFA78BFA)),
+    )
+    androidx.compose.foundation.layout.Column(modifier) {
+        Text("${p.symbol} ${if (p.long) "LONG" else "SHORT"}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (p.long) Positive else Negative)
+        rows.forEach { (label, shown) ->
+            Row(Modifier.fillMaxWidth()) {
+                Text(label, fontSize = 12.sp, color = Color.LightGray, modifier = Modifier.weight(1f))
+                Text(shown.first, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = shown.second)
+            }
+        }
+    }
 }

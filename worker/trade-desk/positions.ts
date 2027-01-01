@@ -20,6 +20,21 @@ export interface OpenPosition {
   strategy: string; agent: string; entryReason: string; exitPlan: string; attribution: string;
   executions: string[]; orders: string[]; attention: string[]; monitored: string | null;
   canClose: boolean; canPartial: boolean; closeNote?: string; productType?: string; id?: string;
+  openFee?: number | null; funding?: number | null; liquidationEstimated?: boolean;
+}
+
+/** Bitget's standard taker rate, used where the exchange does not report the fee itself. */
+export const TAKER_RATE = 0.0006;
+export interface NetFigures { value: number; openFee: number; closeFee: number; funding: number; net: number | null; netPct: number | null }
+
+/** Estimated result of closing now: open P&L less both fees and funding. Funding counts as a cost whatever its sign. */
+export function netFigures(p: OpenPosition): NetFigures {
+  // OANDA charges through the spread, which open P&L already includes. Coin-margined P&L is not in quote units, so no net is shown.
+  const rate = p.book === "oanda" ? 0 : TAKER_RATE, coin = p.productType === "COIN-FUTURES";
+  const value = p.size * (p.mark ?? p.entry);
+  const openFee = p.openFee ?? p.size * p.entry * rate, closeFee = value * rate, funding = Math.abs(p.funding ?? 0);
+  const net = coin || p.pnl === null || p.mark === null ? null : p.pnl - openFee - closeFee - funding;
+  return { value, openFee, closeFee, funding, net, netPct: net !== null && p.margin ? (net / p.margin) * 100 : null };
 }
 
 const PRODUCTS = [["usdt-futures", "USDT-FUTURES"], ["usdc-futures", "USDC-FUTURES"], ["coin-futures", "COIN-FUTURES"]] as const;
@@ -120,6 +135,7 @@ export async function bitgetPositions(env: any, deps: { fetchImpl?: typeof fetch
       key: `bitget:${productType}:${p.symbol}:${side}`, book: "bitget", venue: "Bitget " + productType, productType, symbol: p.symbol, side, size,
       entry: Number(p.openPriceAvg), mark, closeAt: closeFloor(p, side, env), pnl, pnlPct: pnl !== null && margin ? (pnl / margin) * 100 : null, leverage: num(p.leverage), margin, marginMode: p.marginMode, liquidation: liq, openedAt,
       stop: positive(p.stopLoss), target: positive(p.takeProfit), tpsl, ...attribution,
+      openFee: num(p.deductedFee) === null ? null : Math.abs(Number(p.deductedFee)), funding: num(p.totalFee),
       exitPlan: "Bitget closes the position when a TPSL order triggers. No exit has happened for the open size.",
       executions, orders: tpsl.lines.map((l) => "TPSL · " + l), attention,
       monitored: tpsl.state === "active" ? "TPSL held by the exchange" : null, canClose: true, canPartial: true,
@@ -165,7 +181,9 @@ export async function simPositions(env: any): Promise<OpenPosition[]> {
     const cost = p.entryPrice * p.quantity, lines = [p.stop ? "TPSL exits at " + +p.stop.toPrecision(8) : "TPSL waiting: arms only in profit", p.takeProfit ? "Take profit at " + +p.takeProfit.toPrecision(8) : "No take profit"];
     return {
       key: "sim:" + p.symbol, id: p.clientOrderId, book: "sim" as const, venue: "Demo futures (simulated)", symbol: p.symbol, side: p.direction, size: p.quantity, entry: p.entryPrice, mark: p.markPrice, closeAt: demoCloseFloor(p), pnl: p.unrealizedPnl,
-      pnlPct: cost ? (p.unrealizedPnl / (cost / p.leverage)) * 100 : null, leverage: p.leverage, margin: cost / p.leverage, openedAt: Date.parse(p.openedAt), stop: p.stop, target: p.takeProfit,
+      pnlPct: cost ? (p.unrealizedPnl / (cost / p.leverage)) * 100 : null, leverage: p.leverage, margin: cost / p.leverage, openFee: p.entryFee,
+      // Isolated-margin estimate with a 0.5% maintenance margin.
+      liquidation: p.leverage > 1 ? p.entryPrice * (1 - (p.direction === "long" ? 1 : -1) * (1 / p.leverage - 0.005)) : null, liquidationEstimated: true, openedAt: Date.parse(p.openedAt), stop: p.stop, target: p.takeProfit,
       tpsl: { state: p.stop ? "active" as const : "waiting" as const, summary: lines.join(" · "), trailing: p.stop ? "Exits at " + +p.stop.toPrecision(8) : "Not armed: not far enough in profit", lines },
       strategy: p.strategyId, agent: p.agentId, entryReason: "Simulated fill at the public market price.", attribution: "from the simulator's own position",
       exitPlan: "Closes at take profit or the TPSL trailing profit stop (checked every minute), or when you close it. No stop-loss.", executions: [`${when(Date.parse(p.openedAt))} · opened ${p.quantity} @ ${p.entryPrice}`], orders: [], attention: [],

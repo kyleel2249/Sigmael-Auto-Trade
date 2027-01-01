@@ -125,6 +125,8 @@ private enum class TradeTab(val label: String) {
     val wire = label.lowercase()
 }
 
+private val tabColors = listOf(Color(0xFF22D3EE), Color(0xFFF59E0B), Color(0xFFA78BFA), Color(0xFFF472B6))
+
 private enum class Destination(val label: String, val icon: Int) {
     MARKET("Market", R.drawable.ic_nav_market), TRADE("Trade", R.drawable.ic_nav_trade), AGENTS("Agents", R.drawable.ic_nav_agents),
     ASSETS("Assets", R.drawable.ic_nav_assets), INTEL("Intel", R.drawable.ic_nav_intel), DESK("Desk", R.drawable.ic_nav_desk)
@@ -201,6 +203,17 @@ private fun SigmaelApp() {
         val changed = withContext(Dispatchers.IO) { runCatching { syncBitgetKeys(tradeDesk.phone) }.getOrDefault(false) }
         if (changed) tradeDesk.refreshPhone()
     }
+    var tradeCounts by remember { mutableStateOf<List<Int>?>(null) }
+    var tradeMode by rememberSaveable { mutableStateOf("demo") }
+    LaunchedEffect(lifecycleOwner, selected, newOrder, tradeTab) {
+        if (selected != Destination.TRADE || !(newOrder && tradeTab == TradeTab.ORDERS)) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                tradeCounts = withContext(Dispatchers.IO) { com.sigmael.bot.ui.readTradeCounts(tradeMode) }
+                delay(10_000)
+            }
+        }
+    }
     var deskPage by rememberSaveable { mutableStateOf(0) }
     var testMode by rememberSaveable { mutableStateOf("backtest") }
     val openTesting = { mode: String -> testMode = mode; deskPage = 2; selected = Destination.DESK }
@@ -246,7 +259,7 @@ private fun SigmaelApp() {
                         }
                     }
                     Destination.TRADE -> Column(page) {
-                        TradeTabs(tradeTab) { tradeTab = it }
+                        TradeTabs(tradeTab, tradeCounts) { tradeTab = it }
                         TestButtons(openTesting)
                         if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
                         if (tradeTab == TradeTab.ORDERS && newOrder) {
@@ -256,9 +269,11 @@ private fun SigmaelApp() {
                                 }
                             }
                         } else {
-                            CommandCentre(Modifier.fillMaxWidth().weight(1f), tab = tradeTab.wire) { shown ->
-                                TradeTab.entries.firstOrNull { it.wire == shown }?.let { tradeTab = it }
-                            }
+                            CommandCentre(
+                                Modifier.fillMaxWidth().weight(1f), tab = tradeTab.wire,
+                                onTab = { shown -> TradeTab.entries.firstOrNull { it.wire == shown }?.let { tradeTab = it } },
+                                onCounts = { mode, counts -> tradeMode = mode; tradeCounts = counts },
+                            )
                         }
                     }
                     Destination.AGENTS -> Column(page) {
@@ -449,15 +464,15 @@ private fun PortfolioQuotes(quotes: List<NativeMarketTicker>, selectedSymbol: St
 }
 
 @Composable
-private fun TradeTabs(selected: TradeTab, onSelect: (TradeTab) -> Unit) {
+private fun TradeTabs(selected: TradeTab, counts: List<Int>?, onSelect: (TradeTab) -> Unit) {
     Column {
         Text("TRADE", Modifier.padding(horizontal = 18.dp), fontSize = 10.sp, letterSpacing = 3.sp, color = Muted, fontWeight = FontWeight.Bold)
         TabRow(selectedTabIndex = selected.ordinal, containerColor = Ink, contentColor = Accent) {
             TradeTab.entries.forEach { tab ->
                 Tab(
                     selected = tab == selected, onClick = { onSelect(tab) },
-                    selectedContentColor = Accent, unselectedContentColor = Muted,
-                    text = { Text(tab.label, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                    selectedContentColor = tabColors[tab.ordinal], unselectedContentColor = tabColors[tab.ordinal].copy(alpha = 0.65f),
+                    text = { Text("${tab.label} ${counts?.getOrNull(tab.ordinal) ?: "–"}", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                 )
             }
         }

@@ -34,11 +34,13 @@ fun CommandCentre(
     tab: String? = null,
     onTab: (String) -> Unit = {},
     onSymbol: (String) -> Unit = {},
+    onCounts: (mode: String, counts: List<Int>) -> Unit = { _, _ -> },
 ) {
     // With a tab, the app draws the tab bar and the page hides its own.
     val base = LocalServer.baseUrl
     val url = base + path + (tab?.let { "&app=1&tab=$it" } ?: "")
     val currentOnTab by rememberUpdatedState(onTab)
+    val currentOnCounts by rememberUpdatedState(onCounts)
     val currentOnSymbol by rememberUpdatedState(onSymbol)
     AndroidView(
         modifier = modifier,
@@ -62,6 +64,8 @@ fun CommandCentre(
                         val address = Uri.parse(url).takeIf { it.isHierarchical } ?: return
                         // The terminal keeps the market it is showing in its address.
                         address.getQueryParameter("symbol")?.let { currentOnSymbol(it) }
+                        val counts = address.getQueryParameter("n")?.split(",")?.mapNotNull { it.toIntOrNull() }
+                        if (counts?.size == 4) currentOnCounts(address.getQueryParameter("m") ?: "demo", counts)
                         val shown = address.getQueryParameter("tab") ?: return
                         if (view.tag != null && shown != view.tag) {
                             view.tag = shown
@@ -117,3 +121,22 @@ private fun showTab(view: WebView) {
     val tab = view.tag as? String ?: return
     if (tab.all { it.isLetter() }) view.evaluateJavascript("window.etiTradeTab&&window.etiTradeTab('$tab')", null)
 }
+
+/** The Trade tab counts (positions, pending orders, active agents, failures in 24 hours), read while no page is on screen. Null when unread. */
+fun readTradeCounts(mode: String): List<Int>? = runCatching {
+    val headers = mapOf("cookie" to LocalServer.sessionCookie, "user-agent" to APP_USER_AGENT, "origin" to LocalEngine.ORIGIN)
+    val reply = LocalEngine.handle("GET", "/api/command?mode=$mode", headers, null)
+    check(reply.status in 200..299)
+    val root = org.json.JSONObject(String(reply.body, Charsets.UTF_8))
+    val book = root.getJSONObject("book")
+    check(!book.optBoolean("locked"))
+    fun items(parent: org.json.JSONObject?, key: String): List<org.json.JSONObject> =
+        parent?.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+    val dayAgo = System.currentTimeMillis() - 86_400_000
+    listOf(
+        items(book, "positions").size,
+        items(book.optJSONObject("pending"), "orders").size,
+        items(root.optJSONObject("team"), "agents").count { it.optString("status") != "Idle" },
+        items(root.optJSONObject("timeline"), "events").count { it.optString("kind") == "Execution failure" && it.optLong("at") > dayAgo },
+    )
+}.getOrNull()
