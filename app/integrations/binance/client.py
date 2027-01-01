@@ -178,6 +178,8 @@ class BinanceClient(BaseProvider):
         limit_price: Optional[float] = None,
         time_in_force: str = "GTC",
     ) -> dict[str, Any]:
+        if self.use_testnet:
+            raise RuntimeError("Binance testnet order routing was removed")
         if not self.configured:
             raise RuntimeError("Binance not configured")
         if not math.isfinite(qty) or qty <= 0:

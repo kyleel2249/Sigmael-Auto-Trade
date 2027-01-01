@@ -19,7 +19,6 @@ from app.command_centre import metrics
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.models import IntelligenceAlert, InvestorActivity
-from app.paper import runtime as paper_runtime
 from app.services.activity_store import ActivityStore
 
 logger = logging.getLogger("eti.command_centre")
@@ -51,7 +50,6 @@ def _collect_statuses() -> dict[str, Any]:
     from app.jobs.execution_supervisor import execution_supervisor_job
     from app.jobs.investor_monitor import investor_monitor_job
     from app.jobs.mark_to_market import mtm_job
-    from app.jobs.paper_autopilot import paper_job
     from app.jobs.reconcile import reconcile_job
     from app.prediction_ledger.job import prediction_resolver_job
     from app.streaming.manager import stream_hub
@@ -60,7 +58,6 @@ def _collect_statuses() -> dict[str, Any]:
     grab("mark_to_market", mtm_job.status)
     grab("reconcile", reconcile_job.status)
     grab("investor_monitor", investor_monitor_job.status)
-    grab("paper_engine", paper_job.status)
     grab("execution_supervisor", execution_supervisor_job.status)
     grab("prediction_resolver", prediction_resolver_job.status)
 
@@ -97,71 +94,6 @@ def _mode(settings: Settings) -> dict[str, Any]:
             "kill_switch": settings.kill_switch}
 
 
-async def _paper_summary_and_fills(account_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Summary and chronological fills from the canonical internal paper exchange (PaperExchange)."""
-    ex = paper_runtime.get_exchange()
-    if account_id != ex.account_id:
-        raise HTTPException(status_code=404, detail=f"unknown paper account '{account_id}'")
-    view = await ex.account()
-    fills = list(reversed(await ex.fills(100000)))
-    positions = []
-    for p in view.get("positions", []):
-        if not p.get("open"):
-            continue
-        unreal = float(p["qty"]) * (float(p["mark_price"]) - float(p["avg_cost"]))
-        positions.append({"symbol": p["symbol"], "qty": p["qty"], "avg_cost": p["avg_cost"], "mark": p["mark_price"],
-                          "market_value": p["market_value"], "unrealized_pnl": unreal})
-    start_cash = float(view["starting_cash"])
-    cfg = getattr(ex, "cfg", None)
-    open_orders = view.get("open_orders")
-    summary = {
-        "account_id": account_id, "starting_cash": start_cash, "equity": view["equity"], "cash": view["cash"],
-        "available_cash": view["available_cash"], "reserved_cash": view["reserved_cash"],
-        "market_value": sum(p["market_value"] for p in positions), "positions": positions,
-        "realized_pnl": view["realized_pnl"], "unrealized_pnl": view["unrealized_pnl"], "total_pnl": view["total_pnl"],
-        "return_pct": (view["total_pnl"] / start_cash * 100.0) if start_cash > 0 else 0.0, "fees_paid": view["fees_paid"],
-        "open_orders": len(open_orders) if isinstance(open_orders, (list, tuple)) else int(open_orders or 0),
-        "halted": bool(view.get("kill_switch")), "marks_stale_for": list(view.get("unmarked_symbols", [])),
-        "config": ({"max_order_notional_pct": cfg.max_order_pct, "max_position_pct": cfg.max_position_pct,
-                    "max_open_positions": cfg.max_open_positions, "taker_fee_bps": cfg.taker_fee_bps,
-                    "maker_fee_bps": cfg.maker_fee_bps, "min_notional": cfg.min_notional} if cfg is not None else {}),
-        "execution_mode": view.get("execution_mode"),
-    }
-    return summary, fills
-
-
-async def _account_view(account_id: str, range_key: str, settings: Settings) -> dict[str, Any]:
-    key = range_key.upper()
-    if key not in metrics.RANGE_DAYS:
-        raise HTTPException(status_code=422, detail=f"range must be one of {', '.join(metrics.RANGE_DAYS)}")
-    summary, fills = await _paper_summary_and_fills(account_id)
-    now = datetime.now(timezone.utc)
-    start_cash = summary["starting_cash"]
-    perf = metrics.performance(fills, start_cash, key, now)
-    full = perf if key == "ALL" else metrics.performance(fills, start_cash, "ALL", now)
-    today = perf if key == "1D" else metrics.performance(fills, start_cash, "1D", now)
-    snap = crawler_mod.snapshot(_collect_statuses(), now)
-    stream_agent = next((a for a in snap["agents"] if a["id"] == "market_stream"), None)
-    eq = summary["equity"]
-    positions = summary.get("positions") or []
-    health = metrics.health_score(
-        drawdown_pct=full["max_drawdown_pct"] if full["trades"] else None,
-        exposure_pct=(summary["market_value"] / eq * 100.0) if eq > 0 else None,
-        max_position_pct=(max((p["market_value"] for p in positions), default=0.0) / eq * 100.0) if eq > 0 else None,
-        daily_pnl_pct=(today["net_realized_pnl"] / start_cash * 100.0) if start_cash > 0 else None,
-        data_connected=None if stream_agent is None or stream_agent["health"] == "unavailable" else bool(stream_agent["running"]),
-        jobs_total=snap["totals"]["available"], jobs_errored=snap["totals"]["errored"],
-        halted=bool(summary.get("halted")))
-    return {"account_id": account_id, "range": key, "summary": summary, "performance": perf, "health": health,
-            "mode": _mode(settings), "generated_at": now.isoformat()}
-
-
-@router.get("/api/command/performance")
-async def command_performance(account_id: str = Query("default", pattern=ID), range: str = Query("ALL", max_length=3),
-                              settings: Settings = Depends(get_settings)):
-    return await _account_view(account_id, range, settings)
-
-
 @router.get("/api/command/crawler")
 async def command_crawler(db: Session = Depends(get_db)):
     from app.prediction_ledger.queries import list_page
@@ -178,20 +110,3 @@ async def command_crawler(db: Session = Depends(get_db)):
     }
     snap["activity_log"] = crawler_mod.activity_log(snap["agents"], acts)
     return snap
-
-
-@router.get("/api/command/report")
-async def command_report(kind: Literal["daily", "weekly", "monthly"] = "daily", format: Literal["md", "csv", "json"] = "md",
-                         account_id: str = Query("default", pattern=ID), settings: Settings = Depends(get_settings)):
-    range_key = {"daily": "1D", "weekly": "1W", "monthly": "1M"}[kind]
-    view = await _account_view(account_id, range_key, settings)
-    if format == "json":
-        return view
-    if format == "csv":
-        cut = datetime.now(timezone.utc) - timedelta(days=metrics.RANGE_DAYS[range_key])
-        _, all_fills = await _paper_summary_and_fills(account_id)
-        rows = [f for f in all_fills if (metrics.parse_ts(f.get("ts")) or cut) >= cut]
-        return Response(content=metrics.fills_csv(rows), media_type="text/csv",
-                        headers={"Content-Disposition": f'attachment; filename="eti-{kind}-fills.csv"'})
-    md = metrics.report_markdown(kind, view["performance"], view["summary"], datetime.now(timezone.utc), view["health"])
-    return PlainTextResponse(md, media_type="text/markdown")

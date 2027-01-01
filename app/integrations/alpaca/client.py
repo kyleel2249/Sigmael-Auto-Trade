@@ -210,6 +210,8 @@ class AlpacaClient(BaseProvider):
         limit_price: Optional[float] = None,
         client_order_id: Optional[str] = None,
     ) -> dict[str, Any]:
+        if "paper-api" in str(self.base_url):
+            raise RuntimeError("Alpaca paper order routing was removed")
         """Submit order to the configured Alpaca environment (paper or live)."""
         if not self.configured:
             raise RuntimeError("Alpaca not configured")

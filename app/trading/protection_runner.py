@@ -50,49 +50,4 @@ async def run_protection_sweep(
                     logger.error("protection exit failed for %s %s", env, intent.symbol, exc_info=True)
                     executed.append({"symbol": intent.symbol, "status": "error"})
         results.append({**report.to_dict(), "executed": executed})
-        if env == "paper":
-            results.append(await _sweep_internal_paper(protection, settings))
     return results
-
-
-async def _sweep_internal_paper(protection: CapitalProtectionService, settings: Settings) -> dict[str, Any]:
-    """Emergency rules for the internal paper engine's own account (the simulator keeps its state outside the portfolio tables).
-
-    A breach of the emergency drawdown halts paper trading and, when auto-liquidation is on, cancels working orders and
-    sells every holding. Stop-loss enforcement there is done by the resting protective `stop` orders the gate places.
-    """
-    out: dict[str, Any] = {"environment": "paper_internal", "emergency": False, "halted": False, "executed": []}
-    try:
-        from app.paper.runtime import get_exchange
-        from app.risk.protection import OpenPosition, assess_emergency
-
-        ex = get_exchange()
-        acct = await ex.account(tick=False)
-        positions = tuple(
-            OpenPosition(provider="binance", symbol=p["symbol"], side="long", qty=float(p["qty"]),
-                         price=float(p["mark_price"] or p["avg_cost"] or 0.0), avg_entry=float(p["avg_cost"] or 0.0))
-            for p in acct.get("positions", []) if p.get("open")
-        )
-        snap = protection.external_snapshot("paper_internal", equity=float(acct["equity"]), start_equity=float(acct["starting_cash"]),
-                                            positions=positions, halt_environment="paper")
-        out["halted"] = snap.halted
-        verdict = assess_emergency(snap, protection.policy)
-        if not verdict.triggered:
-            return out
-        out.update(emergency=True, emergency_reasons=verdict.reasons)
-        protection.halt("paper", "; ".join(verdict.reasons))
-        out["halted"] = True
-        if protection.policy.auto_liquidate_on_emergency:
-            protection.audit("EMERGENCY_LIQUIDATION", {"environment": "paper_internal", "reasons": verdict.reasons,
-                                                         "positions": [p.symbol for p in positions]})
-            await ex.cancel_all()
-            for p in positions:
-                res = await ex.submit(symbol=p.symbol, side="sell", qty=p.qty, order_type="market",
-                                      client_order_id=f"cps-flat-{p.symbol[:12]}-{int(__import__('time').time())}",
-                                      thesis="capital protection: emergency liquidation")
-                out["executed"].append({"symbol": p.symbol, "side": "sell", "qty": p.qty,
-                                        "status": "submitted" if res.get("accepted") else "rejected", "reasons": res.get("reasons", [])})
-    except Exception:
-        logger.error("internal paper protection sweep failed", exc_info=True)
-        out["error"] = "sweep_failed"
-    return out

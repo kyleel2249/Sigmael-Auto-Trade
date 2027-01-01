@@ -51,7 +51,6 @@ from app.security.auth import PROTECTED_ENVS, require_api_key, require_persisten
 from app.api.pretrade import router as pretrade_router
 from app.api.capital_protection import router as capital_protection_router
 from app.api.execution import router as execution_router
-from app.api.paper import router as paper_router
 from app.api.markets import router as markets_router
 from app.api.analytics import router as analytics_router
 from app.api.strategies import router as strategies_router
@@ -178,7 +177,6 @@ app.include_router(intelligence_data_router)
 app.include_router(stream_router)
 app.include_router(pretrade_router)
 app.include_router(execution_router)
-app.include_router(paper_router)
 app.include_router(markets_router)
 app.include_router(analytics_router)
 app.include_router(strategies_router)

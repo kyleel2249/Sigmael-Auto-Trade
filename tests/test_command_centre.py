@@ -153,26 +153,8 @@ def test_static_design_system_assets_are_served():
         assert client.get(path).status_code == 200, path
 
 
-def test_performance_endpoint_shape_and_validation():
-    r = client.get("/api/command/performance", params={"range": "1M"})
-    assert r.status_code == 200
-    j = r.json()
-    assert {"summary", "performance", "health", "mode"} <= set(j) and j["mode"]["simulated"] is True
-    assert j["performance"]["range"] == "1M" and "components" in j["health"]
-    assert client.get("/api/command/performance", params={"range": "9Z"}).status_code == 422
-    assert client.get("/api/command/performance", params={"account_id": "bad id!"}).status_code == 422
-
-
 def test_crawler_endpoint_reports_real_agents_and_counts():
     j = client.get("/api/command/crawler").json()
     assert j["state"] in {"idle", "initialising", "scanning", "error"}
     assert len(j["agents"]) == len(crawler.AGENTS) and {"investor_activities", "alerts_total", "predictions_total"} <= set(j["counts"])
     assert isinstance(j["activity_log"], list)
-
-
-def test_report_endpoint_formats():
-    md = client.get("/api/command/report", params={"kind": "weekly"})
-    assert md.status_code == 200 and md.text.startswith("# ETI Weekly Trading Report")
-    csv_ = client.get("/api/command/report", params={"kind": "daily", "format": "csv"})
-    assert csv_.status_code == 200 and csv_.headers["content-type"].startswith("text/csv") and csv_.text.startswith("ts,symbol")
-    assert client.get("/api/command/report", params={"kind": "yearly"}).status_code == 422

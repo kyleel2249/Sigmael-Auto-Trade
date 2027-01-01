@@ -8,11 +8,9 @@ from .base import AdapterInfo, BrokerAdapter
 from .binance import BinanceAdapter
 from .bybit import BybitAdapter
 from .oanda import OandaAdapter
-from .paper import PaperAdapter
 
 INFO = {
-    "paper": AdapterInfo("paper", ("any",), True, True, "implemented", "Built-in simulator; never touches real money."),
-    "alpaca": AdapterInfo("alpaca", ("us_equity",), False, True, "implemented", "REST; paper and live."),
+    "alpaca": AdapterInfo("alpaca", ("us_equity",), False, True, "implemented", "REST; live only."),
     "binance": AdapterInfo("binance", ("crypto_spot",), True, False, "implemented", "Legacy adapter; being retired in favour of Bybit."),
     "bybit": AdapterInfo("bybit", ("crypto_spot", "crypto_derivatives"), True, True, "implemented", "Bybit V5 Unified Trading Account; spot, linear and inverse; testnet and live."),
     "oanda": AdapterInfo("oanda", ("forex", "cfd"), False, True, "implemented", "v20 REST; practice and live."),
@@ -30,16 +28,16 @@ INFO = {
 def build_adapter(provider: str, credentials: dict, environment: str, symbols=()) -> BrokerAdapter:
     p = provider.lower()
     live = environment == "live"
-    if p == "paper":
-        return PaperAdapter()
+    if p in ("alpaca", "binance") and not live:
+        raise ProviderUnavailableError(f"{p}: the paper/testnet connection was removed")
     if p == "alpaca":
-        return AlpacaAdapter(credentials["api_key"], credentials["secret_key"], paper=not live)
+        return AlpacaAdapter(credentials["api_key"], credentials["secret_key"], paper=False)
     if p == "bybit":
         return BybitAdapter(credentials["api_key"], credentials["api_secret"], testnet=not live, symbols=symbols,
                             category=credentials.get("category", "spot"),
                             margin_enabled=str(credentials.get("margin_enabled", "false")).lower() == "true")
     if p == "binance":
-        return BinanceAdapter(credentials["api_key"], credentials["secret_key"], testnet=not live, symbols=symbols)
+        return BinanceAdapter(credentials["api_key"], credentials["secret_key"], testnet=False, symbols=symbols)
     if p == "oanda":
         return OandaAdapter(credentials["token"], credentials["account_id"], practice=not live)
     info = INFO.get(p)

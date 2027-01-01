@@ -3,10 +3,7 @@
 {% block head %}<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js" defer></script>{% endblock %}
 {% block content %}
 <h1>Trading Command Centre</h1>
-<div class="sub">PROFITABLE. DISCIPLINED. INTELLIGENT. · Figures come from the internal paper account and are labelled as simulated. Missing data is shown as unavailable, never filled in.</div>
-<div class="row tabs" style="margin:12px 0" id="range-tabs" role="group" aria-label="Performance period"></div>
-<div class="kpis" id="kpis" aria-live="polite"></div>
-
+<div class="sub">PROFITABLE. DISCIPLINED. INTELLIGENT. · Missing data is shown as unavailable, never filled in.</div>
 <div class="grid">
   <section id="markets" class="panel s12" aria-labelledby="h-markets">
     <h2 id="h-markets">Market overview <span class="chip" id="mk-status">loading…</span></h2>
@@ -30,23 +27,7 @@
   </section>
 </div>
 
-<div class="grid">
-  <section id="health" class="panel s4"><h2>Trading health</h2><div id="health-body"></div></section>
-  <section id="recommendation" class="panel s4"><h2>ETI recommendation</h2><div id="reco-body"></div></section>
-  <section id="performance" class="panel s4"><h2>Performance overview <span class="sub" id="perf-range"></span></h2><div id="perf-chart"></div><div id="perf-stats"></div></section>
-</div>
-
-<div class="grid">
-  <section id="trades" class="panel s6"><h2>Recent trades (paper fills)</h2><div id="trades-body"></div></section>
-  <section id="journal" class="panel s6"><h2>ETI trade journal (automatic record)</h2><div id="journal-body"></div><p class="sub">Every order, fill, rejection and trigger is recorded automatically by the paper engine. Manual annotations and automated lesson reviews need a server-side notes table and are not part of this build.</p></section>
-</div>
-
-<div class="grid">
-  <section id="paper" class="panel s8"><h2>Paper trading <button class="btn primary sm" id="paper-new" type="button">New paper order</button></h2><div id="paper-body"></div></section>
-  <section id="live" class="panel gold s4"><h2>Live execution readiness</h2><div id="live-body"></div></section>
-</div>
-
-<section id="risk" class="panel" style="margin-bottom:14px"><h2>Risk limits in force (paper engine)</h2><div id="risk-body"></div></section>
+<section id="live" class="panel gold" style="margin-bottom:14px"><h2>Live execution readiness</h2><div id="live-body"></div></section>
 
 <section id="actions" class="panel purple"><h2>Command actions</h2><div class="cmdbar" id="cmdbar"></div></section>
 {% endblock %}
@@ -55,13 +36,12 @@
 <script>
 (function () {
   const { $, el, fmt, api, toast, busy, modal, confirmTyped, prompt, kv, table, autoTable, unavailable, gauge, area, enc } = ETI;
-  const S = { range: '1M', cat: 'crypto', symbol: 'XAUUSDT', tf: '1h', d: null, sig: null, flags: {}, live: null, chartCandleWidth: 8, chartCandleHeight: 260, chartVolumeHeight: 90, ov: { sma20: true, sma50: true, bb: false, vwap: false } };
+  const S = { cat: 'crypto', symbol: 'XAUUSDT', tf: '1h', sig: null, flags: {}, live: null, chartCandleWidth: 8, chartCandleHeight: 260, chartVolumeHeight: 90, ov: { sma20: true, sma50: true, bb: false, vwap: false } };
   const CATS = {
     crypto: { label: 'Focus pairs', provider: 'bitget', symbols: ['XAUUSDT', 'GBPUSDUSDT', 'EURUSDUSDT'] },
   };
   const TFS = ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M'];
   const TFL = { '1d': '1D', '1w': '1W' };
-  const RANGES = ['1D', '1W', '1M', '3M', '6M', '1Y', 'ALL'];
   const wl = { get: () => { try { return JSON.parse(localStorage.getItem('eti_watchlist') || '[]'); } catch (_) { return []; } }, set: (a) => localStorage.setItem('eti_watchlist', JSON.stringify(a)) };
 
   function tabs(box, items, current, onPick, labelFn) {
@@ -69,99 +49,6 @@
   }
 
   // ---------------------------------------------------------------- account, KPIs, health, performance
-  async function loadAccount() {
-    const d = await api('/api/command/performance?account_id=default&range=' + S.range);
-    S.d = d; renderKpis(d); renderHealth(d); renderPerf(d); renderRisk(d);
-  }
-  function renderKpis(d) {
-    const s = d.summary, p = d.performance, cfg = s.config || {};
-    const cap = Math.min(s.available_cash, s.equity * ((cfg.max_order_notional_pct || 0) / 100));
-    const K = [
-      ['Total portfolio value', fmt.usd(s.equity), '', 'Cash plus open positions marked to the best bid'],
-      ['Available trading balance', fmt.usd(s.available_cash), '', 'Cash minus cash reserved by resting buy orders'],
-      ['Realized P&L (' + p.range + ')', fmt.signed(p.net_realized_pnl), fmt.cls(p.net_realized_pnl), 'Fee-inclusive, closed (sell) fills in the period'],
-      ['Unrealized P&L', fmt.signed(s.unrealized_pnl), fmt.cls(s.unrealized_pnl), 'Open positions vs average cost'],
-      ['Net profit (all-time)', fmt.signed(s.total_pnl) + ' (' + fmt.pct(s.return_pct) + ')', fmt.cls(s.total_pnl), 'Equity minus starting cash'],
-      ['Win rate', p.win_rate == null ? '—' : fmt.pct(p.win_rate * 100) + ' (' + p.wins + '/' + p.trades + ')', '', 'Winning closed trades / closed trades in the period'],
-      ['Profit factor', p.profit_factor == null ? '—' : p.profit_factor.toFixed(2), '', p.profit_factor_note || 'Gross profit / gross loss'],
-      ['Max drawdown', fmt.pct(p.max_drawdown_pct), p.max_drawdown_pct > 0 ? 'neg' : '', 'Peak-to-trough on the realized equity curve'],
-      ['Total trading volume', fmt.usd(p.volume), '', 'Sum of fill notional in the period'],
-      ['Active positions', String(s.positions.length), '', ''],
-      ['Active orders', String(s.open_orders), '', ''],
-      ['Daily P&L (rolling 24h)', fmt.signed(p.rolling_pnl.daily), fmt.cls(p.rolling_pnl.daily), 'Realized'],
-      ['Weekly P&L (rolling 7d)', fmt.signed(p.rolling_pnl.weekly), fmt.cls(p.rolling_pnl.weekly), 'Realized'],
-      ['Monthly P&L (rolling 30d)', fmt.signed(p.rolling_pnl.monthly), fmt.cls(p.rolling_pnl.monthly), 'Realized'],
-      ['Capital allocated', fmt.usd(s.market_value + s.reserved_cash), '', 'Open position value plus cash reserved for resting orders'],
-      ['Max order size now', fmt.usd(cap), '', 'Smaller of available cash and the per-order cap (' + (cfg.max_order_notional_pct || '?') + '% of equity)'],
-    ];
-    $('#kpis').replaceChildren(...K.map(([l, v, c, t]) => el('div', { class: 'kpi', title: t }, el('div', { class: 'l', text: l }), el('div', { class: 'v ' + c, text: v }))));
-  }
-  function renderHealth(d) {
-    const h = d.health, col = h.score == null ? '#9cb2cc' : h.score >= 70 ? '#00e676' : h.score >= 50 ? '#ffc247' : '#ff304f';
-    $('#health-body').replaceChildren(
-      gauge(h.score, { color: col, label: h.label || 'not evaluated' }),
-      el('dl', { class: 'kv', style: 'margin-top:8px' },
-        el('dt', { text: 'Risk level' }), el('dd', { class: h.risk_level === 'High' ? 'neg' : h.risk_level === 'Low' ? 'pos' : 'warn', text: h.risk_level || 'not evaluated' }),
-        el('dt', { text: 'Readiness' }), el('dd', { text: h.readiness }),
-        el('dt', { text: 'Account balance' }), el('dd', { text: fmt.usd(d.summary.equity) }),
-        el('dt', { text: 'Exposure' }), el('dd', { text: d.summary.equity > 0 ? fmt.pct(d.summary.market_value / d.summary.equity * 100) : '—' }),
-        el('dt', { text: 'Criteria measured' }), el('dd', { text: Math.round(h.coverage * 100) + '% of weight' })),
-      el('details', {}, el('summary', { class: 'sub', text: 'How the score is calculated' }), table([{ k: 'name', label: 'Criterion' }, { k: 'weight', label: 'Wt' }, { k: 'score', label: 'Score', fmt: (v) => (v == null ? 'not evaluated' : (v * 100).toFixed(0) + '%') }, { k: 'rule', label: 'Rule', wrap: true }], h.components)));
-    const reco = $('#reco-body'); const hs = h.components.filter((c) => c.score != null);
-    let head, cls;
-    if (h.readiness === 'halted') { head = 'Trading is halted.'; cls = 'neg'; }
-    else if (h.readiness === 'not_ready') { head = 'Trading is not advisable right now: the live market stream is disconnected.'; cls = 'neg'; }
-    else if (h.score == null) { head = 'Not enough measured data to assess trading readiness yet.'; cls = 'warn'; }
-    else if (h.risk_level === 'High') { head = 'Elevated risk: reduce exposure or pause new entries.'; cls = 'neg'; }
-    else if (h.risk_level === 'Moderate') { head = 'Trade with caution: moderate risk indicators.'; cls = 'warn'; }
-    else { head = 'No blocking risk conditions detected. This is not a trade signal.'; cls = 'pos'; }
-    reco.replaceChildren(el('p', { class: 'signal ' + cls, style: 'font-size:16px', text: head }),
-      el('ul', { class: 'list' }, h.components.map((c) => el('li', {}, el('span', { text: c.name.replace('_', ' ') }), el('span', { class: c.score == null ? 'muted' : '', text: c.score == null ? 'not evaluated' : (c.score * 100).toFixed(0) + '% — ' + c.rule })))),
-      el('p', { class: 'sub', text: 'Based on measured account, stream and agent state only. Market direction, economic events and sentiment are not inputs here; see the signal panel and Markets & Readiness.' }));
-    void hs;
-  }
-  function renderPerf(d) {
-    const p = d.performance;
-    $('#perf-range').textContent = '(' + p.range + ')';
-    $('#perf-chart').replaceChildren(area(p.equity_curve.map((x) => x.equity), { label: 'Realized equity curve' }));
-    $('#perf-stats').replaceChildren(el('dl', { class: 'kv', style: 'margin-top:8px' },
-      ...[['Total trades', p.trades], ['Wins / losses', p.wins + ' / ' + p.losses], ['Average win', fmt.signed(p.avg_win)], ['Average loss', fmt.signed(p.avg_loss)],
-        ['Expectancy', fmt.signed(p.expectancy)], ['Avg holding time', fmt.dur(p.avg_holding_seconds)], ['Recovery factor', p.recovery_factor == null ? '—' : p.recovery_factor.toFixed(2)],
-        ['Sharpe / Sortino', p.sharpe == null ? 'not computed' : p.sharpe.toFixed(2) + ' / ' + (p.sortino == null ? '—' : p.sortino.toFixed(2))], ['Fees paid', fmt.usd(p.fees_paid)]]
-        .flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: String(v) })])),
-      p.ratio_note ? el('p', { class: 'sub', text: p.ratio_note }) : null);
-  }
-  function renderRisk(d) {
-    const c = d.summary.config || {};
-    $('#risk-body').replaceChildren(kv({ ...c, kill_switch: d.mode.kill_switch, halted: d.summary.halted, live_trading_flag: d.mode.live_trading_enabled }),
-      el('p', { class: 'sub', text: 'Limits are enforced inside the paper engine and, for execution accounts, by the in-process risk engine. Changing critical limits requires editing server configuration; the browser cannot loosen them.' }));
-  }
-
-  // ---------------------------------------------------------------- trades, journal, paper
-  async function loadActivity() {
-    const [fills, events, orders] = await Promise.allSettled([api('/api/paper/fills?account_id=default&limit=15'), api('/api/paper/events?account_id=default&limit=25'), api('/api/paper/orders?account_id=default&status=open&limit=50')]);
-    $('#trades-body').replaceChildren(fills.status === 'fulfilled' ? table([
-      { k: 'symbol', label: 'Asset' }, { k: 'side', label: 'Action', cls: (v) => (v === 'buy' ? 'pos' : 'neg') }, { k: 'qty', label: 'Qty', fmt: (v) => fmt.num(v, 6) },
-      { k: 'price', label: 'Price', fmt: (v) => fmt.usd(v) }, { k: 'fee', label: 'Fees', fmt: (v) => fmt.usd(v, 4) },
-      { k: 'realized_pnl', label: 'Realized P&L', fmt: (v, r) => (r.side === 'sell' ? fmt.signed(v) : '—'), cls: (v, r) => (r.side === 'sell' ? fmt.cls(v) : '') },
-      { k: 'ts', label: 'Time', fmt: fmt.time }], fills.value.fills, 'No paper fills yet. Place a paper order to start the record.') : unavailable(fills.reason.message, 'Fills'));
-    $('#journal-body').replaceChildren(events.status === 'fulfilled' ? table([
-      { k: 'ts', label: 'Time', fmt: fmt.time }, { k: 'event', label: 'Event' }, { k: 'order_id', label: 'Order' },
-      { k: (r) => Object.entries(r.details || {}).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)).slice(0, 5).map(([k, v]) => k + '=' + (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v)).join(' · '), label: 'Details', wrap: true }],
-      events.value.events, 'No journal entries yet.') : unavailable(events.reason.message, 'Journal'));
-    const s = S.d && S.d.summary;
-    const open = orders.status === 'fulfilled' ? orders.value.orders : [];
-    $('#paper-body').replaceChildren(
-      el('p', { class: 'sub', text: 'Mode: INTERNAL PAPER (simulated fills against live public order books; no exchange credentials).' }),
-      el('h3', { class: 'sub', text: 'Positions' }),
-      s ? table([{ k: 'symbol', label: 'Symbol' }, { k: 'qty', label: 'Qty', fmt: (v) => fmt.num(v, 6) }, { k: 'avg_cost', label: 'Avg cost', fmt: (v) => fmt.usd(v) }, { k: 'mark', label: 'Mark', fmt: (v) => fmt.usd(v) }, { k: 'market_value', label: 'Value', fmt: (v) => fmt.usd(v) }, { k: 'unrealized_pnl', label: 'Unrealized', fmt: (v) => fmt.signed(v), cls: fmt.cls }], s.positions, 'No open positions.') : unavailable('Account not loaded.'),
-      s && s.marks_stale_for && s.marks_stale_for.length ? el('p', { class: 'warn', text: 'Live marks unavailable for: ' + s.marks_stale_for.join(', ') + ' (showing last stored mark).' }) : null,
-      el('h3', { class: 'sub', text: 'Open orders' }),
-      table([{ k: 'id', label: 'Order' }, { k: 'symbol', label: 'Symbol' }, { k: 'side', label: 'Side' }, { k: 'type', label: 'Type' }, { k: 'qty', label: 'Qty', fmt: (v) => fmt.num(v, 6) },
-        { k: (r) => r.limit_price || r.stop_price, label: 'Price', fmt: (v) => fmt.usd(v) }, { k: 'status', label: 'Status' },
-        { k: 'id', label: '', fmt: (id) => el('button', { class: 'btn sm danger', type: 'button', onclick: (e) => busy(e.currentTarget, async () => { await api('/api/paper/orders/' + enc(id) + '?account_id=default', { method: 'DELETE' }); toast('Order ' + id + ' cancelled (engine confirmed)', 'good'); await refresh(); }) }, 'Cancel') }], open, 'No open orders.'));
-  }
-
   // ---------------------------------------------------------------- chart
   let chart = null, cs = null, vs = null; const lines = {};
   const sma = (v, n) => v.map((_, i) => (i < n - 1 ? null : v.slice(i - n + 1, i + 1).reduce((a, b) => a + b, 0) / n));
@@ -291,7 +178,6 @@
     acts.replaceChildren(
       el('button', { class: 'btn sm', type: 'button', onclick: viewAnalysis }, 'View analysis'),
       el('button', { class: 'btn sm', type: 'button', onclick: () => { const a = wl.get(); if (!a.includes(sig.symbol)) { a.push(sig.symbol); wl.set(a); } renderWatch(); toast(sig.symbol + ' added to watchlist (this browser)', 'good'); } }, 'Add to watchlist'),
-      el('button', { class: 'btn sm ok', type: 'button', disabled: veto || !canTrade, title: veto ? 'Blocked by risk veto' : canTrade ? '' : 'Signal is not BUY or SELL', onclick: () => paperTicket(sig.symbol, side) }, 'Send to paper trading'),
       el('button', { class: 'btn sm danger', type: 'button', disabled: veto || !canTrade, onclick: () => sendLive(sig.symbol, side) }, 'Send to live execution'));
   }
   function viewAnalysis() {
@@ -309,25 +195,7 @@
       ...a.map((s) => el('span', { class: 'chip' }, el('a', { href: '#signals', onclick: (e) => { e.preventDefault(); $('#sig-symbol').value = s; busy($('#sig-run'), () => analyse(s, false)); } }, s), el('button', { class: 'btn sm', type: 'button', 'aria-label': 'Remove ' + s, onclick: () => { wl.set(wl.get().filter((x) => x !== s)); renderWatch(); } }, '×'))));
   }
 
-  // ---------------------------------------------------------------- paper + live tickets
-  async function paperTicket(sym, side) {
-    const symIn = el('input', { value: sym || S.symbol }), qty = el('input', { type: 'number', step: 'any', min: '0', placeholder: 'quantity' });
-    const sideSel = el('select', {}, ['buy', 'sell'].map((s) => el('option', { value: s, text: s, selected: s === (side || 'buy') })));
-    const type = el('select', {}, ['market', 'limit'].map((s) => el('option', { value: s, text: s })));
-    const lim = el('input', { type: 'number', step: 'any', min: '0', placeholder: 'limit price (limit orders)' });
-    const v = await modal('Paper order ticket (INTERNAL PAPER, simulated)', el('div', { class: 'form' }, el('label', {}, 'Symbol', symIn), el('label', {}, 'Side', sideSel), el('label', {}, 'Type', type), el('label', {}, 'Quantity', qty), el('label', {}, 'Limit price', lim)),
-      [{ label: 'Cancel', value: 'no' }, { label: 'Preview', value: 'go', kind: 'primary' }]);
-    if (v !== 'go') return;
-    const body = { account_id: 'default', symbol: symIn.value.trim().toUpperCase(), side: sideSel.value, type: type.value, qty: Number(qty.value), limit_price: lim.value ? Number(lim.value) : null };
-    let pv;
-    try { pv = await api('/api/paper/preview', { method: 'POST', body }); } catch (e) { return toast('Preview rejected: ' + e.message, 'bad'); }
-    const go = await modal('Preview (nothing has been sent yet)', el('div', {}, kv(pv.preview || pv), el('p', { class: 'sub', text: 'Paper fills are simulated by walking the live order book with fees and slippage.' })), [{ label: 'Cancel', value: 'no' }, { label: 'Place paper order', value: 'go', kind: 'ok' }]);
-    if (go !== 'go') return;
-    try {
-      const r = await api('/api/paper/orders', { method: 'POST', body });
-      await modal('Paper order result (as reported by the engine)', kv(r.order || r)); toast('Paper order: ' + ((r.order && r.order.status) || 'submitted'), 'good'); await refresh();
-    } catch (e) { toast('Order rejected: ' + e.message, 'bad'); }
-  }
+  // ---------------------------------------------------------------- live tickets
   async function liveState() {
     try { const st = await api('/api/execution/status'); let accts = []; try { accts = await api('/api/execution/accounts'); } catch (_) { /* listed below */ } return { st, accts, err: null }; }
     catch (e) { return { st: null, accts: [], err: e }; }
@@ -368,18 +236,14 @@
     ['FIND BEST OPPORTUNITIES', 'primary', async () => { const r = await scan(); const w = r.watchlist || []; const v = await modal('Best opportunities (ranked, not validated)', el('div', {}, autoTable(r.ranked), el('p', { class: 'sub', text: 'Scores rank where to look first. They are not probabilities and not signals.' })), [{ label: 'Close', value: 'x' }, { label: 'Add watchlist to this browser', value: 'wl', kind: 'ok' }]); if (v === 'wl') { const a = wl.get(); w.forEach((x) => { const s = typeof x === 'string' ? x : x.symbol; if (s && !a.includes(s)) a.push(s); }); wl.set(a); renderWatch(); toast('Watchlist updated', 'good'); } }],
     ['GENERATE SIGNALS', 'primary', async () => { const list = wl.get().length ? wl.get().slice(0, 5) : CATS.crypto.symbols.slice(0, 3); const rows = []; for (const s of list) { const r = await analyse(s, true); const d = derive(r); rows.push({ symbol: s, action: d.act || '—', confidence: d.conf == null ? '—' : d.conf.toFixed(0) + '%', veto: r.council ? String(!!r.council.risk_veto) : '—', ledger: r.forecast && r.forecast.ledger && r.forecast.ledger.prediction_uid ? 'recorded' : '—' }); } await modal('Generated signals (forecasts written to the prediction ledger)', autoTable(rows)); }],
     ['MARKET READINESS', '', async () => { const r = await api('/api/markets/assess?symbol=' + enc(S.symbol)); await modal('Market readiness: ' + S.symbol, kv(r)); }],
-    ['START PAPER TRADING', 'ok', async () => { const a = await api('/api/paper/account?account_id=default'); toast('Paper account ready: equity ' + fmt.usd(a.equity), 'good'); location.hash = '#paper'; await refresh(); }],
     ['START LIVE TRADING', 'danger', async () => { const L = await renderLive(); await modal('Live trading readiness', liveView(L)); }],
     ['ENABLE LIVE TRADING', 'danger', async () => { const L = await renderLive(); await modal('Enabling live trading', el('div', {}, el('p', { text: 'Live trading is enabled only by the server operator (LIVE_TRADING_ENABLED, vault, account policy). It cannot be switched on from the browser.' }), liveView(L))); }],
-    ['PAUSE ALL TRADING', 'danger', async () => { if (!(await confirmTyped('Pause all trading', el('p', { text: 'Halts every registered execution account. Paper trading has no pause switch (KILL_SWITCH is environment-controlled).' }), 'PAUSE'))) return; const rep = await ETI.haltAll('paused from ETI command centre'); await modal('Pause: actual outcome', ETI.reportView(rep)); }],
-    ['CLOSE ALL POSITIONS', 'danger', async () => { if (!(await confirmTyped('Close all positions', el('p', { text: 'Cancels open paper orders and market-sells all paper holdings; sends emergency-flatten to every execution account (ETI-managed positions). Results below are exactly what each system confirmed.' }), 'CLOSE ALL'))) return; const rep = [];
-      try { const r = await api('/api/paper/flatten', { method: 'POST', body: { account_id: 'default', confirm: 'FLATTEN default' } }); rep.push(['paper', `cancelled ${r.canceled.length} order(s); sold ${r.sold.length}; failed ${r.failed.length}` + (r.failed.length ? ' (' + r.failed.map((f) => f.symbol + ': ' + f.reason).join('; ') + ')' : ''), r.failed.length ? 'fail' : 'ok']); } catch (e) { rep.push(['paper', 'FAILED: ' + e.message, 'fail']); }
+    ['PAUSE ALL TRADING', 'danger', async () => { if (!(await confirmTyped('Pause all trading', el('p', { text: 'Halts every registered execution account. (KILL_SWITCH is environment-controlled).' }), 'PAUSE'))) return; const rep = await ETI.haltAll('paused from ETI command centre'); await modal('Pause: actual outcome', ETI.reportView(rep)); }],
+    ['CLOSE ALL POSITIONS', 'danger', async () => { if (!(await confirmTyped('Close all positions', el('p', { text: 'Sends emergency-flatten to every execution account (ETI-managed positions). Results below are exactly what each system confirmed.' }), 'CLOSE ALL'))) return; const rep = [];
       try { const ac = await api('/api/execution/accounts'); for (const a of ac) { try { const r = await api(`/api/execution/accounts/${enc(a.account_id)}/emergency-flatten`, { method: 'POST', body: { reason: 'close all from ETI command centre', scope: 'eti_managed', confirm: 'FLATTEN ' + a.account_id } }); rep.push(['execution:' + a.account_id, JSON.stringify(r).slice(0, 400), 'info']); } catch (e) { rep.push(['execution:' + a.account_id, 'FAILED: ' + e.message, 'fail']); } } } catch (e) { rep.push(['execution', e.message, 'info']); }
-      await modal('Close all: actual outcome', ETI.reportView(rep)); await refresh(); }],
+      await modal('Close all: actual outcome', ETI.reportView(rep)); }],
     ['RUN BACKTEST', '', async () => { const r = await api('/api/backtest/run', { method: 'POST', body: { module_id: 'turtle_trend', symbol: S.symbol }, timeout: 120000 }); await modal('Backtest: turtle_trend on ' + S.symbol, el('div', {}, kv(r), el('p', { class: 'sub', text: 'Backtests are historical simulations, not forecasts. Costs and slippage assumptions are in the result.' }))); }],
     ['COMPARE STRATEGIES', '', async () => { const rows = []; for (const m of ['turtle_trend', 'seykota_mechanical', 'darvas_box', 'oneil_canslim']) { try { const r = await api('/api/backtest/run', { method: 'POST', body: { module_id: m, symbol: S.symbol }, timeout: 120000 }); rows.push({ module_id: m, ...ETI.flat(r) }); } catch (e) { rows.push({ module_id: m, error: e.message }); } } await modal('Strategy comparison on ' + S.symbol, autoTable(rows, 9)); }],
-    ['GENERATE DAILY REPORT', '', async () => { const md = await api('/api/command/report?kind=daily&format=md'); await modal('Daily report', el('pre', { class: 'out', text: md })); }],
-    ['EXPORT REPORT', '', async () => { const csv = await api('/api/command/report?kind=daily&format=csv'); ETI.download('eti-daily-fills.csv', csv, 'text/csv'); toast('CSV exported (fills in the last 24h)', 'good'); }],
     ['OPEN INTELLIGENCE CENTRE', '', async () => { location.href = '/intelligence'; }],
     ['MANAGE CRAWLER', '', async () => { location.href = '/intelligence#agents'; }],
   ];
@@ -388,20 +252,14 @@
   }
 
   // ---------------------------------------------------------------- boot
-  async function refresh() { await loadAccount().catch((e) => toast('Account: ' + e.message, 'bad')); await loadActivity(); }
   async function main() {
-    tabs($('#range-tabs'), RANGES, S.range, (r) => { S.range = r; tabs($('#range-tabs'), RANGES, S.range, arguments.callee); refresh(); });
-    const setRange = (r) => { S.range = r; drawRanges(); refresh(); };
-    function drawRanges() { tabs($('#range-tabs'), RANGES, S.range, setRange); }
-    drawRanges(); buildActions(); renderWatch();
+    buildActions(); renderWatch();
     try { const h = await api('/api/system/health'); S.flags.alpaca_configured = !!h.alpaca_configured; S.flags.binance_configured = !!h.binance_configured; } catch (_) { /* chip shows state */ }
-    const symSel = $('#sig-symbol'); symSel.replaceChildren(...CATS.crypto.symbols.concat(CATS.stocks.symbols).map((s) => el('option', { value: s, text: s })));
+    const symSel = $('#sig-symbol'); symSel.replaceChildren(...CATS.crypto.symbols.map((s) => el('option', { value: s, text: s })));
     $('#sig-run').addEventListener('click', (e) => busy(e.currentTarget, () => analyse(symSel.value, false)));
-    $('#paper-new').addEventListener('click', () => paperTicket(S.symbol, 'buy'));
     $('#mk-symbol').addEventListener('change', (e) => { S.symbol = e.target.value; loadChart(); });
     renderMarketControls();
-    await refresh(); renderLive(); loadChart();
-    ETI.poll(() => refresh(), 30000);
+    renderLive(); loadChart();
     ETI.poll(() => loadChart(), 60000);
   }
   document.addEventListener('DOMContentLoaded', main);

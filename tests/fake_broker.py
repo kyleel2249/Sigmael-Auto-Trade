@@ -1,16 +1,12 @@
-"""In-process paper broker. Environment is always "paper"; the engine refuses to treat it as live.
-
-Fills marketable limits against the quote/book it is fed, supports partial fills and injected faults,
-so the full order lifecycle (partials, timeouts, outages) can be exercised without a venue.
-"""
+"""Test double: an in-memory broker used to exercise the execution engine. Not shipped with the app."""
 from __future__ import annotations
 
 from typing import Callable, Optional
 
-from ..domain import (BrokerOrder, BrokerPosition, InstrumentRules, OrderBook, OrderStatus, OrderType, Quote, Side,
+from app.execution.domain import (BrokerOrder, BrokerPosition, InstrumentRules, OrderBook, OrderStatus, OrderType, Quote, Side,
                       utcnow)
-from ..errors import OrderRejectedError, TransientProviderError, UnknownOutcomeError
-from .base import BrokerAdapter
+from app.execution.errors import OrderRejectedError, TransientProviderError, UnknownOutcomeError
+from app.execution.adapters.base import BrokerAdapter
 
 
 class PaperAdapter(BrokerAdapter):

@@ -209,13 +209,10 @@
   }
   async function emergency() {
     const ok = await confirmTyped('EMERGENCY STOP', el('div', {}, el('p', { text: 'This will:' }),
-      el('ul', {}, el('li', { text: 'halt every registered execution account (blocks new orders there)' }), el('li', { text: 'cancel all open INTERNAL PAPER orders' })),
+      el('ul', {}, el('li', { text: 'halt every registered execution account (blocks new orders there)' })),
       el('p', { class: 'muted', text: 'Open positions are not closed by this button (use CLOSE ALL POSITIONS). Each result below is what the server actually confirmed.' })), 'EMERGENCY STOP');
     if (!ok) return;
     const report = await haltAll('emergency stop from ETI command centre');
-    try { const r = await api('/api/paper/orders/cancel-all?account_id=default', { method: 'POST' }); report.push(['paper orders', `cancelled ${r.canceled} open order(s)`, 'ok']); }
-    catch (e) { report.push(['paper orders', 'FAILED: ' + e.message, 'fail']); }
-    report.push(['paper kill switch', 'environment-controlled (KILL_SWITCH); not changed from the browser', 'info']);
     await modal('Emergency stop: actual outcome', reportView(report));
   }
 

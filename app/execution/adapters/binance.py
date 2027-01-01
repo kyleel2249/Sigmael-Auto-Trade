@@ -42,11 +42,13 @@ class BinanceAdapter(BrokerAdapter):
     supports_short = False      # spot only
     supports_protective = True  # SELL OCO via POST /api/v3/orderList/oco
 
-    def __init__(self, api_key: str, secret: str, *, testnet: bool = True, symbols=(), transport=None,
+    def __init__(self, api_key: str, secret: str, *, testnet: bool = False, symbols=(), transport=None,
                  clock_ms=lambda: int(time.time() * 1000)):
-        self.environment = "paper" if testnet else "live"
-        self.testnet = testnet
-        self.base = "https://testnet.binance.vision" if testnet else "https://api.binance.com"
+        if testnet:
+            raise ValueError("Binance testnet trading was removed; only the live API is supported")
+        self.environment = "live"
+        self.testnet = False
+        self.base = "https://api.binance.com"
         self._key, self._secret = api_key, secret.encode()
         self.symbols = [s.upper() for s in symbols]
         self.t = transport or HttpxTransport()

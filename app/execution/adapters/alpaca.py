@@ -37,10 +37,12 @@ def raise_for(status: int, body, what: str):
 class AlpacaAdapter(BrokerAdapter):
     name = "alpaca"
 
-    def __init__(self, key_id: str, secret: str, *, paper: bool = True, transport=None):
-        self.environment = "paper" if paper else "live"
+    def __init__(self, key_id: str, secret: str, *, paper: bool = False, transport=None):
+        if paper:
+            raise ValueError("Alpaca paper trading was removed; only the live API is supported")
+        self.environment = "live"
         self._h = {"APCA-API-KEY-ID": key_id, "APCA-API-SECRET-KEY": secret}
-        self.base = "https://paper-api.alpaca.markets" if paper else "https://api.alpaca.markets"
+        self.base = "https://api.alpaca.markets"
         self.data = "https://data.alpaca.markets"
         self.t = transport or HttpxTransport()
 

@@ -78,7 +78,6 @@ async def test_shared_trading_service_rejects_symbols_outside_the_three_portfoli
 @pytest.mark.asyncio
 async def test_broker_new_order_not_filled_from_hint(db):
     svc = TradingService(settings(), db)
-    svc._paper_resolution = lambda *a, **k: None
     with patch("app.trading.service.OandaClient") as client_class:
         client = client_class.return_value
         client.submit_order = AsyncMock(return_value={"id": "mock", "fill_price": None})
@@ -88,17 +87,6 @@ async def test_broker_new_order_not_filled_from_hint(db):
     assert db.query(Position).count() == 0
     client.submit_order.assert_awaited_once()
     assert db.query(OrderRecord).one().status == "submitted"
-
-@pytest.mark.asyncio
-@pytest.mark.asyncio
-async def test_simulated_limit_requires_crossing(db):
-    svc = TradingService(settings(), db)
-    svc._paper_resolution = lambda *a, **k: None
-    result = await svc.place_order(provider="binance", environment="paper", symbol="XAUUSDT", side="buy",
-        qty=1, equity=10000, order_type="limit", limit_price=90, fill_price_hint=100, stop_loss=85)
-    assert result["status"] == "rejected"
-    assert db.query(Position).count() == 0
-    assert db.query(OrderRecord).one().status == "rejected"
 
 def test_duplicate_execution_books_once(db):
     event(db); event(db)
@@ -186,7 +174,7 @@ async def test_invalid_final_execution_remains_retryable(db):
 async def test_binance_limit_payload_has_price_and_time_in_force():
     from app.integrations.binance import BinanceClient
     from unittest.mock import Mock
-    client = BinanceClient(settings(binance_api_key="fake", binance_secret_key="fake"))
+    client = BinanceClient(settings(binance_api_key="fake", binance_secret_key="fake"), use_testnet=False)
     http = AsyncMock()
     http.__aenter__.return_value = http
     http.post.return_value = Mock(status_code=200, json=lambda: {"orderId":1})
@@ -200,7 +188,6 @@ async def test_binance_limit_payload_has_price_and_time_in_force():
 @pytest.mark.asyncio
 async def test_ambiguous_submission_retains_reconcilable_intent(db):
     svc = TradingService(settings(), db)
-    svc._paper_resolution = lambda *a, **k: None
     with patch("app.trading.service.OandaClient") as client_class:
         client = client_class.return_value
         client.submit_order = AsyncMock(side_effect=TimeoutError("mock timeout"))

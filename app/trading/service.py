@@ -1,8 +1,6 @@
 """
-Trading service — single entry point for paper and live orders.
-Paper orders (and testnet orders without exchange credentials) are executed by ETI's INTERNAL PAPER engine
-(app.paper) and never touch an exchange. Exchange testnet / live orders must pass RiskEngine before any
-provider submission. Paper fills update portfolio + journal (Claire Bennett audit trail).
+Trading service: single entry point for orders. Every order passes capital protection and the RiskEngine.
+Alpaca and Binance accept live orders only; OANDA also has its practice account.
 """
 from __future__ import annotations
 
@@ -18,7 +16,6 @@ from app.trading_scope import is_enabled_trading_symbol, trading_scope_error
 from app.integrations.alpaca import AlpacaClient
 from app.integrations.binance import BinanceClient
 from app.integrations.oanda import OandaClient, OandaError
-from app.paper import mode as paper_modes
 from app.risk.engine import RiskEngine, OrderProposal, RiskDecision
 from app.risk.protection import AccountSnapshot, OpenPosition, OrderIntent
 from app.risk.protection_service import CapitalProtectionService
@@ -38,104 +35,6 @@ class TradingService:
 
     def _client_order_id(self) -> str:
         return f"eti-{uuid.uuid4().hex[:20]}"
-
-    def _creds_configured(self, provider: str) -> bool:
-        p = provider.lower()
-        if p == "alpaca":
-            return bool(self.settings.alpaca_configured)
-        if p == "binance":
-            return bool(self.settings.binance_configured)
-        return bool(getattr(self.settings, f"{p}_configured", False))
-
-    def _paper_resolution(self, provider: str, environment: str):
-        """INTERNAL_PAPER resolution, or None when the request must continue down the exchange path.
-        Live is never simulated here: live, testnet-with-credentials and unknown environments fall through to the risk-gated path."""
-        res = paper_modes.resolve_mode(provider.lower(), environment, creds_configured=self._creds_configured(provider),
-                                       live_enabled=bool(getattr(self.settings, "live_trading_enabled", False)))
-        return res if res.mode == paper_modes.INTERNAL_PAPER else None
-
-    async def _place_internal_paper(self, *, res, client_order_id: str, symbol: str, side: str, qty: float,
-                                    order_type: str, limit_price: Optional[float], thesis: Optional[str] = None) -> dict[str, Any]:
-        from app.paper.runtime import place_via_trading_service
-
-        return await place_via_trading_service(symbol=symbol.upper(), side=side.lower(), qty=qty, order_type=order_type.lower(),
-                                               limit_price=limit_price, thesis=thesis, client_order_id=client_order_id,
-                                               mode_info=res.to_dict())
-
-    async def _paper_snapshot(self, protection: CapitalProtectionService, environment: str, provider: str) -> AccountSnapshot:
-        """Account state of the internal paper exchange (its own equity/positions), with drawdown, halt and loss-streak
-        state from the protection store. Daily/weekly P&L are not tracked by the simulator and are reported as 0."""
-        try:
-            from app.paper.runtime import get_exchange
-
-            acct = await get_exchange().account(tick=False)
-        except Exception:
-            return AccountSnapshot(equity=0.0, peak_equity=0.0, source="unavailable")
-        positions = tuple(
-            OpenPosition(provider=provider.lower(), symbol=p["symbol"], side="long", qty=float(p["qty"]),
-                         price=float(p["mark_price"] or p["avg_cost"] or 0.0), avg_entry=float(p["avg_cost"] or 0.0))
-            for p in acct.get("positions", []) if p.get("open")
-        )
-        return protection.external_snapshot(
-            "paper_internal", equity=float(acct["equity"]), start_equity=float(acct["starting_cash"]),
-            positions=positions, source="database", halt_environment=environment.lower(),
-        )
-
-    async def internal_paper_verdict(self, protection: CapitalProtectionService, intent: OrderIntent):
-        """Capital-protection verdict for an order bound for the internal paper engine (also used by /api/paper/orders)."""
-        return protection.check_with_account(intent, await self._paper_snapshot(protection, intent.environment, intent.provider))
-
-    async def _place_internal_paper_protected(self, *, res, protection: CapitalProtectionService, intent: OrderIntent,
-                                              client_order_id: str, symbol: str, side: str, qty: float, order_type: str,
-                                              limit_price: Optional[float], thesis: Optional[str], strategy_id: Optional[str],
-                                              stop_loss: Optional[float], price_for_risk: Optional[float]) -> dict[str, Any]:
-        verdict = await self.internal_paper_verdict(protection, intent)
-        if not verdict.approved:
-            reasons = [f"[Capital Protection] {r}" for r in verdict.reasons]
-            protection.log_attempt(
-                strategy_id=strategy_id, environment=intent.environment, provider=intent.provider, symbol=symbol,
-                side=side.lower(), qty=qty, reference_price=price_for_risk, fill_price=None,
-                outcome="risk_refused", client_order_id=client_order_id,
-            )
-            return {
-                "status": "rejected", "accepted": False, "client_order_id": client_order_id,
-                "execution_mode": "INTERNAL_PAPER", "mode_resolution": res.to_dict(), "reasons": reasons,
-                "risk": {"decision": "REJECTED", "reasons": reasons, "notes": "; ".join(reasons), "officer": PROTECTION_OFFICER},
-                "capital_protection": {"officer": PROTECTION_OFFICER, **verdict.to_dict()},
-                "provider_response": None,
-            }
-        if verdict.reduces_exposure:
-            # An exit must not be blocked by this system's own protective stop reserving the held quantity.
-            try:
-                from app.paper.runtime import get_exchange
-
-                await get_exchange().cancel_all(symbol.upper())
-            except Exception:
-                pass
-        out = await self._place_internal_paper(res=res, client_order_id=client_order_id, symbol=symbol, side=side,
-                                               qty=qty, order_type=order_type, limit_price=limit_price, thesis=thesis)
-        out["capital_protection"] = {"officer": PROTECTION_OFFICER, **verdict.to_dict()}
-        protection.log_attempt(
-            strategy_id=strategy_id, environment=intent.environment, provider=intent.provider, symbol=symbol,
-            side=side.lower(), qty=qty, reference_price=price_for_risk,
-            fill_price=((out.get("fills") or [{}])[-1].get("price") if out.get("fills") else None),
-            outcome="filled" if out.get("accepted") else "risk_refused", client_order_id=client_order_id,
-        )
-        # Stop-loss enforcement: a long entry that filled gets a resting protective stop in the paper engine.
-        if out.get("accepted") and not verdict.reduces_exposure and side.lower() == "buy" and stop_loss and out.get("fills"):
-            try:
-                from app.paper.runtime import get_exchange
-
-                filled = sum(float(f.get("qty", 0.0)) for f in out["fills"])
-                if filled > 0:
-                    sl = await get_exchange().submit(symbol=symbol.upper(), side="sell", qty=filled, order_type="stop",
-                                                     trigger_price=float(stop_loss), client_order_id=f"{client_order_id}-sl",
-                                                     thesis="capital protection: protective stop")
-                    out["protective_stop"] = {"accepted": bool(sl.get("accepted")), "trigger_price": float(stop_loss),
-                                              "reasons": sl.get("reasons", [])}
-            except Exception:
-                out["protective_stop"] = {"accepted": False, "reasons": ["protective_stop_failed"]}
-        return out
 
     async def place_order(
         self,
@@ -185,15 +84,10 @@ class TradingService:
             atr_pct=atr_pct, order_type=order_type.lower(), source="system_exit" if system_exit else "api",
         )
 
-        # ETI's internal paper engine is a separate simulator, but it is NOT exempt from capital protection:
-        # the protection verdict is computed against that engine's own account before anything is submitted.
-        paper_res = self._paper_resolution(provider, environment)
-        if paper_res is not None:
-            return await self._place_internal_paper_protected(
-                res=paper_res, protection=protection, intent=intent, client_order_id=client_order_id, symbol=symbol,
-                side=side, qty=qty, order_type=order_type, limit_price=limit_price, thesis=thesis,
-                strategy_id=strategy_id, stop_loss=stop_loss, price_for_risk=price_for_risk,
-            )
+        if provider in ("alpaca", "binance") and environment != "live":
+            reason = "Paper and testnet order routing was removed. Use the Demo wallet, or environment 'live'."
+            return {"status": "rejected", "client_order_id": client_order_id, "reasons": [reason],
+                    "risk": {"decision": "REJECTED", "approved": False, "reasons": [reason]}, "provider_response": None}
 
         fallback = AccountSnapshot(
             equity=equity, peak_equity=equity, daily_pnl_pct=daily_realized_pnl_pct,
@@ -275,19 +169,6 @@ class TradingService:
             )
         try:
             if provider.lower() == "alpaca":
-                # Alpaca "paper"/"testnet" must hit the PAPER API only; never let live keys be used for a sandbox request.
-                if environment.lower() in ("paper", "testnet") and not self.settings.alpaca_paper:
-                    return {
-                        "status": "rejected",
-                        "client_order_id": client_order_id,
-                        "risk": {
-                            "decision": "REJECTED",
-                            "reasons": ["Alpaca live credentials configured but paper/testnet environment requested"],
-                            "notes": "Mismatch between environment and ALPACA_PAPER",
-                            "officer": "Helena Frost",
-                        },
-                        "provider_response": None,
-                    }
                 resp = await self.alpaca.submit_order(
                     symbol=symbol,
                     qty=qty,
@@ -298,30 +179,9 @@ class TradingService:
                 )
                 execution = normalize_execution("alpaca", resp)
             elif provider.lower() == "binance":
-                use_testnet = environment.lower() in ("paper", "testnet")
-                # Paper without keys: simulate the fill from the server price for journal/positions.
-                if use_testnet and not self.binance.configured and fill_price_hint is not None:
-                    if not math.isfinite(fill_price_hint) or fill_price_hint <= 0:
-                        raise ValueError("Simulation requires a finite positive market price")
-                    crosses = (order_type == "market" or
-                               (side == "buy" and fill_price_hint <= limit_price) or
-                               (side == "sell" and fill_price_hint >= limit_price))
-                    resp = {
-                        "simulated": True, "symbol": symbol, "side": side.upper(),
-                        "executedQty": str(qty if crosses else 0),
-                        "cummulativeQuoteQty": str(qty * fill_price_hint if crosses else 0),
-                        "status": "FILLED" if crosses else "REJECTED",
-                    }
-                else:
-                    client = BinanceClient(self.settings, use_testnet=use_testnet)
-                    resp = await client.submit_order(
-                        symbol=symbol,
-                        side=side,
-                        qty=qty,
-                        order_type=order_type.upper(),
-                        client_order_id=client_order_id,
-                        limit_price=limit_price,
-                    )
+                client = BinanceClient(self.settings, use_testnet=False)
+                resp = await client.submit_order(symbol=symbol, side=side, qty=qty, order_type=order_type.upper(),
+                                                 client_order_id=client_order_id, limit_price=limit_price)
                 execution = normalize_execution("binance", resp)
             elif provider.lower() == "oanda":
                 # paper -> OANDA practice account; live host is reachable only for environment="live" (risk-gated)

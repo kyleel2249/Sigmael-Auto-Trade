@@ -203,27 +203,7 @@ def sec_system(settings) -> dict:
 
 # ---- async feeds ----------------------------------------------------------------------------------------------------------
 async def paper_section() -> dict:
-    try:
-        from app.paper import runtime as paper_runtime
-        v = await paper_runtime.get_exchange().account()
-        if hasattr(v, "model_dump"):
-            v = v.model_dump()
-        v = v if isinstance(v, dict) else dict(getattr(v, "__dict__", {}))
-    except Exception as e:
-        return {"available": False, "reason": f"simulated account unavailable ({type(e).__name__})"}
-    f = lambda k: float(v.get(k) or 0)
-    pos = []
-    for p in v.get("positions") or []:
-        if isinstance(p, dict) and p.get("open"):
-            try:
-                unreal = float(p["qty"]) * (float(p["mark_price"]) - float(p["avg_cost"]))
-            except (KeyError, TypeError, ValueError):
-                unreal = None
-            pos.append({"symbol": p.get("symbol"), "qty": p.get("qty"), "avg_cost": p.get("avg_cost"), "mark_price": p.get("mark_price"),
-                        "market_value": p.get("market_value"), "unrealized_pnl": unreal})
-    return {"available": True, "simulated": True, "unrealized_pnl": f("unrealized_pnl"), "realized_pnl": f("realized_pnl"), "equity": f("equity"),
-            "cash": f("cash"), "starting_cash": f("starting_cash"), "fees_paid": f("fees_paid"), "positions": pos,
-            "note": "SIMULATED paper account. It is not company money."}
+    return {"available": False, "reason": "no simulated account"}
 
 
 # ---- composition ------------------------------------------------------------------------------------------------------------
