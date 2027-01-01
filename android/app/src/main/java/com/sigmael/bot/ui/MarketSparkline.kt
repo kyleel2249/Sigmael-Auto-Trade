@@ -27,6 +27,8 @@ import com.sigmael.bot.data.NativeCandle
 private fun indexAt(x: Float, width: Int, count: Int): Int =
     if (width <= 0) 0 else (x / width * count).toInt().coerceIn(0, count - 1)
 
+private fun twoDp(value: Double): String = String.format(java.util.Locale.US, "%,.2f", value)
+
 /** Candlestick price chart. Tap or drag sideways to read a candle; vertical swipes still scroll the page. */
 @Composable
 fun MarketSparkline(candles: List<NativeCandle>, modifier: Modifier = Modifier) {
@@ -37,7 +39,7 @@ fun MarketSparkline(candles: List<NativeCandle>, modifier: Modifier = Modifier) 
     Column(modifier.fillMaxWidth()) {
         Canvas(
             Modifier.fillMaxWidth().height(104.dp)
-                .semantics { contentDescription = "Price chart, last close " + sample.last().close.toBigDecimal().toPlainString() }
+                .semantics { contentDescription = "Price chart, last close " + twoDp(sample.last().close) }
                 .pointerInput(sample) {
                     detectTapGestures { pickedAt = sample[indexAt(it.x, size.width, sample.size)].openedAt }
                 }
@@ -71,8 +73,8 @@ fun MarketSparkline(candles: List<NativeCandle>, modifier: Modifier = Modifier) 
         Text(
             shown?.let {
                 java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-                    .format(java.util.Date(it.openedAt)) + " · O " + it.open.toBigDecimal().toPlainString() + " H " + it.high.toBigDecimal().toPlainString() +
-                    " L " + it.low.toBigDecimal().toPlainString() + " C " + it.close.toBigDecimal().toPlainString()
+                    .format(java.util.Date(it.openedAt)) + " · O " + twoDp(it.open) + " H " + twoDp(it.high) +
+                    " L " + twoDp(it.low) + " C " + twoDp(it.close)
             } ?: "Tap or drag the chart to read a price.",
             fontSize = 11.sp, color = Color(0xFF8B94A3)
         )

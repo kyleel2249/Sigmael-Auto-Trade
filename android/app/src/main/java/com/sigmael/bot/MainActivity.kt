@@ -669,7 +669,7 @@ private fun MarketPanel(dashboard: NativeDashboard?) {
                     Text("24h Low  " + formatPrice(ticker.lowPrice), color = Muted, fontSize = 10.sp)
                 }
                 Spacer(Modifier.height(5.dp))
-                Text("Volume  " + String.format(java.util.Locale.US, "%.3f", ticker.volume), color = Muted, fontSize = 10.sp)
+                Text("Volume  " + String.format(java.util.Locale.US, "%,.2f", ticker.volume), color = Muted, fontSize = 10.sp)
                 val assessment = remember(dashboard?.candles) { TechnicalSignalEngine.assess(dashboard?.candles.orEmpty().map { MarketBar(it.openedAt, it.open, it.high, it.low, it.close, it.volume) }) }
                 Spacer(Modifier.height(12.dp))
                 Surface(color = PanelRaised, shape = RoundedCornerShape(12.dp)) {

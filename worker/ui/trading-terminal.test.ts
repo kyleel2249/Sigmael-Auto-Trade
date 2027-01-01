@@ -93,17 +93,11 @@ test("terminal chart is full-width and institutional intelligence plus recent tr
 });
 
 
-test("advanced terminal chart preserves exchange tick precision for tiny-priced instruments", () => {
-  assert.match(TRADING_TERMINAL_JS, /pricePrecision:2/);
-  assert.match(TRADING_TERMINAL_JS, /function decimalPlaces\(/);
-  assert.match(TRADING_TERMINAL_JS, /function capturePricePrecision\(/);
-  assert.match(TRADING_TERMINAL_JS, /minimumFractionDigits:S\.pricePrecision/);
-  assert.match(TRADING_TERMINAL_JS, /maximumFractionDigits:S\.pricePrecision/);
-  assert.match(TRADING_TERMINAL_JS, /precision:S\.pricePrecision/);
-  assert.match(TRADING_TERMINAL_JS, /capturePricePrecision\(raw\.flatMap/);
-  assert.match(TRADING_TERMINAL_JS, /capturePricePrecision\(raw\.flatMap/);
-  assert.match(TRADING_TERMINAL_JS, /v\.toFixed\(S\.pricePrecision\)/);
-  assert.doesNotMatch(TRADING_TERMINAL_JS, /maximumFractionDigits:8/);
+test("market figures are shown to two decimal places", () => {
+  assert.match(TRADING_TERMINAL_JS, /minimumFractionDigits:2,maximumFractionDigits:2/);
+  assert.match(TRADING_TERMINAL_JS, /maximumFractionDigits:Math\.min\(d,2\)/);
+  assert.match(TRADING_TERMINAL_JS, /precision:2,minMove:0\.01/);
+  assert.doesNotMatch(TRADING_TERMINAL_JS, /pricePrecision|toFixed\((?:[3-9])\)|type:"volume"/);
 });
 
 
