@@ -8,10 +8,10 @@ import { MemoryKV } from "./algo/kv.ts";
 const token = "t".repeat(40);
 const record = (r: object) => JSON.stringify({ mode: "live", broker: "bitget", symbol: "BTCUSDT", side: "buy", at: "2026-12-24T05:00:00.000Z", ...r });
 
-test("the Trade page has four tabs and keeps every panel in one of them", () => {
+test("the Trade page has five tabs and keeps every panel in one of them", () => {
   new Function(COMMAND_JS);
-  assert.match(COMMAND_JS, /TABS=\["Positions","Orders","Bots","Logs"\]/);
-  for (const panel of ["overview", "monitor", "held", "orderbook", "ticket", "agents", "controls", "picker", "logview"]) assert.match(COMMAND_JS, new RegExp('\\["(Positions|Orders|Bots|Logs)","' + panel + '"'));
+  assert.match(COMMAND_JS, /TABS=\["Positions","Orders","Results","Bots","Logs"\]/);
+  for (const panel of ["overview", "monitor", "held", "orderbook", "ticket", "agents", "controls", "picker", "results", "logview"]) assert.match(COMMAND_JS, new RegExp('\\["(Positions|Orders|Results|Bots|Logs)","' + panel + '"'));
   for (const view of ["activity()", "history()", "status()", "reconciliation()", "cycleView()", "orderLog()"]) assert.ok(COMMAND_JS.includes(view), view);
 });
 
@@ -41,4 +41,10 @@ test("finished orders come from the exchange and refusals from the system's reco
 test("anonymous callers cannot read live order history or reconciliation records", async () => {
   const env = { ETI_EXECUTION_LOG: new MemoryKV(), ETI_EXECUTION_TOKEN: token, ETI_OPEN_TRADING: "false" };
   for (const view of ["orders", "reconciliation"]) assert.equal((await entry.fetch(new Request("https://x.test/api/command?view=" + view + "&mode=live"), env)).status, 401);
+});
+
+test("a tab's own content comes first: the summary sits below it and starts collapsed", async () => {
+  const { GLANCE_JS } = await import("./trade-desk/glance-ui.ts");
+  assert.ok(GLANCE_JS.includes("root.appendChild(box)"));
+  assert.ok(GLANCE_JS.includes('localStorage.getItem("eti-glance-shut")!=="0"'));
 });

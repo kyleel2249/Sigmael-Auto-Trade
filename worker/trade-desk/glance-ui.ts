@@ -1,7 +1,7 @@
-/** Five answers above the Trade tabs, on web and in the Android WebView. Reads the snapshot the page already fetches. */
+/** Five answers below the selected tab's content, collapsed until asked for, so the tab itself is what a phone shows first. on web and in the Android WebView. Reads the snapshot the page already fetches. */
 export const GLANCE_JS = `;(function(){
 "use strict";
-var data=null,got=0,shut=false,box=null;try{shut=localStorage.getItem("eti-glance-shut")==="1"}catch(e){}
+var data=null,got=0,shut=true,box=null;try{shut=localStorage.getItem("eti-glance-shut")!=="0"}catch(e){}
 function money(v){return v===null||v===undefined||!isFinite(v)?"–":Number(v).toLocaleString("en-US",{maximumFractionDigits:2})}
 function signed(v){return v===null||v===undefined||!isFinite(v)?"–":(v>0?"+":"")+money(v)}
 function words(v){return String(v||"").split("_").join(" ")}
@@ -28,7 +28,7 @@ return [
 {tab:"Orders",title:live?"Exchange execution":"Simulated execution",head:ex.length?n(/accepted|Filled|filled/)+" accepted · "+n(/rejected|Refused/)+" rejected · "+n(/Not confirmed/)+" unconfirmed":"No orders recorded",warn:n(/Not confirmed/)>0,lines:ex.slice(0,4).map(function(x,i){return x.symbol+" "+(x.side||"")+": "+states[i]})}]}
 function el(t,cls,text){var e=document.createElement(t);if(cls)e.className=cls;if(text)e.textContent=text;return e}
 function render(){var root=document.getElementById("command-centre");if(!root||!data)return;
-if(!box||!box.isConnected){box=el("section","cc-pane");box.setAttribute("aria-label","System state at a glance");box.style.padding="10px 12px 0";root.insertBefore(box,root.lastChild)}
+if(!box||!box.isConnected){box=el("section","cc-pane");box.setAttribute("aria-label","System state at a glance");box.style.padding="10px 12px 0";root.appendChild(box)}
 var stale=Date.now()-got>15000,err=data.book&&data.book.error,top=el("div","cc-row"),b=el("button","",shut?"Show summary":"Hide summary");b.type="button";b.onclick=function(){shut=!shut;try{localStorage.setItem("eti-glance-shut",shut?"1":"0")}catch(e){}render()};
 top.appendChild(el("span",stale||err?"warn":"mu",(data.mode==="live"?"LIVE":"DEMO")+" · "+(stale?"STALE, last read ":err?"Partial data, read ":"Read ")+new Date(data.at).toLocaleTimeString()));top.appendChild(b);box.replaceChildren(top);
 if(err)box.appendChild(el("div","warn",err));if(shut)return;
