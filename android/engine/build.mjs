@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 
@@ -23,6 +23,13 @@ const migrations = Object.fromEntries([["ETI_PORTFOLIO_DB", "migrations"], ["ETI
 const common = { bundle: true, format: "iife", platform: "browser", target: "chrome100", loader: { ".html": "text", ".css": "text" }, plugins: [shims] };
 mkdirSync(at("../app/src/main/assets"), { recursive: true });
 // The agent planner for phone-direct trading, and the server behind the app's own screens.
-await build({ ...common, entryPoints: [at("./entry.ts")], outfile: at("../app/src/main/assets/engine.js"), define: { __VARS__: vars } });
-await build({ ...common, entryPoints: [at("./server.ts")], outfile: at("../app/src/main/assets/server.js"), define: { __VARS__: vars, __MIGRATIONS__: JSON.stringify(migrations) } });
+// Each file is swapped in whole: two builds can run at once (the tests do), and a reader must never see half a file.
+const bundle = async (entry, name, define) => {
+  const out = at("../app/src/main/assets/" + name), temp = out + "." + process.pid;
+  const { outputFiles } = await build({ ...common, entryPoints: [at(entry)], outfile: out, define, write: false });
+  writeFileSync(temp, outputFiles[0].contents);
+  renameSync(temp, out);
+};
+await bundle("./entry.ts", "engine.js", { __VARS__: vars });
+await bundle("./server.ts", "server.js", { __VARS__: vars, __MIGRATIONS__: JSON.stringify(migrations) });
 copyFileSync(at("../../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js"), at("../app/src/main/assets/lightweight-charts.js"));
