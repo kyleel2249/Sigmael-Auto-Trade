@@ -397,7 +397,8 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
 }
 
 @Composable
-fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
+/** [view] "Trade" or "AutoBot" shows only that part, for the Trade page's own tabs; null offers every part. */
+fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null, view: String? = null) {
     val owner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -425,8 +426,8 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
         }
     }
 
-    var top by rememberSaveable { mutableStateOf("Trade") }
-    var panel by rememberSaveable { mutableStateOf("Bots") }
+    var section by rememberSaveable { mutableStateOf("Trade") }
+    val shown = view ?: section
     var filter by rememberSaveable { mutableStateOf("") }
     val running = state.agents?.enabled == true || state.phoneAgents
     LaunchedEffect(state.message) { state.record(state.message) }
@@ -436,20 +437,24 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Trade", "AutoBot").forEach { name ->
-                TextButton(onClick = { top = name }) {
-                    Text(name, color = if (top == name) Color.White else Muted, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                }
-            }
+            Text(if (view == "Trade") "Forex" else view ?: "Trading desk", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
             Text(if (running) "AUTO ON" else "AUTO OFF", color = if (running) Positive else Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Switch(checked = running, enabled = !state.busy && (state.agents != null || state.phoneAgents), onCheckedChange = { state.agentsAction(if (it) "start" else "stop") })
+        }
+        if (view == null) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Trade", "AutoBot", "Bots", "Logs").forEach { name -> Toggle(name, section == name) { section = name } }
+            // Positions, pending orders and history are served by the Trade tabs, so open the real ones.
+            if (onOpenTab != null) listOf("Positions", "Orders", "Results").forEach { name ->
+                Toggle(name, false) { onOpenTab(name) }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Toggle("DEMO", state.mode == DeskMode.DEMO, Modifier.weight(1f)) { state.changeMode(DeskMode.DEMO) }
             Toggle("LIVE", state.mode == DeskMode.LIVE, Modifier.weight(1f), Negative) { state.changeMode(DeskMode.LIVE) }
         }
 
+        if (shown == "Trade") {
         Section(state.active + " · Bitget") {
             Text(state.price?.toBigDecimal()?.toPlainString() ?: "Price unavailable", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -462,7 +467,6 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
             if (state.candles.isNotEmpty()) MarketSparkline(state.candles)
         }
 
-        if (top == "Trade") {
             Section("Open a position") {
                 if (state.mode == DeskMode.LIVE && !state.phoneEnabled) {
                     Text("Live orders are sent by this phone. Set up your Bitget key under AutoBot → Phone-direct trading.", fontSize = 12.sp, color = Negative)
@@ -519,19 +523,8 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
                     )
                 }
             }
-        } else {
-            AmountSettings(state)
-            PhoneDirectSection(state)
         }
-
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Bots", "Logs").forEach { name -> Toggle(name, panel == name) { panel = name } }
-            // Positions, pending orders and history are served by the Trade tabs, so open the real ones.
-            if (onOpenTab != null) listOf("Positions", "Orders").forEach { name ->
-                Toggle(name, false) { onOpenTab(name) }
-            }
-        }
-        if (panel == "Bots") Section("Auto-trade agents") {
+        if (shown == "Bots" || shown == "AutoBot") Section("Auto-trade agents") {
             Text("Day trader · long · 15m · ${assignment.dayTraderAgentId}", fontSize = 12.sp, color = Positive)
             Text("Scalper · short · 1m · ${assignment.scalperAgentId}", fontSize = 12.sp, color = Negative)
             if (state.phoneEnabled) Text("Live agents on this phone: " + if (state.phoneAgents) "ON" else "OFF", fontSize = 12.sp, color = Accent)
@@ -540,7 +533,12 @@ fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
                 Action("Run agents now", Accent, !state.busy, Modifier.weight(1f)) { state.agentsAction("run") }
                 Action("Stop agents", Negative, !state.busy, Modifier.weight(1f)) { state.agentsAction("stop") }
             }
-        } else Section("Activity log") {
+        }
+        if (shown == "AutoBot") {
+            AmountSettings(state)
+            PhoneDirectSection(state)
+        }
+        if (shown == "Logs") Section("Activity log") {
             Field("Filter activity", filter, keyboard = KeyboardType.Text) { filter = it }
             val lines = state.log.filter { it.contains(filter, ignoreCase = true) }.take(50)
             if (lines.isEmpty()) Text("No matching activity. Order results and agent updates appear here.", fontSize = 12.sp, color = Muted)

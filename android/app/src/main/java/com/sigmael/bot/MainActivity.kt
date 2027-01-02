@@ -28,6 +28,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -120,12 +121,14 @@ private val workerApi = WorkerApiClient()
 
 private val portfolioLabels = mapOf("XAUUSDT" to "GOLD", "GBPUSDUSDT" to "GBP", "EURUSDUSDT" to "EUR")
 
-private enum class TradeTab(val label: String) {
-    POSITIONS("Positions"), ORDERS("Orders"), BOTS("Bots"), LOGS("Logs");
+/** [count] is the tab's place in the counts the page reports; null for a tab without a count. */
+private enum class TradeTab(val label: String, val count: Int?) {
+    POSITIONS("Positions", 0), ORDERS("Orders", 1), RESULTS("Results", null), BOTS("Bots", 2), LOGS("Logs", 3),
+    FOREX("Forex", null), AUTOBOT("AutoBot", null);
     val wire = label.lowercase()
 }
 
-private val tabColors = listOf(Color(0xFF22D3EE), Color(0xFFF59E0B), Color(0xFFA78BFA), Color(0xFFF472B6))
+private val tabColors = listOf(Color(0xFF22D3EE), Color(0xFFF59E0B), Color(0xFF0ECB81), Color(0xFFA78BFA), Color(0xFFF472B6), Color(0xFF60A5FA), Color(0xFFFACC15))
 
 private enum class Destination(val label: String, val icon: Int) {
     MARKET("Market", R.drawable.ic_nav_market), TRADE("Trade", R.drawable.ic_nav_trade), AGENTS("Agents", R.drawable.ic_nav_agents),
@@ -193,8 +196,8 @@ private fun SigmaelApp() {
         }
     }
 
-    var tradeTab by rememberSaveable { mutableStateOf(TradeTab.ORDERS) }
-    var newOrder by rememberSaveable { mutableStateOf(true) }
+    var tradeTab by rememberSaveable { mutableStateOf(TradeTab.FOREX) }
+    var newOrder by rememberSaveable { mutableStateOf(false) }
     var intelPage by rememberSaveable { mutableStateOf(0) }
     var assetsPage by rememberSaveable { mutableStateOf(0) }
     var agentsPage by rememberSaveable { mutableStateOf(0) }
@@ -206,7 +209,8 @@ private fun SigmaelApp() {
     var tradeCounts by remember { mutableStateOf<List<Int>?>(null) }
     var tradeMode by rememberSaveable { mutableStateOf("demo") }
     LaunchedEffect(lifecycleOwner, selected, newOrder, tradeTab) {
-        if (selected != Destination.TRADE || !(newOrder && tradeTab == TradeTab.ORDERS)) return@LaunchedEffect
+        val native = tradeTab == TradeTab.FOREX || tradeTab == TradeTab.AUTOBOT || (tradeTab == TradeTab.ORDERS && newOrder)
+        if (selected != Destination.TRADE || !native) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 tradeCounts = withContext(Dispatchers.IO) { com.sigmael.bot.ui.readTradeCounts(tradeMode) }
@@ -247,8 +251,7 @@ private fun SigmaelApp() {
                                 },
                                 onTrade = {
                                     if (terminalSymbol in portfolioLabels) tradeDesk.select(terminalSymbol)
-                                    tradeTab = TradeTab.ORDERS
-                                    newOrder = true
+                                    tradeTab = TradeTab.FOREX
                                     selected = Destination.TRADE
                                 },
                             )
@@ -260,18 +263,28 @@ private fun SigmaelApp() {
                     }
                     Destination.TRADE -> Column(page) {
                         TradeTabs(tradeTab, tradeCounts) { tradeTab = it }
-                        TestButtons(openTesting)
+                        // Every tab's content starts directly under the tab bar.
+                        val openTradeTab = { name: String ->
+                            TradeTab.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { tradeTab = it; newOrder = false }
+                            Unit
+                        }
+                        val native = when {
+                            tradeTab == TradeTab.FOREX -> "Trade"
+                            tradeTab == TradeTab.AUTOBOT -> "AutoBot"
+                            else -> null
+                        }
                         if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
-                        if (tradeTab == TradeTab.ORDERS && newOrder) {
-                            ScrollPage(Modifier.fillMaxWidth().weight(1f)) {
-                                TradeDesk(tradeDesk) { name ->
-                                    TradeTab.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { tradeTab = it; newOrder = false }
-                                }
+                        if (tradeTab == TradeTab.RESULTS) TestButtons(openTesting)
+                        if (native != null) {
+                            androidx.compose.runtime.key(native) {
+                                ScrollPage(Modifier.fillMaxWidth().weight(1f)) { TradeDesk(tradeDesk, openTradeTab, view = native) }
                             }
+                        } else if (tradeTab == TradeTab.ORDERS && newOrder) {
+                            ScrollPage(Modifier.fillMaxWidth().weight(1f)) { TradeDesk(tradeDesk, openTradeTab) }
                         } else {
                             CommandCentre(
                                 Modifier.fillMaxWidth().weight(1f), tab = tradeTab.wire,
-                                onTab = { shown -> TradeTab.entries.firstOrNull { it.wire == shown }?.let { tradeTab = it } },
+                                onTab = openTradeTab,
                                 onCounts = { mode, counts -> tradeMode = mode; tradeCounts = counts },
                             )
                         }
@@ -467,12 +480,12 @@ private fun PortfolioQuotes(quotes: List<NativeMarketTicker>, selectedSymbol: St
 private fun TradeTabs(selected: TradeTab, counts: List<Int>?, onSelect: (TradeTab) -> Unit) {
     Column {
         Text("TRADE", Modifier.padding(horizontal = 18.dp), fontSize = 10.sp, letterSpacing = 3.sp, color = Muted, fontWeight = FontWeight.Bold)
-        TabRow(selectedTabIndex = selected.ordinal, containerColor = Ink, contentColor = Accent) {
+        ScrollableTabRow(selectedTabIndex = selected.ordinal, containerColor = Ink, contentColor = Accent, edgePadding = 8.dp) {
             TradeTab.entries.forEach { tab ->
                 Tab(
                     selected = tab == selected, onClick = { onSelect(tab) },
                     selectedContentColor = tabColors[tab.ordinal], unselectedContentColor = tabColors[tab.ordinal].copy(alpha = 0.65f),
-                    text = { Text("${tab.label} ${counts?.getOrNull(tab.ordinal) ?: "–"}", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                    text = { Text(tab.count?.let { "${tab.label} ${counts?.getOrNull(it) ?: "–"}" } ?: tab.label, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
                 )
             }
         }
@@ -492,7 +505,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
     Eyebrow("INTELLIGENCE")
     Text("Six portfolio agents", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
-    Text("Agent roster · start or stop auto-trade from Trade → Bots", color = Muted, fontSize = 13.sp)
+    Text("Agent roster · start or stop auto-trade from Trade → AutoBot", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(16.dp))
     com.sigmael.bot.ui.SpecialistSquadSection()
     Spacer(Modifier.height(16.dp))
